@@ -85,6 +85,38 @@ class SyncGeneration(unittest.TestCase):
         self.assertIn("allow_implicit_invocation: true", yaml.read_text())
         self.assertFalse((self.root / "claude_code_workflow/skills_folder" / self.skill / "agents").exists())
 
+    def test_codex_openai_yaml_respects_disable_model_invocation(self):
+        disabled = self.root / "shared/skills_folder/explicit-only"
+        disabled.mkdir(parents=True)
+        (disabled / "SKILL.md").write_text(
+            "---\n"
+            "name: explicit-only\n"
+            'description: "Explicit only test skill."\n'
+            "disable-model-invocation: true\n"
+            "---\n\n"
+            "## Procedure\n1. Run only when asked.\n",
+            encoding="utf-8",
+        )
+        implicit = self.root / "shared/skills_folder/auto-skill"
+        implicit.mkdir(parents=True)
+        (implicit / "SKILL.md").write_text(
+            "---\n"
+            "name: auto-skill\n"
+            'description: "Implicit test skill."\n'
+            "---\n\n"
+            "## Procedure\n1. Mentions disable-model-invocation: true in body only.\n",
+            encoding="utf-8",
+        )
+        syncer.sync(self.root, check=False)
+        disabled_yaml = (self.root / "codex_workflow/skills_folder/explicit-only/agents/openai.yaml").read_text()
+        implicit_yaml = (self.root / "codex_workflow/skills_folder/auto-skill/agents/openai.yaml").read_text()
+        self.assertEqual(disabled_yaml, "policy:\n  allow_implicit_invocation: false\n")
+        self.assertEqual(implicit_yaml, "policy:\n  allow_implicit_invocation: true\n")
+        grill_yaml = (self.root / "codex_workflow/skills_folder/grill-me/agents/openai.yaml").read_text()
+        handoff_yaml = (self.root / "codex_workflow/skills_folder/handoff/agents/openai.yaml").read_text()
+        self.assertEqual(grill_yaml, "policy:\n  allow_implicit_invocation: true\n")
+        self.assertEqual(handoff_yaml, "policy:\n  allow_implicit_invocation: true\n")
+
     def test_generates_zcode_instruction_readme_and_scripts(self):
         syncer.sync(self.root, check=False)
         base = self.root / "glm_workflow"
@@ -96,6 +128,12 @@ class SyncGeneration(unittest.TestCase):
         self.assertIn("`skills_folder/` -> `.zcode/skills/`", readme)
         self.assertIn("`scripts_folder/` -> `.zcode/scripts/`", readme)
         self.assertIn("`agents_folder/*.md` (not its `README.md`) into\n`.zcode/agents/`", readme)
+        self.assertIn("confirm it with one worker start.\nEvery role is pinned", readme)
+        self.assertNotIn("confirm it with one worker start. The\nEvery role", readme)
+        antigravity_readme = (self.root / "antigravity_workflow/readme.md").read_text()
+        self.assertIn("agents_folder/*.md", antigravity_readme)
+        self.assertIn(".agents/agents/<name>/agent.md", antigravity_readme)
+        self.assertIn("invoke_subagent", antigravity_readme)
         # A running session may keep what it loaded: no promise of a per-turn reload.
         self.assertIn("running session may keep what it loaded", readme)
         self.assertNotIn("when a new turn begins", readme + agents)
@@ -112,17 +150,19 @@ class SyncGeneration(unittest.TestCase):
     def test_instructions_carry_plan_first_and_agreement_has_checkpoints(self):
         syncer.sync(self.root, check=False)
         entries = (("codex_workflow", "AGENTS.md"), ("glm_workflow", "AGENTS.md"),
+                   ("antigravity_workflow", "AGENTS.md"),
                    ("claude_code_workflow", "CLAUDE.md"),
                    ("cursor_workflow", "rules_folder/00-global.mdc"))
         for tool, entry in entries:
-            with self.subTest(entry=entry):
-                self.assertIn("## Plan first", (self.root / tool / entry).read_text())
-        self.assertIn("## Plan, approval and checkpoints",
-                      (self.root / "glm_workflow/common/WORKFLOW.md").read_text())
-        self.assertIn("3. Stage summary.", (self.root / "glm_workflow/common/WORKFLOW.md").read_text())
-        self.assertIn("do not act on findings", (self.root / "glm_workflow/AGENTS.md").read_text())
-        self.assertNotIn("Do not seek approval per stage",
-                         (self.root / "glm_workflow/common/WORK.md").read_text())
+            with self.subTest(tool=tool, entry=entry):
+                text = (self.root / tool / entry).read_text()
+                self.assertIn("## Plan first", text)
+                self.assertIn("Plan, approval and autonomous execution", text)
+                self.assertIn("execute all stages end-to-end without pausing", text)
+                self.assertNotIn("do not act on findings", text)
+        workflow_text = (self.root / "glm_workflow/common/WORKFLOW.md").read_text()
+        self.assertIn("## Plan, approval and autonomous execution", workflow_text)
+        self.assertNotIn("3. Stage summary.", workflow_text)
         self.assertNotIn("without a plan approval round",
                          (self.root / "glm_workflow/skills_folder/task-loop/SKILL.md").read_text())
 
@@ -168,6 +208,43 @@ class SyncGeneration(unittest.TestCase):
         for path in keep:
             self.assertTrue(path.exists(), path)
 
+    def test_stray_adapter_root_files_pruned_while_plan_md_preserved(self):
+        syncer.sync(self.root, check=False)
+        stray = self.root / "antigravity_workflow/GEMINI.md"
+        stray.write_text("stale gemini adapter\n")
+        plan = self.root / "claude_code_workflow/plan.md"
+        plan.write_text("# Historical plan\n")
+        report = syncer.sync(self.root, check=True)
+        self.assertIn("antigravity_workflow/GEMINI.md (orphan)", report)
+        self.assertNotIn("claude_code_workflow/plan.md (orphan)", report)
+        self.assertTrue(stray.exists())
+        syncer.sync(self.root, check=False)
+        self.assertFalse(stray.exists())
+        self.assertTrue(plan.exists())
+        self.assertEqual(syncer.sync(self.root, check=True), [])
+
+    def test_filters_swarm_host_mechanics_per_adapter(self):
+        syncer.sync(self.root, check=False)
+        for tool, folder in syncer.SETS.items():
+            label = syncer.HOST_LABELS[tool]
+            with self.subTest(tool=tool, folder=folder):
+                swarm = (self.root / folder / "common/SWARM.md").read_text(encoding="utf-8")
+                self.assertIn("## Host mechanics", swarm)
+                self.assertIn("## Budget", swarm)
+                self.assertIn(f"- {label}:", swarm)
+                self.assertIn("- Delegation disabled", swarm)
+                for other_tool, other_label in syncer.HOST_LABELS.items():
+                    if other_tool != tool:
+                        self.assertNotIn(f"- {other_label}:", swarm)
+
+    def test_filter_swarm_for_host_preserves_unmatched_input(self):
+        no_section = "# Swarm\n\n## Budget\n- item\n"
+        self.assertEqual(syncer.filter_swarm_for_host(no_section, "codex"), no_section)
+        self.assertEqual(syncer.filter_swarm_for_host("## Host mechanics\n- Codex: a\n", "unknown"),
+                         "## Host mechanics\n- Codex: a\n")
+        synthetic = "## Host mechanics\n- Other: x\n- Delegation disabled: y\n\n## Budget\nok\n"
+        self.assertEqual(syncer.filter_swarm_for_host(synthetic, "codex"), synthetic)
+
 
 class SelfInstalledCopy(unittest.TestCase):
     """The kit's own installed copy follows the sources; a plain copy does not."""
@@ -177,7 +254,7 @@ class SelfInstalledCopy(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         for name in ("codex_workflow", "claude_code_workflow", "cursor_workflow",
-                     "glm_workflow", "shared"):
+                     "glm_workflow", "antigravity_workflow", "shared"):
             shutil.copytree(KIT_ROOT / name, root / name,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
         for name in ("VERSION", "README.md", "sync_kit.py"):
@@ -223,6 +300,23 @@ class SelfInstalledCopy(unittest.TestCase):
         self.assertEqual(syncer.sync(root, check=True), [])
         self.assertFalse((root / ".agent-workflow").exists())
         self.assertFalse((root / "AGENTS.md").exists())
+
+    def test_single_pass_updates_installed_copy_and_merges_agents_md_on_header_change(self):
+        root = self.make_root()
+        self.install_self(root)
+        old_header = "OLD HEADER\n"
+        (root / "codex_workflow/AGENTS.md").write_text(old_header)
+        (root / "AGENTS.md").write_text(old_header + "\n## This repository\n\nproject notes\n")
+        (root / "shared/MEMORY.md").write_text("# Memory\n\nupdated content\n")
+        report = syncer.sync(root, check=True)
+        self.assertIn("AGENTS.md", report)
+        self.assertIn(".agent-workflow/MEMORY.md", report)
+        syncer.sync(root, check=False)
+        self.assertEqual(syncer.sync(root, check=True), [])
+        self.assertIn("updated content", (root / ".agent-workflow/MEMORY.md").read_text())
+        agents_text = (root / "AGENTS.md").read_text()
+        self.assertTrue(agents_text.startswith((root / "codex_workflow/AGENTS.md").read_text()))
+        self.assertIn("## This repository\n\nproject notes\n", agents_text)
 
 
 if __name__ == "__main__":

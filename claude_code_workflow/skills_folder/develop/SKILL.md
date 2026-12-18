@@ -14,5 +14,5 @@ disallowed, do the scout, builder and checker work sequentially in the head.
 2. Brief one builder per independent slice with its file set, done-when check and the shared constraints; run independent builders in parallel within the per-round budget in `.agent-workflow/SWARM.md` (Budget), dependent ones in order. Each slice adds/updates behavioral tests, including relevant failures and boundaries. Evaluate and integrate results per `.agent-workflow/SWARM.md` (Evaluate, Integrate).
 3. Run the narrowest sufficient checks on the integrated state under the shared verification policy; a checker may run them, but the head reads the evidence. Reuse valid evidence; broaden or build only for concrete risk.
 4. Have a checker review the final integrated diff against the acceptance criteria when the change is non-trivial. Fix findings in the head or by a redo brief and rerun affected checks.
-5. Checkpoint during work and update changed durable facts. Evaluate Definition of Done and report result, evidence and remaining gaps concisely.
+5. Checkpoint during work, update changed durable facts, and self-validate the final diff against the plan. Evaluate Definition of Done and report a concise plain-text summary separated from changed-file details.
 Do not produce PR artifacts unless requested. Missing mandatory checks leave the task unverified.

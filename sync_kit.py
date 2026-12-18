@@ -2,6 +2,7 @@
 """Generate portable kit copies from shared sources; --check never writes."""
 import argparse
 import fnmatch
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -12,10 +13,64 @@ SETS = {
     "cursor": "cursor_workflow",
     "codex": "codex_workflow",
     "zcode": "glm_workflow",
-    "gemini": "gemini_workflow",
+    "antigravity": "antigravity_workflow",
 }
 ADAPTERS = SETS
 SCRATCH = ("*.swp", "*~", ".#*", "*.orig", "*.rej", ".DS_Store", "*.pyc")
+HOST_LABELS = {
+    "claude": "Claude Code",
+    "codex": "Codex",
+    "cursor": "Cursor",
+    "zcode": "ZCode",
+    "antigravity": "Antigravity",
+    "opencode": "OpenCode",
+}
+
+
+def filter_swarm_for_host(text, tool):
+    """Return SWARM.md text with Host mechanics narrowed to tool and its fallback."""
+    label = HOST_LABELS.get(tool)
+    if label is None:
+        return text
+    heading = "## Host mechanics\n"
+    if text.startswith(heading):
+        heading_start = 0
+    else:
+        idx = text.find("\n" + heading)
+        if idx == -1:
+            return text
+        heading_start = idx + 1
+    body_start = heading_start + len(heading)
+    next_heading = text.find("\n## ", body_start)
+    if next_heading == -1:
+        body = text[body_start:]
+        suffix = ""
+    else:
+        body = text[body_start:next_heading]
+        suffix = text[next_heading:]
+
+    core = body.rstrip("\n")
+    trailing = body[len(core):]
+    preamble = []
+    blocks = []
+    for line in core.splitlines(keepends=True):
+        if line.startswith("- "):
+            blocks.append([line])
+        elif blocks:
+            blocks[-1].append(line)
+        else:
+            preamble.append(line)
+
+    rendered = ["".join(block).rstrip("\n") for block in blocks]
+    target_prefix = f"- {label}:"
+    if not any(block.startswith(target_prefix) for block in rendered):
+        return text
+    kept = [
+        block for block in rendered
+        if block.startswith(target_prefix) or block.startswith("- Delegation disabled")
+    ]
+    new_body = "".join(preamble) + "\n".join(kept) + trailing
+    return text[:body_start] + new_body + suffix
 
 
 def is_scratch(path):
@@ -38,6 +93,21 @@ def generated_dirs(root=ROOT):
     return dirs
 
 
+def codex_openai_yaml(skill_text):
+    """Return Codex agents/openai.yaml bytes honoring disable-model-invocation."""
+    frontmatter = re.match(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", skill_text, re.S)
+    disabled = bool(
+        frontmatter
+        and re.search(
+            r"^[ \t]*disable-model-invocation[ \t]*:[ \t]*true[ \t]*(?:#.*)?$",
+            frontmatter[1],
+            re.M | re.I,
+        )
+    )
+    allow = "false" if disabled else "true"
+    return f"policy:\n  allow_implicit_invocation: {allow}\n".encode("utf-8")
+
+
 def expected_files(root=ROOT):
     """Map every generated path to its expected bytes."""
     files = {}
@@ -53,9 +123,16 @@ def expected_files(root=ROOT):
                 target = base / relative
             else:
                 target = base / "common" / relative
-            files[target] = source.read_bytes()
+            if str(relative) == "SWARM.md":
+                files[target] = filter_swarm_for_host(
+                    source.read_text(encoding="utf-8"), tool
+                ).encode("utf-8")
+            else:
+                files[target] = source.read_bytes()
             if tool == "codex" and source.name == "SKILL.md" and relative.parts[0] == "skills_folder":
-                files[target.parent / "agents/openai.yaml"] = b"policy:\n  allow_implicit_invocation: true\n"
+                files[target.parent / "agents/openai.yaml"] = codex_openai_yaml(
+                    source.read_text(encoding="utf-8")
+                )
         # Existing security tools remain canonical in Claude's source directory.
         if tool != "claude":
             for source in sources(root / SETS["claude"] / "scripts_folder"):
@@ -75,12 +152,14 @@ def expected_files(root=ROOT):
             "When delegation is unavailable or disallowed, work sequentially.\n"
             "Use `DEFINITION_OF_DONE.md` for completion; do not print its checklist.\n"
             "\n## Plan first\n\n"
-            "Before a task above one step, show a short plan and wait for the user's\n"
-            "approval. Then work one stage at a time: do not act on findings made on\n"
-            "the way; at the end of the stage report what is done, the findings with a\n"
-            "proposal for each, your questions, and ask before the next stage. Stop at\n"
-            "once only when the direction changes. Details:\n"
-            "`.agent-workflow/WORKFLOW.md`, \"Plan, approval and checkpoints\".\n"
+            "Before a task above one step, show a short, readable plan (with logical\n"
+            "line breaks and sub-bullets) and any upfront questions, then wait for\n"
+            "approval. Once approved, execute all stages end-to-end without pausing\n"
+            "between stages; stop and ask only on insurmountable questions or a\n"
+            "change of direction. Before replying, self-validate the final diff and\n"
+            "checks against every plan item, and separate the plain-text summary from\n"
+            "the indented `file:line` details list. Details:\n"
+            "`.agent-workflow/WORKFLOW.md`, \"Plan, approval and autonomous execution\".\n"
         )
         if tool == "claude":
             files[base / "CLAUDE.md"] = (adapter + "\n@.agent-workflow/WORKFLOW.md\n").encode()
@@ -117,17 +196,17 @@ def expected_files(root=ROOT):
                 "`.zcode/agents/`; their contract is `.agent-workflow/SWARM.md`. Follow the\n"
                 "model rules, exceptions and host limits there.\n"
             )).encode()
-        elif tool == "gemini":
-            files[base / "GEMINI.md"] = (adapter + (
-                "\n## Delegation in Gemini CLI\n\n"
-                "This section is for Gemini CLI sessions; other tools follow their own adapter.\n"
-                "Subagents are `.gemini/agents/*.md`, called with `invoke_agent`; calls made in\n"
+        elif tool == "antigravity":
+            files[base / "AGENTS.md"] = (adapter + (
+                "\n## Delegation in Antigravity CLI\n\n"
+                "This section is for Antigravity CLI sessions; other tools follow their own adapter.\n"
+                "Subagents are `.agents/agents/<name>/agent.md`, called with `invoke_subagent`; calls made in\n"
                 "one turn run in parallel. Delegate substantive work by default: the head cuts\n"
                 "the approved stage into atoms with disjoint files and hands one to each worker.\n"
                 "The head keeps scope, integration, final verification and the reply.\n"
-                "Two models are fixed by this kit: the coordinator runs on `gemini-4-neon`,\n"
-                "scout, developer and checker run on `gemini-4-hydrogen`. Each role names its\n"
-                "own `model:` in its frontmatter, so the choice survives a change of the session\n"
+                "Two model tiers are fixed by this kit: the coordinator runs on `pro` (Neon/Carbon),\n"
+                "scout, developer and checker run on `flash` (Hydrogen). Each role names its\n"
+                "own `model:` tier in its frontmatter, so the choice survives a change of the session\n"
                 "model. Their contract is `.agent-workflow/SWARM.md`.\n"
             )).encode()
         else:
@@ -137,17 +216,17 @@ def expected_files(root=ROOT):
         skill_dir = {
             "claude": ".claude/skills", "cursor": ".cursor/skills",
             "codex": ".agents/skills", "zcode": ".zcode/skills",
-            "gemini": ".gemini/skills",
+            "antigravity": ".agents/skills",
         }[tool]
         script_dir = {
             "claude": ".claude/scripts", "cursor": ".cursor/scripts",
             "codex": ".codex/scripts", "zcode": ".zcode/scripts",
-            "gemini": ".gemini/scripts",
+            "antigravity": ".agents/scripts",
         }[tool]
         entry = {
             "claude": "CLAUDE.md", "cursor": ".cursor/rules/00-global.mdc",
             "codex": "AGENTS.md", "zcode": "AGENTS.md",
-            "gemini": "GEMINI.md",
+            "antigravity": "AGENTS.md",
         }[tool]
         source_entry = "rules_folder/00-global.mdc" if tool == "cursor" else entry
         install = f'''# Installation: {tool}
@@ -220,7 +299,7 @@ limited and they do not enforce application tests or prove semantic correctness.
                 "ZCode loads `.zcode/agents/` and `.zcode/skills/` when a session starts or\n"
                 "is resumed. A running session may keep what it loaded, so a role or skill\n"
                 "added or changed later can stay invisible to its next turn: start a new\n"
-                "session (or reload the host) and confirm it with one worker start. The\n"
+                "session (or reload the host) and confirm it with one worker start.\n"
                 "Every role is pinned to `model:\n"
                 "account:zai-individual-coding-plan/GLM-5.3-Flash` with `thoughtLevel: high`. If\n"
                 "the user's account differs, change `model:` in each installed role to the\n"
@@ -248,6 +327,14 @@ limited and they do not enforce application tests or prove semantic correctness.
                 "`~/.zcode/cli/log/zcode-<date>.jsonl` has a `hook.run.allowed` entry with source\n"
                 "`config.PreToolUse.0.0`. Remove the `hooks` key to turn the hook off.\n"
             )
+        if tool == "antigravity":
+            install += (
+                "\nCopy the role files `agents_folder/*.md` into `.agents/agents/<name>/agent.md`\n"
+                "(for example `agents_folder/scout.md` -> `.agents/agents/scout/agent.md`) to\n"
+                "give the head the `coordinator` (`pro`) and `scout`/`developer`/`checker`\n"
+                "(`flash`) subagents from SWARM.md, called via `invoke_subagent`. Each role\n"
+                "file pins its model tier in frontmatter.\n"
+            )
         files[base / "readme.md"] = install.encode()
         files[base / "PROMPT_TO_INSTALL.md"] = (
             f"# Install {tool}\n\n"
@@ -269,7 +356,7 @@ limited and they do not enforce application tests or prove semantic correctness.
     return files
 
 
-def installed_files(root=ROOT):
+def installed_files(root=ROOT, expected=None):
     """Map the kit's own installed copy (.agent-workflow/, .agents/, ...) to its bytes.
 
     This repository uses its own Codex installation, so the installed copy has to
@@ -283,13 +370,28 @@ def installed_files(root=ROOT):
         return {}
     codex = root / SETS["codex"]
     files = {}
-    for source in sources(codex / "common"):
-        files[root / ".agent-workflow" / source.relative_to(codex / "common")] = source.read_bytes()
-    for source in sources(codex / "skills_folder"):
-        files[root / ".agents/skills" / source.relative_to(codex / "skills_folder")] = source.read_bytes()
-    for source in sources(codex / "scripts_folder"):
-        files[root / ".codex/scripts" / source.relative_to(codex / "scripts_folder")] = source.read_bytes()
-    files[root / "DEFINITION_OF_DONE.md"] = (codex / "DEFINITION_OF_DONE.md").read_bytes()
+    if expected is None:
+        for source in sources(codex / "common"):
+            files[root / ".agent-workflow" / source.relative_to(codex / "common")] = source.read_bytes()
+        for source in sources(codex / "skills_folder"):
+            files[root / ".agents/skills" / source.relative_to(codex / "skills_folder")] = source.read_bytes()
+        for source in sources(codex / "scripts_folder"):
+            files[root / ".codex/scripts" / source.relative_to(codex / "scripts_folder")] = source.read_bytes()
+        files[root / "DEFINITION_OF_DONE.md"] = (codex / "DEFINITION_OF_DONE.md").read_bytes()
+        return files
+    mappings = (
+        (codex / "common", root / ".agent-workflow"),
+        (codex / "skills_folder", root / ".agents/skills"),
+        (codex / "scripts_folder", root / ".codex/scripts"),
+    )
+    for path, content in expected.items():
+        for src_dir, dest_dir in mappings:
+            if path.is_relative_to(src_dir):
+                files[dest_dir / path.relative_to(src_dir)] = content
+                break
+        else:
+            if path == codex / "DEFINITION_OF_DONE.md":
+                files[root / "DEFINITION_OF_DONE.md"] = content
     return files
 
 
@@ -308,18 +410,20 @@ def merge_agent_instructions(root, generated):
     current = path.read_bytes()
     if current == generated:
         return generated
-    previous = expected_files(root).get(root / SETS["codex"] / "AGENTS.md", b"")
+    codex_agents = root / SETS["codex"] / "AGENTS.md"
+    previous = codex_agents.read_bytes() if codex_agents.is_file() else b""
     if previous and current.startswith(previous):
         return generated + current[len(previous):]
-    return generated if current.startswith(generated) else None
+    return current if current.startswith(generated) else None
 
 
 def sync(root=ROOT, check=True):
     """Return drifted/orphaned paths; unless check, rewrite drift and prune orphans."""
     expected = expected_files(root)
     # The installed copy follows the same sources, with AGENTS.md merged rather
-    # than overwritten so the repository section survives.
-    installed = installed_files(root)
+    # than overwritten so the repository section survives. Read the old prefix
+    # before writing so one pass updates both adapter and self-installed copies.
+    installed = installed_files(root, expected)
     if installed:
         agents = merge_agent_instructions(root, expected.get(root / SETS["codex"] / "AGENTS.md", b""))
         if agents is not None:
@@ -342,6 +446,17 @@ def sync(root=ROOT, check=True):
             for empty in sorted((d for d in folder.rglob("*") if d.is_dir()), reverse=True):
                 if not any(empty.iterdir()):
                     empty.rmdir()
+    for folder in SETS.values():
+        adapter_dir = root / folder
+        if not adapter_dir.is_dir():
+            continue
+        for path in sorted(adapter_dir.iterdir()):
+            if not path.is_file() or is_scratch(path) or path.name == "plan.md":
+                continue
+            if path not in expected:
+                different.append(f"{path.relative_to(root)} (orphan)")
+                if not check:
+                    path.unlink()
     return different
 
 

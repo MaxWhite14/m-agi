@@ -36,5 +36,5 @@ logos; shadows and glow on everything; the system font stack chosen by default.
 - Offer 2-3 one-slide style previews rather than abstract style questions. Keep speaker notes separate.
 
 ## External tools
-- Use optional external skills (for example diagram-design or Slidev) only if installed and vetted per `SKILL_ROUTING.md`.
+- Use optional external skills (for example diagram-design or Slidev) only if installed and vetted per `.agent-workflow/SKILL_ROUTING.md`.
 - Without user authorization: do not fetch remote design directions, send designs to third-party services, enable telemetry, or install Playwright or other CLIs.

@@ -6,17 +6,30 @@
 комплекта и целевого проекта; постоянная папка на компьютере, сеть и глобальная
 установка не нужны.
 
+Для установки из полного kit доступен однокомандный установщик:
+
+```sh
+python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcode|antigravity|opencode>
+```
+
+Он записывает хеш-манифест в `.agent-workflow/kit.json`, создаёт начальный
+`.agent-workflow/checks.json`, при обновлении удаляет устаревшие файлы кита
+(orphan cleanup) и сохраняет пользовательские правки, сообщая о конфликтах.
+Для предварительной проверки без записи добавь `--dry-run`. Ниже описан также
+ручной порядок для отдельного комплекта или ручного слияния.
+
 ## 1. Найди источник и проект
 
-- Источник — переданная пользователем папка: весь kit либо один из комплектов
-  codex_workflow, claude_code_workflow, cursor_workflow, glm_workflow,
-  opencode_workflow. Найди соответствующий readme.md. В полном kit источник
-  общих файлов — shared/, копии создаёт sync_kit.py.
+- Источник — переданная пользователем папка: весь kit либо один из шести
+  адаптеров: `codex_workflow`, `claude_code_workflow`, `cursor_workflow`,
+  `glm_workflow`, `antigravity_workflow`, `opencode_workflow`. Найди
+  соответствующий `readme.md` (у OpenCode — `opencode_workflow/README.md`). В
+  полном kit источник общих файлов — `shared/`, копии создаёт `sync_kit.py`.
 - Цель — проект пользователя, обычно корень текущего репозитория. Если комплект
   лежит внутри проекта, не принимай его вложенную папку за цель. При установке
   кита в самого себя цель и корень полного kit совпадают.
-- По умолчанию установи комплект текущего агента. Если пользователь просит все
-  пять, установи пять адаптеров, а общие файлы — один раз. Не устанавливай
+- По умолчанию установи адаптер текущего агента. Если пользователь просит все
+  шесть, установи шесть адаптеров, а общие файлы — один раз. Не устанавливай
   остальные инструменты и не меняй домашние конфиги без соответствующего запроса.
 - Прочитай действующие инструкции цели, git status, существующие инструкции,
   навыки, память, manifests и CI. Не выводи содержимое секретов или личных настроек.
@@ -25,7 +38,8 @@
 
 В полном kit запусти `python3 -B validate_kit.py` из его корня. Если обнаружен
 дрейф копий, сравни их с источниками: сохраняй ручные правки перед генерацией.
-В отдельном комплекте проверь наличие файлов по readme.md; полный kit не нужен.
+В отдельном комплекте проверь наличие файлов по `readme.md` (или
+`opencode_workflow/README.md` для OpenCode); полный kit не нужен.
 
 | Источник в комплекте | Цель в проекте |
 | --- | --- |
@@ -42,11 +56,19 @@
 | ZCode: AGENTS.md | AGENTS.md |
 | ZCode: skills_folder/, scripts_folder/ | .zcode/skills/, .zcode/scripts/ |
 | ZCode: agents_folder/*.md, кроме README.md | .zcode/agents/ |
+| Antigravity: AGENTS.md | AGENTS.md |
+| Antigravity: skills_folder/, scripts_folder/ | .agents/skills/, .agents/scripts/ |
+| Antigravity: agents_folder/*.md, кроме README.md | `.agents/agents/<name>/agent.md` |
+| OpenCode: shared/ (common/) | .agent-workflow/ |
+| OpenCode: opencode_workflow/ | .agent-workflow/opencode/ |
 
 Копируй только перечисленное, включая вложенные agents/openai.yaml у Codex.
 Остальные файлы agents_folder/ у Claude — необязательная библиотека ролей;
-копируй их по запросу. У ZCode копируются все роли. У Cursor отображения для
-агентов нет.
+копируй их по запросу. У ZCode и Antigravity копируются все роли (в Antigravity
+каждый `agents_folder/<name>.md` ложится в `.agents/agents/<name>/agent.md`). У
+OpenCode роли и конфигурация генерируются скриптом `run.py` из каталога
+`.agent-workflow/opencode/` (см. `opencode_workflow/README.md`). У Cursor
+отображения для агентов нет.
 Не копируй весь kit поверх проекта, .git, кеши, исторические plan.md или чужую память.
 Не создавай ссылки на исходную папку: установленный workflow должен работать
 после её переноса или удаления. Версию бери из VERSION полного kit, если доступна.
@@ -80,7 +102,14 @@
   Если аккаунт пользователя другой, замени `model:` во всех установленных ролях на
   значение из пикера моделей ZCode, с `thoughtLevel:`, который пикер предлагает для
   этой модели; модель без thought level не запускается. Для Codex и Claude Code
-  модель воркеров задаётся по readme комплекта. Не меняй модель без ответа пользователя.
+  модель воркеров задаётся по readme комплекта. В Antigravity `coordinator`
+  закреплён на `pro`, а `scout`, `developer` и `checker` — на `flash` в
+  `.agents/agents/<name>/agent.md`. В OpenCode модели планировщиков
+  (`astra-planner`, `sol-planner`, `glm-planner`, `gemini-planner`), координатора
+  (`glm-coordinator` на `glm-5.4`) и воркеров (`flash-scout`, `flash-developer`,
+  `flash-checker` на `glm-5.3-flash`, либо пресет `--provider gemini`) задаются в
+  `run.py` и описаны в `opencode_workflow/README.md`.
+  Не меняй модель без ответа пользователя.
 - Hooks, permissions, внешние аудиторы и security CI — отдельные опции из readme.
   Копирование скрипта не означает его включение. Не делай commit/push автоматически.
 - Сторонние навыки (skills.sh, GitHub) в комплект не входят. Ставь их только по

@@ -22,6 +22,7 @@ REQUIRED_FILES = (
     "VERSION", "CHANGELOG.md", "LICENSE", "README.md", "sync_kit.py",
     "shared/WORKFLOW.md", "shared/DEFINITION_OF_DONE.md", "shared/QUALITY.md",
     "shared/scripts/run_checks.py", "shared/SKILL_ROUTING.md",
+    "shared/THIRD_PARTY_SKILLS.md",
     "shared/profiles/ml-backend.md", "shared/profiles/frontend.md",
     "shared/templates/DESIGN.md", "shared/scripts/skill_catalog.py",
     "shared/SWARM.md", "shared/WORK.md", "shared/VERIFICATION.md", "shared/MEMORY.md",
@@ -29,7 +30,7 @@ REQUIRED_FILES = (
     "glm_workflow/agents_folder/checker.md", "glm_workflow/hooks_folder/review_command.py",
     "glm_workflow/hooks_folder/policy.json", "glm_workflow/hooks_folder/config.example.json")
 # Paths a project creates itself; references to them have no kit source.
-LOCAL_REFS = {"checks.json"}
+LOCAL_REFS = {"checks.json", "kit.json", "opencode", "opencode/", "evals/check_code_map.py"}
 MAX_DESCRIPTION = 1024  # Agent Skills specification limit
 errors = []
 
@@ -190,6 +191,74 @@ def check_roles(base):
             err(f"{path}: model must be <provider>/<model-id>")
 
 
+def _parse_frontmatter(text):
+    """Extract simple key-value and list fields from YAML frontmatter."""
+    match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+    if not match:
+        return None
+    fields = {}
+    current_list_key = None
+    for raw in match[1].splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if current_list_key and re.match(r"^[ \t]+-\s+", raw):
+            fields[current_list_key].append(raw.split("-", 1)[1].strip().strip("\"'"))
+            continue
+        if ":" not in raw or raw[0].isspace():
+            return None
+        key, value = raw.split(":", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key:
+            return None
+        if value == "":
+            fields[key] = []
+            current_list_key = key
+        elif value.startswith("[") and value.endswith("]"):
+            inner = value[1:-1].strip()
+            fields[key] = [item.strip().strip("\"'") for item in inner.split(",") if item.strip()] if inner else []
+            current_list_key = None
+        else:
+            fields[key] = value
+            current_list_key = None
+    return fields
+
+
+def check_antigravity_roles(base):
+    """Check each Antigravity role under agents_folder has valid frontmatter and bounds."""
+    agents_dir = base / "agents_folder"
+    for role in ("coordinator", "scout", "developer", "checker"):
+        if not (agents_dir / f"{role}.md").is_file():
+            err(f"{agents_dir}: missing {role}.md")
+    if not agents_dir.is_dir():
+        return
+    for path in sorted(agents_dir.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        fields = _parse_frontmatter(path.read_text(encoding="utf-8"))
+        if fields is None:
+            err(f"{path}: invalid or missing frontmatter")
+            continue
+        if fields.get("name") != path.stem:
+            err(f"{path}: name must equal the file name")
+        desc = fields.get("description", "")
+        if not isinstance(desc, str) or not desc.strip("\"'") or desc.strip()[0] in "[{>|":
+            err(f"{path}: description must be non-empty plain text")
+        if fields.get("model") not in {"pro", "flash"}:
+            err(f"{path}: model must be pro or flash")
+        tools = fields.get("tools")
+        if isinstance(tools, str):
+            tools = [t.strip() for t in tools.split(",") if t.strip()]
+        if not isinstance(tools, list) or not tools:
+            err(f"{path}: tools must be a non-empty list")
+        elif path.stem == "coordinator" and any(t in {"edit_file", "write_file"} for t in tools):
+            err(f"{path}: coordinator must not list edit_file or write_file in tools")
+        if fields.get("subagent") != "true":
+            err(f"{path}: subagent must be true")
+        if fields.get("mainAgent") != "false":
+            err(f"{path}: mainAgent must be false")
+
+
 def check_hook():
     """Check the optional ZCode permission hook: readable JSON, compiling patterns, local code only."""
     folder = SETS["zcode"] / "hooks_folder"
@@ -229,15 +298,33 @@ def check_opencode():
     if not run_py.is_file():
         return
     text = run_py.read_text(encoding="utf-8")
-    # The seven roles the README documents; run.py must still define every one.
-    for role in ("astra-planner", "sol-planner", "glm-planner", "glm-coordinator",
-                 "flash-scout", "flash-developer", "flash-checker"):
-        if f'"{role}"' not in text:
+    missing_prompts = [prompt for prompt in ("astra-planner", "glm-coordinator", "flash-scout",
+                                              "flash-developer", "flash-checker")
+                       if not (base / "prompts" / f"{prompt}.md").is_file()]
+    for prompt in missing_prompts:
+        err(f"opencode_workflow: missing prompts/{prompt}.md")
+    configured_agents = None
+    if not missing_prompts:
+        try:
+            spec = importlib.util.spec_from_file_location("opencode_run_check", run_py)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            configured_agents = mod.configuration(
+                "a/b", "c/d", "e/f", "g/h", "i/j", "astra-planner")["agent"]
+        except Exception as exc:
+            err(f"opencode_workflow/run.py: cannot build configuration ({exc})")
+            configured_agents = {}
+    # The eight roles the README documents; run.py must define every one.
+    for role in ("astra-planner", "sol-planner", "glm-planner", "gemini-planner",
+                 "glm-coordinator", "flash-scout", "flash-developer", "flash-checker"):
+        if f'"{role}"' not in text or (configured_agents is not None and role not in configured_agents):
             err(f"opencode_workflow/run.py: role {role} is not defined")
-    for prompt in ("astra-planner", "glm-coordinator", "flash-scout",
-                   "flash-developer", "flash-checker"):
-        if not (base / "prompts" / f"{prompt}.md").is_file():
-            err(f"opencode_workflow: missing prompts/{prompt}.md")
+    if configured_agents is not None:
+        checker = configured_agents.get("flash-checker")
+        if checker and checker.get("permission", {}).get("edit") != {"*": "deny"}:
+            err("opencode_workflow/run.py: flash-checker must be configured with read_only=True")
+    elif not re.search(r'"flash-checker"\s*:\s*agent\([^)\n]*read_only\s*=\s*True', text):
+        err("opencode_workflow/run.py: flash-checker must be configured with read_only=True")
     readme = base / "README.md"
     if readme.is_file():
         text = readme.read_text(encoding="utf-8").lower()
@@ -269,6 +356,8 @@ def main():
     if SETS["zcode"].is_dir():
         check_roles(SETS["zcode"])
         check_hook()
+    if "antigravity" in SETS and SETS["antigravity"].is_dir():
+        check_antigravity_roles(SETS["antigravity"])
     for name, base in SETS.items():
         if not base.is_dir():
             err(f"missing set: {name}")

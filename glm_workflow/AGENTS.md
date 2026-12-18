@@ -15,12 +15,14 @@ Use `DEFINITION_OF_DONE.md` for completion; do not print its checklist.
 
 ## Plan first
 
-Before a task above one step, show a short plan and wait for the user's
-approval. Then work one stage at a time: do not act on findings made on
-the way; at the end of the stage report what is done, the findings with a
-proposal for each, your questions, and ask before the next stage. Stop at
-once only when the direction changes. Details:
-`.agent-workflow/WORKFLOW.md`, "Plan, approval and checkpoints".
+Before a task above one step, show a short, readable plan (with logical
+line breaks and sub-bullets) and any upfront questions, then wait for
+approval. Once approved, execute all stages end-to-end without pausing
+between stages; stop and ask only on insurmountable questions or a
+change of direction. Before replying, self-validate the final diff and
+checks against every plan item, and separate the plain-text summary from
+the indented `file:line` details list. Details:
+`.agent-workflow/WORKFLOW.md`, "Plan, approval and autonomous execution".
 
 ## Delegation in ZCode
 

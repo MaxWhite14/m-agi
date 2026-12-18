@@ -34,7 +34,7 @@ class MutatedKit(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         for name in ("claude_code_workflow", "cursor_workflow", "codex_workflow", "glm_workflow",
-                     "opencode_workflow", "shared"):
+                     "antigravity_workflow", "opencode_workflow", "shared"):
             shutil.copytree(KIT_ROOT / name, self.root / name,
                             ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
         for name in ("VERSION", "CHANGELOG.md", "LICENSE", "README.md", "HOW_IT_WORKS.md",
@@ -53,6 +53,7 @@ class MutatedKit(unittest.TestCase):
             "cursor": self.root / "cursor_workflow",
             "codex": self.root / "codex_workflow",
             "zcode": self.root / "glm_workflow",
+            "antigravity": self.root / "antigravity_workflow",
         }
 
     def tearDown(self):
@@ -160,6 +161,13 @@ class MutatedKit(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("missing kit file: shared/templates/DESIGN.md", out)
 
+    def test_required_files_include_third_party_skills(self):
+        self.assertIn("shared/THIRD_PARTY_SKILLS.md", vk.REQUIRED_FILES)
+        (self.root / "shared/THIRD_PARTY_SKILLS.md").unlink()
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("missing kit file: shared/THIRD_PARTY_SKILLS.md", out)
+
     def test_detects_cursor_rule_without_frontmatter(self):
         (vk.SETS["cursor"] / "rules_folder" / "99-bad.mdc").write_text("no frontmatter\n")
         code, out = run_validator()
@@ -249,7 +257,9 @@ class MutatedKit(unittest.TestCase):
 
     def test_resolves_backticked_agent_workflow_refs(self):
         source = self.root / "shared/WORKFLOW.md"
-        source.write_text(source.read_text() + "\nSee `.agent-workflow/checks.json` and "
+        source.write_text(source.read_text() + "\nSee `.agent-workflow/checks.json`, "
+                          "`.agent-workflow/kit.json`, `.agent-workflow/opencode/`, "
+                          "`.agent-workflow/evals/check_code_map.py` and "
                           "`.agent-workflow/templates/DESIGN.md`.\n")
         syncer.sync(self.root, check=False)
         self.assertEqual(run_validator()[0], 0, run_validator()[1])
@@ -302,6 +312,37 @@ class MutatedKit(unittest.TestCase):
         code, out = run_validator()
         self.assertEqual(code, 1)
         self.assertIn("codex_workflow/common/stale.md (orphan)", out)
+
+    def test_detects_antigravity_coordinator_with_edit_tools_and_missing_role(self):
+        coord = vk.SETS["antigravity"] / "agents_folder" / "coordinator.md"
+        text = coord.read_text()
+        if "edit_file" not in text:
+            coord.write_text(text.replace("tools: [", "tools: [edit_file, ", 1))
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("coordinator.md: coordinator must not list edit_file or write_file in tools", out)
+
+        scout = vk.SETS["antigravity"] / "agents_folder" / "scout.md"
+        scout.unlink()
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("missing scout.md", out)
+
+    def test_detects_missing_opencode_gemini_planner_and_writable_checker(self):
+        run_py = self.root / "opencode_workflow/run.py"
+        original = run_py.read_text()
+        run_py.write_text(original.replace('"gemini-planner"', '"other-planner"'))
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("role gemini-planner is not defined", out)
+
+        run_py.write_text(original.replace(
+            '"flash-checker": agent("flash-checker", "subagent", flash, read_only=True, shell=WORKER_SHELL)',
+            '"flash-checker": agent("flash-checker", "subagent", flash, shell=WORKER_SHELL)',
+        ))
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("flash-checker must be configured with read_only=True", out)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 ---
 name: data-contracts
-description: "Designs or verifies schemas, ETL transformations, event ingestion and ML/DS dataset reproducibility. Use when data correctness,, lineage, schema evolution or leakage is at risk; for database migrations use migration."
+description: "Designs or verifies schemas, ETL transformations, event ingestion and ML/DS dataset reproducibility. Use when data correctness, lineage, schema evolution or leakage is at risk; for database migrations use migration."
 ---
 
 # Data contracts

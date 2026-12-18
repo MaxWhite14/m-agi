@@ -187,6 +187,13 @@
         ]
       },
       {
+        "name": "checks AI-generated code blind spots including IDOR",
+        "kind": "contains",
+        "lines": [
+          "IDOR"
+        ]
+      },
+      {
         "name": "stays a valid skill",
         "kind": "structure"
       }
@@ -241,6 +248,67 @@
         "kind": "contains",
         "lines": [
           "regression evidence"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "handoff": [
+      {
+        "name": "triggers on a session handoff request",
+        "kind": "trigger",
+        "keywords": [
+          "handoff",
+          "fresh session"
+        ]
+      },
+      {
+        "name": "does not own refactoring or pull requests",
+        "kind": "negative",
+        "keywords": [
+          "refactoring",
+          "pull request"
+        ]
+      },
+      {
+        "name": "reconciles git state and excludes secrets and transcripts",
+        "kind": "contains",
+        "lines": [
+          "git status",
+          "Never copy secrets, raw logs, full diffs, or transcripts."
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "grill-me": [
+      {
+        "name": "triggers on complex or ambiguous design tasks",
+        "kind": "trigger",
+        "keywords": [
+          "complex",
+          "ambiguous",
+          "design"
+        ]
+      },
+      {
+        "name": "does not own security audit or refactoring",
+        "kind": "negative",
+        "keywords": [
+          "security",
+          "refactoring"
+        ]
+      },
+      {
+        "name": "skips routine tasks and avoids editing code during interview",
+        "kind": "contains",
+        "lines": [
+          "skip on clear, bounded or routine tasks",
+          "do not edit code during the interview"
         ]
       },
       {

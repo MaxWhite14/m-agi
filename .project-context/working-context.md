@@ -1,19 +1,34 @@
 # Workflow kit context
 
-- Purpose: portable instructions for Codex, Claude Code, Cursor and ZCode; version in VERSION.
-- Canonical policies, skills, profiles and installation guide: shared/.
-- Working mode: head + worker swarm per shared/SWARM.md (installed as
-  .agent-workflow/SWARM.md); scouts/builders/checkers, head evaluates and integrates.
-- Generator: sync_kit.py. Security script source: claude_code_workflow/scripts_folder/.
-  ZCode role source: glm_workflow/agents_folder/.
-- Generated bundles: codex_workflow/, claude_code_workflow/, cursor_workflow/, glm_workflow/.
+- Purpose: portable instructions for Codex, Claude Code, Cursor, ZCode, Antigravity
+  and OpenCode; version in VERSION (`2.8.0`).
+- Canonical policies, skills, profiles and installation guide: shared/ (32 skills,
+  incl. handoff & grill-me, AI-code checks in security-audit; external skill
+  vetting split to shared/THIRD_PARTY_SKILLS.md).
+- Working mode: upfront plan + autonomous execution + reuse-before-writing +
+  plan-vs-diff self-validation (shared/WORKFLOW.md, shared/WORK.md); head +
+  worker swarm with optimal slicing and <=40-60 line structured digests
+  (shared/SWARM.md, filtered per host by sync_kit.py and kit/install.py).
+- Context hygiene: working-context.md <=50 lines, task files <=80 lines, no raw logs
+  in head; code map tracked in .project-context/code-map.md (evals/check_code_map.py).
+- Generator & validator: sync_kit.py (Codex openai.yaml disable-model-invocation),
+  validate_kit.py. Installer: kit/install.py (hash manifest, seeded checks.json
+  preservation, safe orphan pruning).
+- Canonical hand-edited sources: shared/, claude_code_workflow/scripts_folder/,
+  glm_workflow/agents_folder/, antigravity_workflow/agents_folder/,
+  opencode_workflow/, sync_kit.py, kit/install.py, validate_kit.py, evals/, tests/.
+- Adapter directories (6): codex_workflow/, claude_code_workflow/, cursor_workflow/,
+  glm_workflow/, antigravity_workflow/, opencode_workflow/ (200k context cap across
+  eligible roles via CONTEXT_LIMIT / --context-limit).
 - This repository also uses Codex: AGENTS.md, .agents/skills/, .agent-workflow/,
-  .codex/scripts/. Refresh installed copies after canonical changes using INSTALL.md;
-  preserve the repository section in AGENTS.md and actual checks.json.
+  .codex/scripts/. Refresh installed copies after canonical changes using
+  `python3 -B sync_kit.py --write`; preserve the repository section in AGENTS.md
+  and checks.json.
 - Local required checks: `python3 -B .agent-workflow/scripts/run_checks.py` runs
-  kit consistency and unittest discovery. Python 3.9+, standard library only.
+  kit consistency and unittest discovery (246 tests); `evals/run.py --check` runs
+  44 evals across 10 skills. Python 3.9+, stdlib only.
 - Existing CI additionally checks syntax and secrets; SAST is advisory.
 - Instructions/catalog tests do not prove model behavior or native host loading.
   SCENARIOS.md contains practical agent evaluations. No application tests live here.
 - Private task checkpoints: .project-context/local/tasks/. Legacy memory remains
-  ignored; only this newly reviewed context file is exempted in .gitignore.
+  ignored; only working-context.md and code-map.md are exempted in .gitignore.

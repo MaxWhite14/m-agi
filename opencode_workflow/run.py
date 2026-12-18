@@ -23,8 +23,17 @@ GLM_MODEL_ID = "glm-5.4"
 # Context ceiling for this kit: auto-compaction should start at a working-set size,
 # not at the catalog maximum. Applied only to models whose catalog context is at
 # least this large — a model with a smaller window cannot take the cap.
-CONTEXT_LIMIT = 500_000
-GLM_LIMIT = {"context": CONTEXT_LIMIT, "output": 131_072}
+CONTEXT_LIMIT = 200_000
+MIN_CONTEXT_LIMIT = 32_768
+MAX_OUTPUT_LIMIT = 131_072
+
+
+def model_limit(context_limit):
+    """Build OpenCode context and output token limits for a context ceiling."""
+    return {"context": context_limit, "output": min(MAX_OUTPUT_LIMIT, context_limit // 2)}
+
+
+GLM_LIMIT = model_limit(CONTEXT_LIMIT)
 MODEL_ID = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+")
 PROTECTED = ("*.env", "*.env.*", "**/.env", "**/.env.*", "**/.git/**", ".git", ".git/**")
 DANGEROUS = (
@@ -86,13 +95,13 @@ def configuration(astra, sol, glm, gemini, flash, entry):
             COORDINATOR: agent(COORDINATOR, "all", glm, children=WORKERS, shell=WORKER_SHELL),
             "flash-scout": agent("flash-scout", "subagent", flash, read_only=True, shell=WORKER_SHELL),
             "flash-developer": agent("flash-developer", "subagent", flash, shell=WORKER_SHELL),
-            "flash-checker": agent("flash-checker", "subagent", flash, shell=WORKER_SHELL),
+            "flash-checker": agent("flash-checker", "subagent", flash, read_only=True, shell=WORKER_SHELL),
         },
     }
 
 
-def v2_configuration(config, model):
-    """Translate workflow permissions and depth to the OpenCode 2 schema and cap the GLM context."""
+def v2_configuration(config, model, context_limit=CONTEXT_LIMIT):
+    """Translate workflow permissions and depth to the OpenCode 2 schema and cap large contexts."""
     agents = {}
     for name, source in config["agent"].items():
         role = {key: source[key] for key in ("description", "mode", "model")}
@@ -112,9 +121,14 @@ def v2_configuration(config, model):
         "share": config["share"],
         "agents": agents,
     }
-    provider, _, model_id = config["agent"][COORDINATOR]["model"].partition("/")
-    if context_allows_limit(model_id):
-        v2["providers"] = {provider: {"models": {model_id: {"limit": GLM_LIMIT}}}}
+    limit = model_limit(context_limit)
+    providers = {}
+    for source in config["agent"].values():
+        provider, _, model_id = source["model"].partition("/")
+        if provider and context_allows_limit(model_id):
+            providers.setdefault(provider, {"models": {}})["models"][model_id] = {"limit": dict(limit)}
+    if providers:
+        v2["providers"] = providers
     return v2
 
 
@@ -179,12 +193,17 @@ def main():
     parser.add_argument("--provider", choices=tuple(PRESETS),
                         help="Model preset for all roles: coordinator on the strong fast model, "
                              "workers on the small one. Overrides the --*-model flags.")
+    parser.add_argument("--context-limit", type=int, default=CONTEXT_LIMIT,
+                        help="Auto-compaction context ceiling in tokens for models with large "
+                             f"context windows (default: {CONTEXT_LIMIT})")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--brief", type=Path, help="Submit a brief in JSON event mode instead of opening the TUI")
     action.add_argument("--print-config", action="store_true",
                         help="Print the generated configuration and exit (v2 schema is assumed without OpenCode on PATH)")
     action.add_argument("--debug-agent", choices=(PLANNER, SOL, GLM, GEMINI, COORDINATOR, *WORKERS))
     args = parser.parse_args()
+    if args.context_limit < MIN_CONTEXT_LIMIT:
+        parser.error(f"--context-limit must be at least {MIN_CONTEXT_LIMIT}.")
     models = apply_preset(args.provider, args.astra_model, args.sol_model,
                           args.glm_model, args.gemini_model, args.flash_model)
     if not all(MODEL_ID.fullmatch(model) for model in models):
@@ -202,7 +221,7 @@ def main():
         # major cannot be probed then, so the current OpenCode 2 schema is assumed.
         major = opencode_major(executable) if executable else 2
         if major == 2:
-            config = v2_configuration(config, model)
+            config = v2_configuration(config, model, context_limit=args.context_limit)
         config = json.dumps(config, ensure_ascii=False)
         if args.print_config:
             if not executable:

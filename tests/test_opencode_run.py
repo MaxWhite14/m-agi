@@ -85,6 +85,7 @@ class GeneratedConfig(unittest.TestCase):
         self.assertEqual(agents["astra-planner"]["model"], "openai/gpt-6.2-astra")
         self.assertEqual(agents["sol-planner"]["model"], "openai/gpt-6.2-sol")
         self.assertEqual(agents["glm-planner"]["model"], "zai-coding-plan/glm-5.4")
+        self.assertEqual(agents["gemini-planner"]["model"], "google/gemini-4-neon")
         for worker in ("flash-scout", "flash-developer", "flash-checker"):
             self.assertEqual(agents[worker]["model"], "zai-coding-plan/glm-5.3-flash")
 
@@ -108,11 +109,13 @@ class GeneratedConfig(unittest.TestCase):
             "--astra-model", "openai/custom-astra",
             "--sol-model", "openai/custom-sol",
             "--glm-model", "zai-coding-plan/custom-glm",
+            "--gemini-model", "google/custom-gemini",
             "--flash-model", "zai-coding-plan/custom-flash",
         )["agents"]
         self.assertEqual(agents["astra-planner"]["model"], "openai/custom-astra")
         self.assertEqual(agents["sol-planner"]["model"], "openai/custom-sol")
         self.assertEqual(agents["glm-planner"]["model"], "zai-coding-plan/custom-glm")
+        self.assertEqual(agents["gemini-planner"]["model"], "google/custom-gemini")
         self.assertEqual(agents["flash-scout"]["model"], "zai-coding-plan/custom-flash")
 
     def test_model_identifiers_must_use_provider_slash_model_syntax(self):
@@ -159,7 +162,7 @@ class AccessPolicy(unittest.TestCase):
             self.assertEqual(shell.get("git push *"), "deny", worker)
 
     def test_planners_ask_before_destructive_commands(self):
-        for planner in ("astra-planner", "sol-planner", "glm-planner"):
+        for planner in ("astra-planner", "sol-planner", "glm-planner", "gemini-planner"):
             shell = self.rules(planner, "shell")
             self.assertEqual(shell.get("rm *"), "ask", planner)
             self.assertEqual(shell.get("git push *"), "ask", planner)
@@ -169,7 +172,7 @@ class AccessPolicy(unittest.TestCase):
         for name, role in self.agents.items():
             edit = {r["resource"]: r["effect"]
                     for r in role["permissions"] if r["action"] == "edit"}
-            # flash-scout edits nothing at all, so it needs no per-path entries.
+            # flash-scout and flash-checker edit nothing at all, so they need no per-path entries.
             if edit.get("*") == "deny":
                 continue
             self.assertEqual(edit.get("**/.env"), "deny", name)
@@ -187,6 +190,12 @@ class AccessPolicy(unittest.TestCase):
         edit = {r["resource"]: r["effect"]
                 for r in self.agents["flash-scout"]["permissions"] if r["action"] == "edit"}
         self.assertEqual(edit.get("*"), "deny")
+
+    def test_checker_cannot_edit_files(self):
+        """Verify flash-checker is read-only (edit: {'*': 'deny'})."""
+        edit = {r["resource"]: r["effect"]
+                for r in self.agents["flash-checker"]["permissions"] if r["action"] == "edit"}
+        self.assertEqual(edit, {"*": "deny"})
 
     def test_subagent_depth_and_share_match_the_documented_contract(self):
         result = subprocess.run(
@@ -232,6 +241,63 @@ class DebugAgentAndBadPaths(unittest.TestCase):
         result = self.run_tool("--dir", "/nonexistent-path-for-test")
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout, "")
+
+
+class ContextLimit(unittest.TestCase):
+    """Context ceilings apply across every eligible role and reject unsafe values."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.env = {**os.environ, "PATH": tmp.name}
+        self.env.pop("OPENCODE_CONFIG_CONTENT", None)
+
+    def run_tool(self, *args):
+        return subprocess.run(
+            [sys.executable, "-B", str(RUN_PY), "--dir", tempfile.gettempdir(),
+             "--print-config", *args],
+            capture_output=True, text=True, env=self.env, timeout=60,
+        )
+
+    def test_default_caps_both_glm_and_gemini_eligible_models(self):
+        result = self.run_tool()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        providers = json.loads(result.stdout)["providers"]
+        expected = {"limit": {"context": 200_000, "output": 100_000}}
+        self.assertEqual(providers["zai-coding-plan"]["models"]["glm-5.4"], expected)
+        self.assertEqual(providers["google"]["models"]["gemini-4-neon"], expected)
+
+    def test_gemini_preset_caps_all_four_eligible_models(self):
+        result = self.run_tool("--provider", "gemini")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        providers = json.loads(result.stdout)["providers"]
+        expected = {"limit": {"context": 200_000, "output": 100_000}}
+        self.assertEqual(providers["zai-coding-plan"]["models"]["glm-5.4"], expected)
+        for model_id in ("gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"):
+            self.assertEqual(providers["google"]["models"][model_id], expected, model_id)
+
+    def test_custom_context_limit_caps_output_at_max_output_limit(self):
+        result = self.run_tool("--context-limit", "300000")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        providers = json.loads(result.stdout)["providers"]
+        expected = {"limit": {"context": 300_000, "output": 131_072}}
+        self.assertEqual(providers["zai-coding-plan"]["models"]["glm-5.4"], expected)
+        self.assertEqual(providers["google"]["models"]["gemini-4-neon"], expected)
+
+    def test_context_limit_below_minimum_exits_two(self):
+        result = self.run_tool("--context-limit", "1000")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--context-limit", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_ineligible_models_are_omitted_from_providers(self):
+        result = self.run_tool(
+            "--glm-model", "zai-coding-plan/small-model",
+            "--gemini-model", "google/small-gemini",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(result.stdout)
+        self.assertNotIn("providers", config)
 
 
 if __name__ == "__main__":

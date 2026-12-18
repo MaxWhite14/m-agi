@@ -173,6 +173,26 @@ class TestMainInGitRepo(unittest.TestCase):
         self.assertEqual(code_default, 1)
         self.assertEqual(code_staged, 0)
 
+    def test_untracked_secret_found_without_staged_flag(self):
+        """Secret in a new untracked file is flagged in default mode and ignored in --staged."""
+        with open("new_secret.py", "w", encoding="utf-8") as f:
+            f.write("token = '" + GITHUB_TOKEN + "'\n")
+        code_default, out_default = self.run_main()
+        code_staged, _ = self.run_main("--staged")
+        self.assertEqual(code_default, 1)
+        self.assertIn("POTENTIAL SECRETS FOUND", out_default)
+        self.assertEqual(code_staged, 0)
+
+    def test_untracked_binary_and_oversized_files_are_skipped(self):
+        """Binary and oversized untracked files are safely skipped without crashing or false positives."""
+        with open("blob.bin", "wb") as f:
+            f.write(b"\x00\x01" + AWS_KEY.encode())
+        with open("huge.txt", "wb") as f:
+            f.write(b"a" * (ss.MAX_UNTRACKED_BYTES + 10) + AWS_KEY.encode())
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("RESULT: clean", out)
+
 
 class TestGitFailures(unittest.TestCase):
     def setUp(self):

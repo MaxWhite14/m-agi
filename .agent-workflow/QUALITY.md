@@ -26,11 +26,12 @@ nonempty commands; cwd is relative to the repository and must stay inside it.
 - Reuse of local evidence follows VERIFICATION.md. CI always executes its required set.
 - Keep coverage thresholds in the test tool's config, when applicable. Include
   meaningful integration/critical-path checks, not just a line percentage.
-- A change to a skill's text is unverified until its evals pass. Run
-  `python3 -B evals/run.py --check` after editing a SKILL.md; a skill with no
-  evals yet is not covered, and adding them is part of the change that touches
-  it. The evals check triggers, required content and structure — not the
-  quality of a model's output, which this kit does not measure.
+- When editing skills in the workflow kit repository itself (or a project that
+  ships `evals/run.py`), a change to a skill's text is unverified until its
+  evals pass. Run `python3 -B evals/run.py --check` after editing a SKILL.md; a
+  skill with no evals yet is not covered, and adding them is part of the change
+  that touches it. The evals check triggers, required content and structure — not
+  the quality of a model's output, which this kit does not measure.
 
 The supplied quality CI workflow must be adapted for runtime setup, dependencies
 and services before enabling it as a required check. Preserve existing CI if it

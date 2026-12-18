@@ -7,7 +7,7 @@
 ROOT="$(git rev-parse --show-toplevel)"
 
 SCRIPT=""
-for p in .claude/scripts/secret_scan.py .cursor/scripts/secret_scan.py .codex/scripts/secret_scan.py .zcode/scripts/secret_scan.py scripts/secret_scan.py; do
+for p in .claude/scripts/secret_scan.py .cursor/scripts/secret_scan.py .codex/scripts/secret_scan.py .zcode/scripts/secret_scan.py .agents/scripts/secret_scan.py scripts/secret_scan.py; do
   if [ -f "$ROOT/$p" ]; then SCRIPT="$ROOT/$p"; break; fi
 done
 

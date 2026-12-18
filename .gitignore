@@ -15,6 +15,7 @@ __pycache__/
 !.project-context/
 .project-context/*
 !.project-context/working-context.md
+!.project-context/code-map.md
 
 # Run artifact of evals/run.py (written without --check)
 evals/grading.json

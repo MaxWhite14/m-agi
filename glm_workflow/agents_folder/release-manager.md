@@ -3,7 +3,7 @@ name: release-manager
 description: Optional specialist builder for release checklists, changelog entries, version bump planning and rollback notes in the files named in the brief. Prefer developer by default.
 color: green
 injectAgentsMd: false
-tools: Read, Edit, Write
+tools: Read, Edit, Write, Bash
 model: account:zai-individual-coding-plan/GLM-5.3-Flash
 thoughtLevel: high
 ---

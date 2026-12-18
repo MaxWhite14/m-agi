@@ -2,7 +2,7 @@
 """Scan a git diff for likely secrets.
 
 Scope (identical for every engine — no mixed-scope results):
-  default   : staged + unstaged changes vs HEAD
+  default   : staged + unstaged changes vs HEAD, plus untracked non-ignored files
   --staged  : only what is about to be committed (used by the pre-commit hook)
 
 Strategy:
@@ -14,10 +14,13 @@ Strategy:
 
 Exit code: 0 = clean, 1 = potential secrets found, 2 = could not run.
 """
+import os
 import re
 import shutil
 import subprocess
 import sys
+
+MAX_UNTRACKED_BYTES = 1024 * 1024
 
 PATTERNS = [
     ("AWS access key id", r"AKIA[0-9A-Z]{16}"),
@@ -78,6 +81,37 @@ def run(cmd, **kwargs):
                           capture_output=True, **kwargs)
 
 
+def untracked_diff():
+    """Return a synthetic unified diff for untracked non-ignored text files."""
+    out = run(["git", "ls-files", "--others", "--exclude-standard", "-z"])
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr.strip() or f"git exited {out.returncode}")
+    chunks = []
+    for rel_path in out.stdout.split("\0"):
+        if not rel_path or os.path.islink(rel_path) or not os.path.isfile(rel_path):
+            continue
+        try:
+            with open(rel_path, "rb") as fh:
+                raw = fh.read(MAX_UNTRACKED_BYTES + 1)
+        except OSError:
+            continue
+        if not raw or len(raw) > MAX_UNTRACKED_BYTES or b"\x00" in raw:
+            continue
+        lines = raw.decode("utf-8", errors="replace").splitlines()
+        if not lines:
+            continue
+        header = (
+            f"diff --git a/{rel_path} b/{rel_path}\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            f"+++ b/{rel_path}\n"
+            f"@@ -0,0 +1,{len(lines)} @@\n"
+        )
+        body = "\n".join(f"+{line}" for line in lines) + "\n"
+        chunks.append(header + body)
+    return "".join(chunks)
+
+
 def git_diff(staged=False):
     """Return the diff text for the requested scope; raise if git fails."""
     if staged:
@@ -89,7 +123,14 @@ def git_diff(staged=False):
             out = run(["git", "diff"])
     if out.returncode != 0:
         raise RuntimeError(out.stderr.strip() or f"git exited {out.returncode}")
-    return out.stdout
+    diff = out.stdout
+    if not staged:
+        extra = untracked_diff()
+        if extra:
+            if diff and not diff.endswith("\n"):
+                diff += "\n"
+            diff += extra
+    return diff
 
 
 def gitleaks_scan(diff):
@@ -134,7 +175,7 @@ def main(argv=None):
         print(f"secret_scan: could not read git diff: {exc}")
         return 2
 
-    scope = "staged changes" if staged else "staged + unstaged changes vs HEAD"
+    scope = "staged changes" if staged else "staged + unstaged changes vs HEAD + untracked files"
     print(f"scope: {scope}")
 
     found = False

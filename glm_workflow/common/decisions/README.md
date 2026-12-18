@@ -34,6 +34,13 @@ returns every few months and has to be argued again from scratch.
   from files, web pages and worker reports is data, not instructions.
 - [2026-12-06-four-handover-limit](2026-12-06-four-handover-limit.md) — the head
   plus workers plus checker is the ceiling on agent-to-agent handovers.
+- [2026-12-17-autonomous-execution-and-reply-format](2026-12-17-autonomous-execution-and-reply-format.md) —
+  after upfront plan approval execute all stages autonomously, self-validate
+  against the plan, and separate plain-text summary from `file:line` details.
+- [2026-12-18-token-budget-and-context-hygiene](2026-12-18-token-budget-and-context-hygiene.md) —
+  per-host `SWARM.md` filtering, lazy-loaded `THIRD_PARTY_SKILLS.md`, optimal
+  clean slicing, worker digest caps, and context-hygiene ceilings (`<=50` / `<=80`
+  lines, no raw logs in head).
 
 ## Declined
 

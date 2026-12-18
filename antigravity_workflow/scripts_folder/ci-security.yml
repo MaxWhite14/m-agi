@@ -1,0 +1,69 @@
+# Workflow-kit security CI — copy to .github/workflows/security.yml
+# Make this a REQUIRED status check in branch protection so PRs cannot merge
+# while secrets or vulnerabilities are present. This is the real enforcement
+# layer: the prompt-level gates rely on the model, this does not.
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main, master, dev, develop]
+
+# Least privilege for GITHUB_TOKEN; jobs only read the repository.
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read  # gitleaks lists PR commits via the API
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      # gitleaks-action requires a GITLEAKS_LICENSE secret (free key from gitleaks.io)
+      # for repositories owned by a GitHub organization; personal repos need none.
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          # PR comments would need pull-requests: write; findings stay in the job log.
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.x'
+      - name: install auditors
+        # npm ships with the runner; add the Python auditor so detected stacks
+        # are actually audited instead of reported as "tool missing".
+        run: pip install pip-audit==2.10.1
+      - name: dependency audit
+        # Strict mode fails when a required auditor is missing. Install any
+        # additional stack-specific auditors above before enabling this job.
+        run: |
+          if   [ -f .claude/scripts/dependency_audit.py ]; then python3 .claude/scripts/dependency_audit.py --strict;
+          elif [ -f .cursor/scripts/dependency_audit.py ]; then python3 .cursor/scripts/dependency_audit.py --strict;
+          elif [ -f .codex/scripts/dependency_audit.py ]; then python3 .codex/scripts/dependency_audit.py --strict;
+          elif [ -f .zcode/scripts/dependency_audit.py ]; then python3 .zcode/scripts/dependency_audit.py --strict;
+          elif [ -f .agents/scripts/dependency_audit.py ]; then python3 .agents/scripts/dependency_audit.py --strict;
+          else echo "dependency_audit.py not found — adjust this path"; exit 1; fi
+
+  sast:
+    # Static analysis for vulnerability patterns in code (beyond regex secret scan).
+    # Tune the rule packs to your stack. Advisory until the baseline is triaged;
+    # make required by removing continue-on-error once findings are clean.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      image: semgrep/semgrep:1.185.0@sha256:67518c174185a2043fdbed16c70631b79209499b3671178e7194379b48295a0d
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: semgrep
+        run: semgrep scan --config "p/security-audit" --config "p/secrets" --error

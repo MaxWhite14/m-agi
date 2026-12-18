@@ -91,20 +91,108 @@ class Install(unittest.TestCase):
     def test_project_owned_files_are_never_written(self):
         (self.target / ".agent-workflow").mkdir(parents=True)
         (self.target / ".agent-workflow/checks.json").write_text('{"checks": []}\n')
-        self.run_install("--adapter", "codex")
+        result = self.run_install("--adapter", "codex", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["conflicts"], [])
         self.assertEqual((self.target / ".agent-workflow/checks.json").read_text(),
                          '{"checks": []}\n')
 
+    def test_seeded_checks_json_user_edits_are_preserved_without_conflict(self):
+        first = self.run_install("--adapter", "codex", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        checks = self.target / ".agent-workflow/checks.json"
+        custom = '{"checks": [{"id": "custom", "command": ["true"], "cwd": "."}]}\n'
+        checks.write_text(custom)
+        second = self.run_install("--adapter", "codex", "--json")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        report = json.loads(second.stdout)
+        self.assertEqual(report["conflicts"], [])
+        self.assertEqual(report["updated"], [])
+        self.assertEqual(checks.read_text(), custom)
+
+    def test_upgrade_prunes_unedited_orphans_and_flags_edited_orphans_as_conflict(self):
+        import hashlib
+        self.assertEqual(self.run_install("--adapter", "codex").returncode, 0)
+        unedited = self.target / ".agent-workflow/obsolete_unedited.md"
+        nested = self.target / ".agent-workflow/nested/dir/obsolete_nested.md"
+        edited = self.target / ".agent-workflow/obsolete_edited.md"
+        unedited.write_text("old unedited\n")
+        nested.parent.mkdir(parents=True)
+        nested.write_text("old nested\n")
+        edited.write_text("user customized content\n")
+
+        manifest_path = self.target / ".agent-workflow/kit.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["files"][".agent-workflow/obsolete_unedited.md"] = hashlib.sha256(b"old unedited\n").hexdigest()
+        manifest["files"][".agent-workflow/nested/dir/obsolete_nested.md"] = hashlib.sha256(b"old nested\n").hexdigest()
+        manifest["files"][".agent-workflow/obsolete_edited.md"] = hashlib.sha256(b"original kit content\n").hexdigest()
+        manifest["files"][".agent-workflow/obsolete_missing.md"] = hashlib.sha256(b"already gone\n").hexdigest()
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+
+        dry = self.run_install("--adapter", "codex", "--dry-run", "--json")
+        self.assertEqual(dry.returncode, 1)
+        dry_report = json.loads(dry.stdout)
+        self.assertEqual(
+            sorted(dry_report["removed"]),
+            [".agent-workflow/nested/dir/obsolete_nested.md", ".agent-workflow/obsolete_unedited.md"],
+        )
+        self.assertTrue(unedited.exists())
+
+        result = self.run_install("--adapter", "codex", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(
+            sorted(report["removed"]),
+            [".agent-workflow/nested/dir/obsolete_nested.md", ".agent-workflow/obsolete_unedited.md"],
+        )
+        self.assertEqual(report["conflicts"], [".agent-workflow/obsolete_edited.md"])
+        self.assertFalse(unedited.exists())
+        self.assertFalse(nested.exists())
+        self.assertFalse((self.target / ".agent-workflow/nested").exists())
+        self.assertTrue(edited.is_file())
+        self.assertEqual(edited.read_text(), "user customized content\n")
+
+        updated_files = self.manifest()["files"]
+        self.assertNotIn(".agent-workflow/obsolete_unedited.md", updated_files)
+        self.assertNotIn(".agent-workflow/nested/dir/obsolete_nested.md", updated_files)
+        self.assertNotIn(".agent-workflow/obsolete_missing.md", updated_files)
+        self.assertIn(".agent-workflow/obsolete_edited.md", updated_files)
+
+    def test_corrupt_or_non_dict_manifest_falls_back_cleanly(self):
+        (self.target / ".agent-workflow").mkdir(parents=True)
+        (self.target / ".agent-workflow/kit.json").write_text("[]\n")
+        result = self.run_install("--adapter", "codex", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["conflicts"], [])
+
     def test_every_adapter_installs_its_own_entry_file(self):
-        expected = {"codex": "AGENTS.md", "claude": "CLAUDE.md",
-                    "cursor": ".cursor/rules/00-global.mdc", "zcode": "AGENTS.md"}
-        for adapter, entry in expected.items():
+        expected = {
+            "codex": ("AGENTS.md",),
+            "claude": ("CLAUDE.md",),
+            "cursor": (".cursor/rules/00-global.mdc",),
+            "zcode": ("AGENTS.md",),
+            "antigravity": ("AGENTS.md", ".agents/agents/scout/agent.md"),
+            "opencode": (".agent-workflow/opencode/run.py", ".agent-workflow/WORKFLOW.md"),
+        }
+        for adapter, paths in expected.items():
             with self.subTest(adapter=adapter), tempfile.TemporaryDirectory() as tmp:
                 result = subprocess.run(
                     [sys.executable, "-B", str(INSTALL), "--target", tmp,
                      "--adapter", adapter], capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue((Path(tmp) / entry).is_file(), entry)
+                for rel in paths:
+                    self.assertTrue((Path(tmp) / rel).is_file(), rel)
+
+    def test_opencode_install_filters_swarm_mechanics_to_opencode(self):
+        result = self.run_install("--adapter", "opencode")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        swarm = (self.target / ".agent-workflow/SWARM.md").read_text(encoding="utf-8")
+        self.assertIn("## Host mechanics", swarm)
+        self.assertIn("## Budget", swarm)
+        self.assertIn("- OpenCode:", swarm)
+        self.assertIn("- Delegation disabled", swarm)
+        for other in ("- ZCode:", "- Claude Code:", "- Antigravity:", "- Codex:", "- Cursor:"):
+            self.assertNotIn(other, swarm)
 
     def test_an_unknown_adapter_is_refused(self):
         result = self.run_install("--adapter", "not-an-adapter")

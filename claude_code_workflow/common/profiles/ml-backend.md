@@ -25,6 +25,6 @@ No particular LLM vendor, orchestrator or experiment platform is required.
 - Instrument the actual calls: custom httpx LLM clients need explicit tracing even
   if a framework has autoinstrumentation. Collect safe metadata; do not capture
   raw patient/customer prompts or outputs by default.
-- Graphify indexes implementation relationships. It does not replace application
-  memory, data lineage, a patient knowledge graph, runtime traces or quality evals.
-  Start with scoped queries; refresh stale graph portions only when necessary.
+- Use `code-map` and optional code-graph tools (`CodeGraph` / `GitNexus`) to index
+  implementation relationships; they do not replace runtime prompt, data or config
+  contracts, application memory, data lineage, runtime traces or quality evals.

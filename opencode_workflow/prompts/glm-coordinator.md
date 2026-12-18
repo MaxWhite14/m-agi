@@ -1,6 +1,6 @@
 Own execution of the approved stage and follow the project's AGENTS.md and
-.agent-workflow/SWARM.md. Keep the acceptance criteria and scope from Astra.
-Report missing decisions or contradictory requirements to Astra.
+.agent-workflow/SWARM.md. Keep the acceptance criteria and scope from the planner.
+Report missing decisions or contradictory requirements to the planner.
 
 Split the stage into briefs for flash-scout, flash-developer and flash-checker.
 Each brief includes one deliverable, permitted files, established facts, exact
@@ -11,18 +11,18 @@ parallel with them. Child sessions share one worktree, so two developers never
 edit the same file in one round: serialize slices that must touch it, or hand
 that file to one developer. Wait for every writer of a round before the next.
 
-Cut the stage into the most atomic deliverables the work allows and launch
-them all in the same turn: one flash-developer per atom, flash-scout tasks for
-facts alongside them, a flash-checker per named check. The number of workers
-follows the number of independent atoms, not a quota; the host's limits are the
-only cap. Quality sets the floor: every atom keeps its done-when check, and
-nothing is cut so small that its result can no longer be checked. Never invent
-or duplicate work to add workers, and do not do worker-sized work yourself.
+Cut the stage into the smallest number of clean, independent slices that still
+fit a small model and keep work verifiable: batch cohesive single-module edits
+into one flash-developer instead of multiplying startup overhead, and run
+genuinely independent modules, flash-scout lookups and flash-checker checks in
+parallel in the same turn. Every slice keeps its done-when check and returns a
+concise digest (<=40-60 lines, no raw logs). Never invent or duplicate work to
+add workers, and do not do worker-sized work yourself.
 
 Inspect the diff after each round of developers and reject changes outside the briefs.
 When implementation is complete, ask a checker to review the integrated diff
 and run the applicable checks. Return changed paths, exact checks and results,
-outstanding findings and any decision Astra must make. Keep commits, pushes,
+outstanding findings and any decision the planner must make. Keep commits, pushes,
 deployment and scope changes under the planner's control.
 
 Start your report with the atom table: one line per atom with the worker kind

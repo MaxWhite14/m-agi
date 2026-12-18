@@ -236,15 +236,16 @@ class TestGitHook(unittest.TestCase):
 
     HOOK = CLAUDE_SCRIPTS / "hooks" / "pre-commit"
 
-    def run_hook(self, scan_body):
+    def run_hook(self, scan_body, script_rel="scripts/secret_scan.py"):
+        """Initialize a temporary repo, install a stub scanner if given, and run the hook."""
         if shutil.which("git") is None:
             self.skipTest("git not available")
         with tempfile.TemporaryDirectory() as repo:
             subprocess.run(["git", "init", "-q", repo], check=True)
             if scan_body is not None:
-                Path(repo, "scripts").mkdir()
-                Path(repo, "scripts", "secret_scan.py").write_text(
-                    scan_body, encoding="utf-8")
+                target = Path(repo, script_rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(scan_body, encoding="utf-8")
             return subprocess.run(["sh", str(self.HOOK)], cwd=repo, text=True,
                                   capture_output=True)
 
@@ -260,6 +261,22 @@ class TestGitHook(unittest.TestCase):
         res = self.run_hook(None)
         self.assertEqual(res.returncode, 1)
         self.assertIn("--no-verify", res.stdout)
+
+    def test_finds_and_runs_agents_secret_scan(self):
+        """Verify the pre-commit hook finds and runs .agents/scripts/secret_scan.py."""
+        allow = self.run_hook(
+            "import sys; print('agents-ran', sys.argv[1:]); sys.exit(0)",
+            script_rel=".agents/scripts/secret_scan.py",
+        )
+        self.assertEqual(allow.returncode, 0)
+        self.assertIn("agents-ran ['--staged']", allow.stdout)
+
+        block = self.run_hook(
+            "import sys; sys.exit(1)",
+            script_rel=".agents/scripts/secret_scan.py",
+        )
+        self.assertEqual(block.returncode, 1)
+        self.assertIn("potential secrets", block.stdout)
 
 
 class TestSettingsTemplate(unittest.TestCase):
