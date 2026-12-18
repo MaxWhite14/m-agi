@@ -144,8 +144,9 @@ conflicts on evidence, never blindly.
 ## Host mechanics
 - Antigravity: roles live in `.agents/agents/<name>/agent.md` and are invoked via
   `invoke_subagent`; send independent calls in one turn to run them in parallel.
-  The `coordinator` role runs on `pro`, while `scout`, `developer` and `checker`
-  run on `flash` under sandboxed execution (`commandExecutionPolicy: sandbox`).
+  The `coordinator` role uses `inherit` (follows the parent session model), while
+  `scout`, `developer` and `checker` run on `flash` under sandboxed execution
+  (`commandExecutionPolicy: sandbox`).
 - Delegation disabled, unavailable or not authorized: apply the same decomposition
   sequentially in the head. Write each brief and done-when check into the task file,
   execute one slice at a time, evaluate and integrate it before the next. Never claim

@@ -1,7 +1,7 @@
 ---
 name: coordinator
 description: Cuts an approved stage into atoms with disjoint files and hands one to each worker. Use when the head has a plan and needs the stage split and dispatched.
-model: pro
+model: inherit
 tools: [read_file, run_command, invoke_subagent]
 subagent: true
 mainAgent: false

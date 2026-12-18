@@ -52,9 +52,11 @@ code comments/docstrings, read `.agent-workflow/WORK.md`.
   the user gave in this conversation covering that action; memory notes are not it.
 
 ## Plan, approval and autonomous execution
-The work loop for a task above one step (it changes files or configuration, or
-spends workers and checks). A one-step question or a read-only lookup is answered
-directly.
+Answer questions, explanations, read-only lookups and status requests directly.
+Show a short plan when asked or when a new task requires several steps (changing
+files/config or spending workers and checks). Treat approvals, clarifications and
+in-scope corrections as part of the active task without re-planning; update the
+plan only when the goal or scope materially changes.
 
 1. **Plan and upfront questions**: Before the first change, present a clear,
    readable plan plus any material open questions upfront, and wait for the user's

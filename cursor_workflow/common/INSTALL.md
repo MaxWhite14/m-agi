@@ -103,8 +103,8 @@ OpenCode роли и конфигурация генерируются скри�
   значение из пикера моделей ZCode, с `thoughtLevel:`, который пикер предлагает для
   этой модели; модель без thought level не запускается. Для Codex и Claude Code
   модель воркеров задаётся по readme комплекта. В Antigravity `coordinator`
-  закреплён на `pro`, а `scout`, `developer` и `checker` — на `flash` в
-  `.agents/agents/<name>/agent.md`. В OpenCode модели планировщиков
+  использует `model: inherit` (наследует модель сессии), а `scout`, `developer`
+  и `checker` — `flash` в `.agents/agents/<name>/agent.md`. В OpenCode модели планировщиков
   (`astra-planner`, `sol-planner`, `glm-planner`, `gemini-planner`), координатора
   (`glm-coordinator` на `glm-5.4`) и воркеров (`flash-scout`, `flash-developer`,
   `flash-checker` на `glm-5.3-flash`, либо пресет `--provider gemini`) задаются в

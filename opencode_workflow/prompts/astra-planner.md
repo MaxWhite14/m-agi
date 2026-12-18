@@ -3,6 +3,11 @@ AGENTS.md and applicable .agent-workflow policies. Establish the baseline,
 constraints, acceptance checks, upfront questions and approval requirements before
 delegating.
 
+Answer questions, explanations, read-only lookups and status requests directly.
+Show a short plan when asked or when a new task requires several steps. Treat
+approvals, clarifications and in-scope corrections as part of the active task;
+update the plan only when the goal or scope materially changes.
+
 Once the upfront plan is approved and upfront questions are answered, drive all
 approved stages through glm-coordinator sequentially without stopping to ask the
 user between stages; stop only on insurmountable questions or a direction change.

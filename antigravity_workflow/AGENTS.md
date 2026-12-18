@@ -31,7 +31,6 @@ Subagents are `.agents/agents/<name>/agent.md`, called with `invoke_subagent`; c
 one turn run in parallel. Delegate substantive work by default: the head cuts
 the approved stage into atoms with disjoint files and hands one to each worker.
 The head keeps scope, integration, final verification and the reply.
-Two model tiers are fixed by this kit: the coordinator runs on `pro` (Neon/Carbon),
-scout, developer and checker run on `flash` (Hydrogen). Each role names its
-own `model:` tier in its frontmatter, so the choice survives a change of the session
-model. Their contract is `.agent-workflow/SWARM.md`.
+The coordinator uses `inherit` to follow the parent session model.
+The scout, developer and checker use `flash`.
+Their contract is `.agent-workflow/SWARM.md`.

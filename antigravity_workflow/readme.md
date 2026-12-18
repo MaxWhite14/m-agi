@@ -44,6 +44,6 @@ limited and they do not enforce application tests or prove semantic correctness.
 
 Copy the role files `agents_folder/*.md` into `.agents/agents/<name>/agent.md`
 (for example `agents_folder/scout.md` -> `.agents/agents/scout/agent.md`) to
-give the head the `coordinator` (`pro`) and `scout`/`developer`/`checker`
-(`flash`) subagents from SWARM.md, called via `invoke_subagent`. Each role
-file pins its model tier in frontmatter.
+give the head the `coordinator` (`inherit`, follows parent session model) and
+`scout`/`developer`/`checker` (`flash`) subagents from SWARM.md, called via
+`invoke_subagent`. Each role file pins its `model:` in frontmatter.

@@ -244,8 +244,9 @@ def check_antigravity_roles(base):
         desc = fields.get("description", "")
         if not isinstance(desc, str) or not desc.strip("\"'") or desc.strip()[0] in "[{>|":
             err(f"{path}: description must be non-empty plain text")
-        if fields.get("model") not in {"pro", "flash"}:
-            err(f"{path}: model must be pro or flash")
+        allowed_models = {"inherit", "pro"} if path.stem == "coordinator" else {"flash"}
+        if fields.get("model") not in allowed_models:
+            err(f"{path}: model must be one of {sorted(allowed_models)}")
         tools = fields.get("tools")
         if isinstance(tools, str):
             tools = [t.strip() for t in tools.split(",") if t.strip()]

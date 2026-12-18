@@ -204,10 +204,9 @@ def expected_files(root=ROOT):
                 "one turn run in parallel. Delegate substantive work by default: the head cuts\n"
                 "the approved stage into atoms with disjoint files and hands one to each worker.\n"
                 "The head keeps scope, integration, final verification and the reply.\n"
-                "Two model tiers are fixed by this kit: the coordinator runs on `pro` (Neon/Carbon),\n"
-                "scout, developer and checker run on `flash` (Hydrogen). Each role names its\n"
-                "own `model:` tier in its frontmatter, so the choice survives a change of the session\n"
-                "model. Their contract is `.agent-workflow/SWARM.md`.\n"
+                "The coordinator uses `inherit` to follow the parent session model.\n"
+                "The scout, developer and checker use `flash`.\n"
+                "Their contract is `.agent-workflow/SWARM.md`.\n"
             )).encode()
         else:
             files[base / "rules_folder/00-global.mdc"] = (
@@ -331,9 +330,9 @@ limited and they do not enforce application tests or prove semantic correctness.
             install += (
                 "\nCopy the role files `agents_folder/*.md` into `.agents/agents/<name>/agent.md`\n"
                 "(for example `agents_folder/scout.md` -> `.agents/agents/scout/agent.md`) to\n"
-                "give the head the `coordinator` (`pro`) and `scout`/`developer`/`checker`\n"
-                "(`flash`) subagents from SWARM.md, called via `invoke_subagent`. Each role\n"
-                "file pins its model tier in frontmatter.\n"
+                "give the head the `coordinator` (`inherit`, follows parent session model) and\n"
+                "`scout`/`developer`/`checker` (`flash`) subagents from SWARM.md, called via\n"
+                "`invoke_subagent`. Each role file pins its `model:` in frontmatter.\n"
             )
         files[base / "readme.md"] = install.encode()
         files[base / "PROMPT_TO_INSTALL.md"] = (
