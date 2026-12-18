@@ -60,22 +60,43 @@ plan only when the goal or scope materially changes.
 
 1. **Plan and upfront questions**: Before the first change, present a clear,
    readable plan plus any material open questions upfront, and wait for the user's
-   approval (use the host's plan mode when it has one). Keep plans scannable
-   — never overly detailed and never a dense paragraph wall:
-   - State the goal, ordered stages with indented sub-bullets, target
-     files/locations, and verification checks.
-   - Read the code first through the project's code map (`code-map`, see
-     `.agent-workflow/SKILL_ROUTING.md`), not by opening files at random.
-   - Every item names the place and the reason in this form:
+   approval (use the host's plan mode when it has one). Read the code first
+   through the project's code map (`code-map`, see
+   `.agent-workflow/SKILL_ROUTING.md`), not by opening files at random. Use the
+   exact same separation as final reports — never mix `file:line` paths inline
+   inside stage descriptions:
+   - **Goal and stages (plain text only)**: state the goal, then ordered stages
+     separated by `---` (with blank lines around it); each stage has a bold
+     header (`**Stage 1 — ...**`) and concise plain-text bullets explaining
+     *what* will be done and *why*.
+   - **Target files (separate block below)**: grouped by stage or area
+     (separated by `---` when multiple groups), listing each touched or created
+     file with opened-file line numbers and reason:
      `path/to/file.py:123 — what changes and why here` (line numbers from opened
-     files, never from memory; for a new file, config or command, name what is
-     produced instead of inventing a line).
+     files, never from memory; explicitly mark new files, configs or commands).
+   - **Checks & upfront questions**: concrete verification commands plus any open
+     material decisions.
 
    Example:
-   1. `app/models/order.py:88` — add `cancelled_at`; the status enum already has
-      the value, only the timestamp is missing.
-   2. `app/api/orders.py:41` — return 409 instead of 500; the handler already
-      distinguishes this case one branch below.
+   ```markdown
+   Goal: record cancellation timestamp and return 409 on conflict.
+
+   **Stage 1 — Order model**
+   - Add `cancelled_at` to the order model; the status enum already has the value.
+
+   ---
+
+   **Stage 2 — Orders handler**
+   - Return 409 instead of 500 when cancellation hits an already-cancelled order.
+
+   **Target files**
+   - `app/models/order.py:88` — add `cancelled_at`; status enum already exists
+   - `app/api/orders.py:41` — return 409 instead of 500; branch already exists below
+
+   **Checks & questions**
+   - `pytest tests/test_orders.py`
+   - Question: leave existing cancelled rows with `cancelled_at = null`?
+   ```
 
 2. **Autonomous execution**: Once the plan is approved and upfront questions are
    answered, execute all approved stages end-to-end without stopping between

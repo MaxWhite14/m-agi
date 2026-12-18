@@ -15,13 +15,14 @@ Use `DEFINITION_OF_DONE.md` for completion; do not print its checklist.
 
 ## Plan first
 
-Before a task above one step, show a short, readable plan (with logical
-line breaks and sub-bullets) and any upfront questions, then wait for
-approval. Once approved, execute all stages end-to-end without pausing
-between stages; stop and ask only on insurmountable questions or a
-change of direction. Before replying, self-validate the final diff and
-checks against every plan item, and separate the plain-text summary from
-the indented `file:line` details list. Details:
+Before a task above one step, show a short, readable plan (plain-text
+stages separated by `---`, with target `file:line` paths in a separate
+block below) and any upfront questions, then wait for approval. Once
+approved, execute all stages end-to-end without pausing between stages;
+stop and ask only on insurmountable questions or a change of direction.
+Before replying, self-validate the final diff and checks against every
+plan item, and separate the plain-text summary from the `file:line`
+details block. Details:
 `.agent-workflow/WORKFLOW.md`, "Plan, approval and autonomous execution".
 
 ## Делегирование в GLM
