@@ -25,6 +25,8 @@
     {"pattern": "\\bgit\\s+reset\\b[^|;&\\n]*\\s--hard\\b", "message": "git reset --hard discards uncommitted changes and is blocked."},
     {"pattern": "\\bgit\\s+clean\\b[^|;&\\n]*\\s-[a-zA-Z]*x", "message": "git clean with -x also deletes ignored files and is blocked."},
     {"pattern": "\\bgit\\s+filter-(?:branch|repo)\\b", "message": "Rewriting git history is blocked."},
+    {"pattern": "\\bgit\\s+(?:-[Cc]\\s+\\S+\\s+)*commit\\b[^|;&\\n]*\\s--no-verify\\b", "message": "Bypassing git commit hooks (--no-verify) is blocked.", "always": true},
+    {"pattern": "\\bgit\\b[^|;&\\n]*\\s-c\\s+['\"]?core\\.hooksPath", "message": "Overriding core.hooksPath is blocked.", "always": true},
     {"pattern": "(?:^|[^>])>{1,2}\\s*['\"]?/(?:etc|System|Library|usr|bin|sbin|private|var/root|boot|dev/(?!null))(?:/|\\b)", "message": "Writing into a system directory or a device is blocked."},
     {"pattern": "\\btee\\s+(?:-a\\s+)?['\"]?/(?:etc|System|Library|usr|bin|sbin|private|var/root|boot)(?:/|\\b)", "message": "Writing into a system directory is blocked."},
     {"pattern": "\\b(?:csrutil\\s+disable|spctl\\s+(?:--master-)?disable)\\b", "message": "Disabling a system security mechanism is blocked."}
@@ -118,10 +120,10 @@
         ".agent-workflow/scripts/run_checks.py", ".agent-workflow/scripts/skill_catalog.py",
         ".agent-workflow/scripts/secret_scan.py", ".agent-workflow/scripts/dependency_audit.py",
         ".agent-workflow/scripts/detect_changed_files.py", ".agent-workflow/scripts/detect_stack.py",
-        ".agent-workflow/scripts/vet_skill.py",
+        ".agent-workflow/scripts/vet_skill.py", ".agent-workflow/scripts/verify_diff.py",
         ".zcode/scripts/secret_scan.py", ".zcode/scripts/dependency_audit.py",
         ".zcode/scripts/detect_changed_files.py", ".zcode/scripts/detect_stack.py",
-        ".zcode/scripts/vet_skill.py",
+        ".zcode/scripts/vet_skill.py", ".zcode/scripts/verify_diff.py",
         "sync_kit.py", "validate_kit.py"
       ]
     },

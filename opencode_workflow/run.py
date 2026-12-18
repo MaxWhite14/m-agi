@@ -43,6 +43,7 @@ DANGEROUS = (
     "git clean *", "git reset *--hard*", "git checkout *--*", "git checkout .", "git restore *",
     "git stash drop *", "git stash clear*", "git branch *-D *", "git branch *--delete*",
     "git worktree remove *", "git push *", "git filter-branch *", "git filter-repo *",
+    "git commit *--no-verify*", "git commit *-n *", "git commit *-n", "git *-c *core.hooksPath*",
     "shutdown *", "reboot *", "poweroff *", "halt *", "killall *", "pkill *", "crontab -r*",
     "npm publish *", "cargo publish *", "poetry publish *", "twine upload *",
     "sh", "bash", "zsh",

@@ -1,0 +1,16 @@
+{
+  "precommit-secret-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B ./hooks/precommit_guard.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

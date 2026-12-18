@@ -134,6 +134,8 @@ class SyncGeneration(unittest.TestCase):
         self.assertIn("agents_folder/*.md", antigravity_readme)
         self.assertIn(".agents/agents/<name>/agent.md", antigravity_readme)
         self.assertIn("invoke_subagent", antigravity_readme)
+        self.assertIn("hooks_folder/hooks.example.json", antigravity_readme)
+        self.assertIn(".agents/hooks.json", antigravity_readme)
         # A running session may keep what it loaded: no promise of a per-turn reload.
         self.assertIn("running session may keep what it loaded", readme)
         self.assertNotIn("when a new turn begins", readme + agents)
@@ -157,8 +159,10 @@ class SyncGeneration(unittest.TestCase):
             with self.subTest(tool=tool, entry=entry):
                 text = (self.root / tool / entry).read_text()
                 self.assertIn("## Plan first", text)
+                self.assertIn("for each stage:", text)
                 self.assertIn("Plan, approval and autonomous execution", text)
                 self.assertIn("execute all stages end-to-end without pausing", text)
+                self.assertIn("stop editing\nonce checks pass", text)
                 self.assertNotIn("do not act on findings", text)
         workflow_text = (self.root / "glm_workflow/common/WORKFLOW.md").read_text()
         self.assertIn("## Plan, approval and autonomous execution", workflow_text)

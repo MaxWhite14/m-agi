@@ -2,21 +2,24 @@
 
 - Purpose: portable instructions for Codex, Claude Code, Cursor, ZCode, Antigravity
   and OpenCode; version in VERSION (`2.8.0`).
-- Canonical policies, skills, profiles and installation guide: shared/ (32 skills,
-  incl. handoff & grill-me, AI-code checks in security-audit; external skill
-  vetting split to shared/THIRD_PARTY_SKILLS.md).
-- Working mode: upfront plan + autonomous execution + reuse-before-writing +
-  plan-vs-diff self-validation (shared/WORKFLOW.md, shared/WORK.md); head +
-  worker swarm with optimal slicing and <=40-60 line structured digests
-  (shared/SWARM.md, filtered per host by sync_kit.py and kit/install.py).
+- Canonical policies, skills, profiles and installation guide: shared/ (36 skills,
+  incl. tdd, review-triage, git-worktree, agent-tool, handoff, grill-me,
+  security-audit; external skill vetting split to shared/THIRD_PARTY_SKILLS.md).
+- Working mode: per-stage interleaved upfront plan + autonomous execution +
+  2-strike hypothesis reset + reuse-before-writing + plan-vs-diff + verify_diff.py
+  anti-cheat gate + stop-on-green / Termination Lag guard (shared/WORKFLOW.md,
+  shared/WORK.md, shared/VERIFICATION.md); head + worker swarm with <=40-60 line
+  digests (shared/SWARM.md, filtered per host by sync_kit.py and kit/install.py).
 - Context hygiene: working-context.md <=50 lines, task files <=80 lines, no raw logs
   in head; code map tracked in .project-context/code-map.md (evals/check_code_map.py).
 - Generator & validator: sync_kit.py (Codex openai.yaml disable-model-invocation),
   validate_kit.py. Installer: kit/install.py (hash manifest, seeded checks.json
   preservation, safe orphan pruning).
-- Canonical hand-edited sources: shared/, claude_code_workflow/scripts_folder/,
-  glm_workflow/agents_folder/, antigravity_workflow/agents_folder/,
-  opencode_workflow/, sync_kit.py, kit/install.py, validate_kit.py, evals/, tests/.
+- Canonical hand-edited sources: shared/, claude_code_workflow/scripts_folder/
+  (incl. verify_diff.py), glm_workflow/agents_folder/,
+  antigravity_workflow/agents_folder/, antigravity_workflow/hooks_folder/
+  (precommit_guard.py + hooks.example.json), opencode_workflow/, sync_kit.py,
+  kit/install.py, validate_kit.py, evals/, tests/.
 - Adapter directories (6): codex_workflow/, claude_code_workflow/, cursor_workflow/,
   glm_workflow/, antigravity_workflow/, opencode_workflow/ (200k context cap across
   eligible roles via CONTEXT_LIMIT / --context-limit).
@@ -25,8 +28,8 @@
   `python3 -B sync_kit.py --write`; preserve the repository section in AGENTS.md
   and checks.json.
 - Local required checks: `python3 -B .agent-workflow/scripts/run_checks.py` runs
-  kit consistency and unittest discovery (246 tests); `evals/run.py --check` runs
-  44 evals across 10 skills. Python 3.9+, stdlib only.
+  kit consistency and unittest discovery (265 tests); `evals/run.py --check` runs
+  60 evals across 14 skills. Python 3.9+, stdlib only.
 - Existing CI additionally checks syntax and secrets; SAST is advisory.
 - Instructions/catalog tests do not prove model behavior or native host loading.
   SCENARIOS.md contains practical agent evaluations. No application tests live here.

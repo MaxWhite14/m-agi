@@ -15,14 +15,15 @@ Use `DEFINITION_OF_DONE.md` for completion; do not print its checklist.
 
 ## Plan first
 
-Before a task above one step, show a short, readable plan (plain-text
-stages separated by `---`, with target `file:line` paths in a separate
-block below) and any upfront questions, then wait for approval. Once
-approved, execute all stages end-to-end without pausing between stages;
-stop and ask only on insurmountable questions or a change of direction.
-Before replying, self-validate the final diff and checks against every
-plan item, and separate the plain-text summary from the `file:line`
-details block. Details:
+Before a task above one step, show a short, readable plan (for each stage:
+plain-text bullets, `---`, then target `file:line` paths, `---` before the
+next stage) and any upfront questions, then wait for approval. Once approved,
+execute all stages end-to-end without pausing between stages; stop and ask
+only on insurmountable questions or a change of direction. Before replying,
+self-validate the final diff and checks against every plan item, stop editing
+once checks pass, and use the same per-topic interleaved format
+(`plain-text bullets -> --- -> changed file:line paths -> ---`) plus Checks in
+the final reply. Details:
 `.agent-workflow/WORKFLOW.md`, "Plan, approval and autonomous execution".
 
 ## Delegation in Antigravity CLI

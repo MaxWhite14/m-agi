@@ -160,6 +160,8 @@ class AccessPolicy(unittest.TestCase):
             self.assertEqual(shell.get("rm *"), "deny", worker)
             self.assertEqual(shell.get("git reset *--hard*"), "deny", worker)
             self.assertEqual(shell.get("git push *"), "deny", worker)
+            self.assertEqual(shell.get("git commit *--no-verify*"), "deny", worker)
+            self.assertEqual(shell.get("git *-c *core.hooksPath*"), "deny", worker)
 
     def test_planners_ask_before_destructive_commands(self):
         for planner in ("astra-planner", "sol-planner", "glm-planner", "gemini-planner"):
@@ -167,6 +169,8 @@ class AccessPolicy(unittest.TestCase):
             self.assertEqual(shell.get("rm *"), "ask", planner)
             self.assertEqual(shell.get("git push *"), "ask", planner)
             self.assertEqual(shell.get("sudo *"), "ask", planner)
+            self.assertEqual(shell.get("git commit *--no-verify*"), "ask", planner)
+            self.assertEqual(shell.get("git *-c *core.hooksPath*"), "ask", planner)
 
     def test_env_files_are_never_writable_for_any_role(self):
         for name, role in self.agents.items():

@@ -15,21 +15,21 @@ code comments/docstrings, read `.agent-workflow/WORK.md`.
 - Format every response and plan for easy scanning: use logical line breaks, blank
   lines between paragraphs or sections, and indented sub-lists. Never write dense
   single-paragraph walls of text.
-- Separate prose from code locations in reports and final answers using three
-  blocks with no repetition between them:
-  1. **Summary** (plain text only, never mix `file:line` inline): one or two
-     sentences stating the overall outcome, followed by topic blocks where each
-     topic starts on its own bold line (`**Topic**`) with concise bullets (`- ...`)
-     underneath (no redundant lead sentence repeating the bullets, and no
-     separate bullet repeating the checks section). Separate adjacent topic
-     blocks with a horizontal rule `---` (with blank lines before and after it)
-     so topics stay visually distinct in terminal Markdown renderers.
-  2. **Changed files / details**: grouped by bold label (`**Area**`) + bullet
-     list of `path/to/file.py:12-34 — what changed` (or artifact/command name
-     when there is no single line range), separating multiple groups with `---`.
-  3. **Checks** (plus honest gaps or one concrete `<2 min` next step when
-     something remains; when nothing is left, say so instead of offering further
-     help).
+- Separate prose from code locations in reports and final answers using the
+  **exact same per-topic interleaved layout as plans**, with zero repetition
+  between blocks:
+  1. **Lead**: one or two plain-text sentences stating the overall outcome.
+  2. **Per-topic blocks**: for each topic or completed stage, write `**Topic**`
+     on its own bold line with concise plain-text bullets (`- ...`) underneath
+     (never mix `file:line` inline, no redundant lead sentence repeating the
+     bullets, and no bullet repeating the checks section), then `---` (with
+     blank lines before and after it), then the changed-files bullets
+     (`- path/to/file.py:12-34 — what changed`, or artifact/command name when
+     there is no single line range) for *that* topic, then `---` before the
+     next topic.
+  3. **Checks**: exact commands and outcomes (plus honest gaps or one concrete
+     `<2 min` next step when something remains; when nothing is left, say so
+     instead of offering further help).
 - Write for the reader's time, always: lead with the result; one idea per sentence;
   no filler openers, no restating the question, no summary of what was just said.
   Expand only when asked to explain, using `humanize`.
@@ -65,17 +65,15 @@ plan only when the goal or scope materially changes.
    `.agent-workflow/SKILL_ROUTING.md`), not by opening files at random. Use the
    exact same separation as final reports — never mix `file:line` paths inline
    inside stage descriptions:
-   - **Goal and stages (plain text only)**: state the goal, then ordered stages
-     separated by `---` (with blank lines around it); each stage has a bold
-     header (`**Stage 1 — ...**`) and concise plain-text bullets explaining
-     *what* will be done and *why*.
-   - **Target files (separate block below)**: grouped by stage or area
-     (separated by `---` when multiple groups), listing each touched or created
-     file with opened-file line numbers and reason:
-     `path/to/file.py:123 — what changes and why here` (line numbers from opened
-     files, never from memory; explicitly mark new files, configs or commands).
-   - **Checks & upfront questions**: concrete verification commands plus any open
-     material decisions.
+   - **Goal and per-stage interleaved layout**: state the goal, then for each
+     ordered stage write two blocks separated by `---` (with blank lines around
+     it): first `**Stage N — Title**` with concise plain-text bullets explaining
+     *what* will be done and *why* (zero inline `file:line`), then `---`, then
+     the target/new `path/to/file.py:123 — what changes and why here` bullets
+     for *that* stage (opened-file line numbers, never from memory; explicitly
+     mark new files, configs or commands), then `---` before the next stage.
+   - **Checks & questions**: end the plan with `**Checks & questions**` listing
+     concrete verification commands plus any open material decisions.
 
    Example:
    ```markdown
@@ -86,12 +84,18 @@ plan only when the goal or scope materially changes.
 
    ---
 
+   - `app/models/order.py:88` — add `cancelled_at`; status enum already exists
+
+   ---
+
    **Stage 2 — Orders handler**
    - Return 409 instead of 500 when cancellation hits an already-cancelled order.
 
-   **Target files**
-   - `app/models/order.py:88` — add `cancelled_at`; status enum already exists
+   ---
+
    - `app/api/orders.py:41` — return 409 instead of 500; branch already exists below
+
+   ---
 
    **Checks & questions**
    - `pytest tests/test_orders.py`
@@ -107,6 +111,11 @@ plan only when the goal or scope materially changes.
    - In long autonomous runs across multiple stages, update the task file between
      major stages so compaction or a fresh session resumes cleanly from external
      state instead of degraded history.
+   - **2-strike hypothesis reset (*FailFast-RestartSmart*)**: after two failed
+     attempts on the same fix hypothesis, revert the broken experiment, log the
+     exact failing command and 1-line error in task dead-ends (*Keep the Wrong
+     Stuff In*), and switch to a new root-cause hypothesis (or escalate if
+     blocked).
    - Stop and ask the user ONLY when an insurmountable question arises, a core
      assumption breaks, or something requires changing direction outside the
      approved stages: state what is known and the options in two or three lines,
@@ -120,6 +129,9 @@ plan only when the goal or scope materially changes.
      slices or unrelated edits, preserving prior user changes.
    - Run required checks and tests (plus an independent checker review for
      non-trivial delegated work), fix any findings, and re-verify.
+   - **Stop on green (*Termination Lag* guard)**: once planned scope is
+     delivered and required checks pass, stop editing immediately — no
+     speculative polishing or extra refactors after green checks.
 
 ## Verification
 Before planning checks for a code or config change, read `.agent-workflow/VERIFICATION.md`.

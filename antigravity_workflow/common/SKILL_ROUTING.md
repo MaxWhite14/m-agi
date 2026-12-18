@@ -68,5 +68,13 @@ data pipelines, experiments, stateful agent services or their reliability.
 | Hugging Face dataset/model/training work | Matching enabled Hugging Face skill, if available |
 | Existing MLflow experiment/evaluation infrastructure | Matching enabled MLflow skill, if available |
 
+## Engineering workflow and agent-tooling routing
+| Task evidence | Specialist |
+|---|---|
+| Strict test-first or Red-Green-Refactor implementation request | tdd |
+| Incoming human or bot PR review feedback to evaluate and apply | review-triage |
+| Isolated parallel branches, experiments or multi-builder worktrees | git-worktree |
+| Authoring MCP servers, agent CLI tools or `SKILL.md` definitions | agent-tool |
+
 External tooling supplements these procedures. Do not install an entire ecosystem
 for one feature; preserve existing working tools.

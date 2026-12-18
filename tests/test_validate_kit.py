@@ -2,6 +2,7 @@
 the failure classes it claims to (stub skills, content drift, parity breaks)."""
 import contextlib
 import io
+import json
 import re
 import shutil
 import tempfile
@@ -41,6 +42,38 @@ class MutatedKit(unittest.TestCase):
                      "INSTALL.md", "sync_kit.py", "SCENARIOS.md"):
             if (KIT_ROOT / name).exists():
                 shutil.copy(KIT_ROOT / name, self.root / name)
+        # Provide minimal fallbacks if parallel changes haven't written these files yet.
+        verify_diff = self.root / "claude_code_workflow/scripts_folder/verify_diff.py"
+        if not verify_diff.is_file():
+            verify_diff.write_text(
+                '#!/usr/bin/env python3\n"""Minimal fallback verify_diff."""\n',
+                encoding="utf-8",
+            )
+        hooks_dir = self.root / "antigravity_workflow/hooks_folder"
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+        hooks_json = hooks_dir / "hooks.example.json"
+        if not hooks_json.is_file():
+            hooks_json.write_text(
+                json.dumps({
+                    "precommit-secret-gate": {
+                        "PreToolUse": [{
+                            "matcher": "run_command",
+                            "hooks": [{
+                                "type": "command",
+                                "command": "python3 -B ./hooks/precommit_guard.py",
+                                "timeout": 15,
+                            }],
+                        }],
+                    },
+                }) + "\n",
+                encoding="utf-8",
+            )
+        guard_py = hooks_dir / "precommit_guard.py"
+        if not guard_py.is_file():
+            guard_py.write_text(
+                '#!/usr/bin/env python3\n"""Minimal fallback precommit_guard."""\nimport subprocess\n',
+                encoding="utf-8",
+            )
         # Regenerate so mutations are judged against a self-consistent copy;
         # live generated-copy drift is TestRealKitIsConsistent's concern.
         syncer.sync(self.root, check=False)
@@ -343,6 +376,51 @@ class MutatedKit(unittest.TestCase):
         code, out = run_validator()
         self.assertEqual(code, 1)
         self.assertIn("flash-checker must be configured with read_only=True", out)
+
+    def test_detects_missing_verify_diff_script(self):
+        self.assertIn("claude_code_workflow/scripts_folder/verify_diff.py", vk.REQUIRED_FILES)
+        (vk.SETS["cursor"] / "scripts_folder/verify_diff.py").unlink()
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("cursor: missing verify_diff.py", out)
+
+        (vk.SETS["claude"] / "scripts_folder/verify_diff.py").unlink()
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("missing kit file: claude_code_workflow/scripts_folder/verify_diff.py", out)
+        self.assertIn("claude: missing verify_diff.py", out)
+
+    def test_detects_bad_antigravity_hook_config_or_forbidden_import(self):
+        hooks_json = vk.SETS["antigravity"] / "hooks_folder/hooks.example.json"
+        original_json = hooks_json.read_text(encoding="utf-8")
+        with self.subTest(case="wrong matcher"):
+            hooks_json.write_text(original_json.replace('"run_command"', '"read_file"'))
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("hooks.example.json: missing PreToolUse run_command hook", out)
+            hooks_json.write_text(original_json)
+
+        with self.subTest(case="invalid json"):
+            hooks_json.write_text("{not json\n")
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("antigravity hooks_folder: cannot read the hook files", out)
+            hooks_json.write_text(original_json)
+
+        guard_py = vk.SETS["antigravity"] / "hooks_folder/precommit_guard.py"
+        original_guard = guard_py.read_text(encoding="utf-8")
+        with self.subTest(case="forbidden import"):
+            guard_py.write_text(original_guard + "\nimport urllib.request\n")
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("antigravity_workflow/hooks_folder/precommit_guard.py contains urllib", out)
+            guard_py.write_text(original_guard)
+
+        with self.subTest(case="missing required hook file"):
+            guard_py.unlink()
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("missing kit file: antigravity_workflow/hooks_folder/precommit_guard.py", out)
 
 
 if __name__ == "__main__":

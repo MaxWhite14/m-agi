@@ -41,6 +41,10 @@ returns every few months and has to be argued again from scratch.
   per-host `SWARM.md` filtering, lazy-loaded `THIRD_PARTY_SKILLS.md`, optimal
   clean slicing, worker digest caps, and context-hygiene ceilings (`<=50` / `<=80`
   lines, no raw logs in head).
+- [2026-12-19-mechanical-backpressure-and-loop-guards](2026-12-19-mechanical-backpressure-and-loop-guards.md) —
+  `verify_diff.py` anti-cheat backpressure, *Termination Lag* and 2-strike loop
+  guards, protected acceptance checklist + baseline smoke gate, and iron-law
+  root-cause debugging.
 
 ## Declined
 

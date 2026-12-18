@@ -14,6 +14,12 @@ durable facts, archiving tasks or preparing a handoff.
   file per task, `<=80` lines max): goal/criteria, decisions, completed work,
   delegations + verdicts, checks + provenance, failed approaches, blockers, and
   next step. Archive completed tasks when needed to keep active state compact.
+- Protect `Acceptance criteria -> test/check` during execution: never silently
+  delete or water down agreed items — only mark items `passed` with fresh
+  command evidence (criteria changes require explicit user approval).
+- Log `Failed approaches / dead-ends` (*Keep the Wrong Stuff In*) with the
+  exact failing command and 1-line error cause so neither the active loop nor a
+  resumed session repeats dead ends.
 - Checkpoint between major autonomous stages, after check/review milestones,
   before a pause/handoff, and when blocked so compaction or a fresh session
   resumes from verified external state instead of degraded history.

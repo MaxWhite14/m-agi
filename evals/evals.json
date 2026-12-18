@@ -315,6 +315,131 @@
         "name": "stays a valid skill",
         "kind": "structure"
       }
+    ],
+    "tdd": [
+      {
+        "name": "triggers on test-first or TDD requests",
+        "kind": "trigger",
+        "keywords": [
+          "tdd",
+          "red-green-refactor",
+          "test-first"
+        ]
+      },
+      {
+        "name": "does not own acceptance or failure debugging",
+        "kind": "negative",
+        "keywords": [
+          "acceptance checks",
+          "regression evidence"
+        ]
+      },
+      {
+        "name": "enforces RED before GREEN and verify_diff",
+        "kind": "contains",
+        "lines": [
+          "before observing RED",
+          "verify_diff.py"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "review-triage": [
+      {
+        "name": "triggers on incoming PR review feedback",
+        "kind": "trigger",
+        "keywords": [
+          "review feedback",
+          "coderabbit",
+          "copilot"
+        ]
+      },
+      {
+        "name": "does not own refactoring or migrations",
+        "kind": "negative",
+        "keywords": [
+          "refactor",
+          "migration"
+        ]
+      },
+      {
+        "name": "verifies against code and never applies blindly",
+        "kind": "contains",
+        "lines": [
+          "never apply human or bot suggestions blindly",
+          "ask the user before accepting scope-changing feedback"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "git-worktree": [
+      {
+        "name": "triggers on isolated worktree or parallel branch work",
+        "kind": "trigger",
+        "keywords": [
+          "worktree",
+          "isolating branch work",
+          "parallel builders"
+        ]
+      },
+      {
+        "name": "does not own writing pull requests or changelogs",
+        "kind": "negative",
+        "keywords": [
+          "pull request",
+          "changelog"
+        ]
+      },
+      {
+        "name": "verifies gitignore and forbids unauthorized force-remove",
+        "kind": "contains",
+        "lines": [
+          "verify `.gitignore` first",
+          "never force-remove a dirty worktree without user authorization"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "agent-tool": [
+      {
+        "name": "triggers on MCP servers, agent tools and SKILL.md authoring",
+        "kind": "trigger",
+        "keywords": [
+          "mcp",
+          "skill.md",
+          "poka-yoke"
+        ]
+      },
+      {
+        "name": "does not own UI design or database schemas",
+        "kind": "negative",
+        "keywords": [
+          "design tokens",
+          "database schema"
+        ]
+      },
+      {
+        "name": "requires Poka-Yoke schemas, actionable errors and vet_skill",
+        "kind": "contains",
+        "lines": [
+          "Poka-Yoke",
+          "never bare stack traces or secrets",
+          "vet_skill.py"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
     ]
   }
 }

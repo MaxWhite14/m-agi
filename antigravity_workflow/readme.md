@@ -47,3 +47,8 @@ Copy the role files `agents_folder/*.md` into `.agents/agents/<name>/agent.md`
 give the head the `coordinator` (`inherit`, follows parent session model) and
 `scout`/`developer`/`checker` (`flash`) subagents from SWARM.md, called via
 `invoke_subagent`. Each role file pins its `model:` in frontmatter.
+
+Optional Antigravity `PreToolUse` commit/secret hook: copy `hooks_folder/precommit_guard.py`
+into `.agents/hooks/precommit_guard.py` and merge `hooks_folder/hooks.example.json`
+into `.agents/hooks.json` so `run_command` runs `secret_scan.py --staged` and
+blocks `--no-verify` before `git commit`.

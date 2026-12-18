@@ -48,11 +48,17 @@ checks for a code or config change; the core rules there still apply.
 - Plan-vs-diff self-validation gate: review the final diff (new files and callers)
   against every approved plan item (no dropped slices, no unrelated edits) and
   inspect security-sensitive changes (auth, trust boundaries, input, SQL, shell,
-  paths, secrets, deserialization, crypto, network). Run secret checks for
-  code/config changes and dependency audits when manifests/locks change or due;
-  run `.agent-workflow/scripts/` and tool security scripts (`.claude/scripts/`,
-  `.codex/scripts/`, `.cursor/scripts/`, `.zcode/scripts/`, or `.agents/scripts/`)
-  with `python3 -B`.
+  paths, secrets, deserialization, crypto, network). On code/test changes before
+  claiming `done`, run `secret_scan.py` and `verify_diff.py` from the active
+  tool's scripts directory (`.claude/scripts/`, `.codex/scripts/`,
+  `.cursor/scripts/`, `.zcode/scripts/`, or `.agents/scripts/`) plus
+  `.agent-workflow/scripts/` with `python3 -B`, and run dependency audits when
+  manifests/locks change or due. Pass `--allow-suppressions`, `--allow-harness`,
+  or `--allow-test-deletions` to `verify_diff.py` ONLY when the user explicitly
+  authorized that change.
+- Stop on green (*Termination Lag* guard): once planned scope is delivered and
+  required checks plus `verify_diff.py` pass, stop editing immediately — no
+  speculative polishing or extra refactors after green checks.
 - Unresolved critical/high security issues, failing required checks, and unverified
   mandatory criteria block `done` (`DEFINITION_OF_DONE.md`). Documented failure is
   still failure; review may proceed to diagnose incomplete work.

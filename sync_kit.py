@@ -152,14 +152,15 @@ def expected_files(root=ROOT):
             "When delegation is unavailable or disallowed, work sequentially.\n"
             "Use `DEFINITION_OF_DONE.md` for completion; do not print its checklist.\n"
             "\n## Plan first\n\n"
-            "Before a task above one step, show a short, readable plan (plain-text\n"
-            "stages separated by `---`, with target `file:line` paths in a separate\n"
-            "block below) and any upfront questions, then wait for approval. Once\n"
-            "approved, execute all stages end-to-end without pausing between stages;\n"
-            "stop and ask only on insurmountable questions or a change of direction.\n"
-            "Before replying, self-validate the final diff and checks against every\n"
-            "plan item, and separate the plain-text summary from the `file:line`\n"
-            "details block. Details:\n"
+            "Before a task above one step, show a short, readable plan (for each stage:\n"
+            "plain-text bullets, `---`, then target `file:line` paths, `---` before the\n"
+            "next stage) and any upfront questions, then wait for approval. Once approved,\n"
+            "execute all stages end-to-end without pausing between stages; stop and ask\n"
+            "only on insurmountable questions or a change of direction. Before replying,\n"
+            "self-validate the final diff and checks against every plan item, stop editing\n"
+            "once checks pass, and use the same per-topic interleaved format\n"
+            "(`plain-text bullets -> --- -> changed file:line paths -> ---`) plus Checks in\n"
+            "the final reply. Details:\n"
             "`.agent-workflow/WORKFLOW.md`, \"Plan, approval and autonomous execution\".\n"
         )
         if tool == "claude":
@@ -334,6 +335,10 @@ limited and they do not enforce application tests or prove semantic correctness.
                 "give the head the `coordinator` (`inherit`, follows parent session model) and\n"
                 "`scout`/`developer`/`checker` (`flash`) subagents from SWARM.md, called via\n"
                 "`invoke_subagent`. Each role file pins its `model:` in frontmatter.\n"
+                "\nOptional Antigravity `PreToolUse` commit/secret hook: copy `hooks_folder/precommit_guard.py`\n"
+                "into `.agents/hooks/precommit_guard.py` and merge `hooks_folder/hooks.example.json`\n"
+                "into `.agents/hooks.json` so `run_command` runs `secret_scan.py --staged` and\n"
+                "blocks `--no-verify` before `git commit`.\n"
             )
         files[base / "readme.md"] = install.encode()
         files[base / "PROMPT_TO_INSTALL.md"] = (

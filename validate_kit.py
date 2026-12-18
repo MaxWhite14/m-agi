@@ -28,7 +28,10 @@ REQUIRED_FILES = (
     "shared/SWARM.md", "shared/WORK.md", "shared/VERIFICATION.md", "shared/MEMORY.md",
     "glm_workflow/agents_folder/scout.md", "glm_workflow/agents_folder/developer.md",
     "glm_workflow/agents_folder/checker.md", "glm_workflow/hooks_folder/review_command.py",
-    "glm_workflow/hooks_folder/policy.json", "glm_workflow/hooks_folder/config.example.json")
+    "glm_workflow/hooks_folder/policy.json", "glm_workflow/hooks_folder/config.example.json",
+    "claude_code_workflow/scripts_folder/verify_diff.py",
+    "antigravity_workflow/hooks_folder/hooks.example.json",
+    "antigravity_workflow/hooks_folder/precommit_guard.py")
 # Paths a project creates itself; references to them have no kit source.
 LOCAL_REFS = {"checks.json", "kit.json", "opencode", "opencode/", "evals/check_code_map.py"}
 MAX_DESCRIPTION = 1024  # Agent Skills specification limit
@@ -260,6 +263,60 @@ def check_antigravity_roles(base):
             err(f"{path}: mainAgent must be false")
 
 
+def _matcher_covers_run_command(matcher):
+    """Return True when a hook matcher string targets run_command."""
+    if not isinstance(matcher, str) or not matcher.strip():
+        return False
+    if matcher == "run_command":
+        return True
+    try:
+        return bool(re.fullmatch(matcher, "run_command"))
+    except re.error:
+        return False
+
+
+def _has_antigravity_precommit_hook(config):
+    """Return True when config registers a PreToolUse run_command hook for precommit_guard.py."""
+    if not isinstance(config, dict):
+        return False
+    candidates = list(config.values())
+    if "PreToolUse" in config:
+        candidates.append(config)
+    for group in candidates:
+        if not isinstance(group, dict):
+            continue
+        entries = group.get("PreToolUse")
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict) or not _matcher_covers_run_command(entry.get("matcher")):
+                continue
+            hooks = entry.get("hooks")
+            if isinstance(hooks, list) and any(
+                isinstance(hook, dict) and "precommit_guard.py" in str(hook.get("command", ""))
+                for hook in hooks
+            ):
+                return True
+    return False
+
+
+def check_antigravity_hook(base):
+    """Check the optional Antigravity PreToolUse hook config and local guard script."""
+    folder = base / "hooks_folder"
+    try:
+        config = json.loads((folder / "hooks.example.json").read_text(encoding="utf-8"))
+        text = (folder / "precommit_guard.py").read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        err(f"antigravity hooks_folder: cannot read the hook files ({exc})")
+        return
+    if not _has_antigravity_precommit_hook(config):
+        err("antigravity_workflow/hooks_folder/hooks.example.json: missing PreToolUse run_command hook for precommit_guard.py")
+    for forbidden in ("urllib", "socket", "sqlite3", "http", "requests",
+                      "os.system", "eval(", "exec(", "popen", "__import__"):
+        if forbidden in text:
+            err(f"antigravity_workflow/hooks_folder/precommit_guard.py contains {forbidden}")
+
+
 def check_hook():
     """Check the optional ZCode permission hook: readable JSON, compiling patterns, local code only."""
     folder = SETS["zcode"] / "hooks_folder"
@@ -359,6 +416,7 @@ def main():
         check_hook()
     if "antigravity" in SETS and SETS["antigravity"].is_dir():
         check_antigravity_roles(SETS["antigravity"])
+        check_antigravity_hook(SETS["antigravity"])
     for name, base in SETS.items():
         if not base.is_dir():
             err(f"missing set: {name}")
@@ -367,7 +425,7 @@ def main():
             err(f"skills missing in {name}: {sorted(canonical - names)}")
         if names - canonical:
             err(f"skills only in {name}: {sorted(names - canonical)}")
-        for script in ("secret_scan.py", "dependency_audit.py"):
+        for script in ("secret_scan.py", "dependency_audit.py", "verify_diff.py"):
             if not (base / "scripts_folder" / script).exists():
                 err(f"{name}: missing {script}")
         for path in base.rglob("*"):
