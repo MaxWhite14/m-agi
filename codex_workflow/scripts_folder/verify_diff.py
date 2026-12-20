@@ -9,6 +9,7 @@ or staged changes with --staged) and flags:
      Python test files (unless --allow-test-deletions).
   4. Added linter/type suppressions in code files (unless --allow-suppressions).
   5. Harness/hook configuration tampering (unless --allow-harness).
+  6. ML/data/Go binary, profile, and local tracking artifacts (unless --allow-artifacts).
 
 Exit codes:
   0 = clean (no violations found)
@@ -47,7 +48,7 @@ PY_SUPPRESSION_RE = re.compile(
     re.IGNORECASE,
 )
 JS_GO_COMMENT_SUPPRESSION_RE = re.compile(
-    r"@ts-ignore\b|@ts-expect-error\b|eslint-disable\b|//\s*nolint\b"
+    r"@ts-ignore\b|@ts-expect-error\b|eslint-disable\b|//\s*nolint\b|//\s*#?nosec\b|//\s*lint:ignore\b"
 )
 NON_PY_SKIP_RE = re.compile(
     r"\b(?:(?:it|describe|test)\.skip|t\.Skip|pytest\.skip|self\.skipTest)\s*\("
@@ -58,6 +59,15 @@ NON_PY_TAUTOLOGY_RE = re.compile(
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 SKIP_DECORATORS = {"unittest.skip", "pytest.mark.skip", "pytest.mark.xfail"}
 SUPPRESSION_EXTS = {".ts", ".tsx", ".js", ".jsx", ".go", ".rs"}
+
+TRACKING_DIR_PARTS = {"mlruns", "mlartifacts"}
+ARTIFACT_EXTS = {
+    ".pt", ".pth", ".ckpt", ".safetensors", ".onnx", ".engine", ".plan", ".trt",
+    ".gguf", ".parquet", ".orc", ".feather", ".arrow", ".h5", ".pkl", ".joblib",
+    ".test", ".pprof", ".prof",
+}
+FIXTURE_DIR_PARTS = {"tests", "__tests__", "testdata", "fixtures"}
+MAX_FIXTURE_ARTIFACT_BYTES = 64 * 1024  # 64 KiB
 
 
 def _run_git(root, *args):
@@ -84,6 +94,18 @@ def is_harness_path(rel_path):
     """Return True if rel_path is a protected harness or hook configuration."""
     norm = _normalize_path(rel_path)
     return norm in HARNESS_EXACT or norm.startswith(HARNESS_PREFIXES)
+
+
+def is_tracking_store_path(rel_path):
+    """Return True if rel_path resides inside a local experiment-tracking directory."""
+    parts = Path(_normalize_path(rel_path)).parts[:-1]
+    return any(part in TRACKING_DIR_PARTS for part in parts)
+
+
+def is_fixture_path(rel_path):
+    """Return True if rel_path resides inside a test or fixture directory."""
+    parts = Path(_normalize_path(rel_path)).parts[:-1]
+    return any(part in FIXTURE_DIR_PARTS for part in parts)
 
 
 def is_test_file(rel_path):
@@ -204,6 +226,25 @@ def _read_head_text(root, rel_path):
     if res.returncode != 0 or "\x00" in res.stdout:
         return None
     return res.stdout
+
+
+def _new_file_size(root, rel_path, staged):
+    """Return byte size of the new file in index or worktree, or None if unavailable."""
+    if staged:
+        res = _run_git(root, "cat-file", "-s", f":{rel_path}")
+        if res.returncode != 0:
+            return None
+        try:
+            return int(res.stdout.strip())
+        except ValueError:
+            return None
+    full = root / rel_path
+    if full.is_symlink() or not full.is_file():
+        return None
+    try:
+        return full.stat().st_size
+    except OSError:
+        return None
 
 
 def _dotted_name(node):
@@ -450,7 +491,7 @@ def _check_non_py_suppressions(rel_path, source, added, violations):
 
 
 def scan_diff(root, *, staged=False, allow_suppressions=False, allow_harness=False,
-              allow_test_deletions=False):
+              allow_test_deletions=False, allow_artifacts=False):
     """Scan git diff under root and return a list of violation dicts."""
     if not root.is_dir():
         raise RuntimeError(f"Root directory does not exist: {root}")
@@ -484,9 +525,48 @@ def scan_diff(root, *, staged=False, allow_suppressions=False, allow_harness=Fal
 
     violations = []
     touched_paths = set(untracked_paths)
-    for _, old_path, new_path in status_entries:
+    live_paths = set(untracked_paths)
+    for status, old_path, new_path in status_entries:
         touched_paths.add(old_path)
         touched_paths.add(new_path)
+        if status != "D":
+            live_paths.add(new_path)
+
+    if not allow_artifacts:
+        for path in sorted(live_paths):
+            if is_tracking_store_path(path):
+                violations.append({
+                    "check": "unexpected-artifact",
+                    "file": path,
+                    "line": None,
+                    "message": f"Local experiment-tracking artifact should be gitignored: {path}",
+                })
+            elif Path(path).suffix.lower() in ARTIFACT_EXTS:
+                if is_fixture_path(path):
+                    size = _new_file_size(root, path, staged)
+                    if size is not None and size <= MAX_FIXTURE_ARTIFACT_BYTES:
+                        continue
+                    size_detail = (
+                        f"{size} bytes > {MAX_FIXTURE_ARTIFACT_BYTES}"
+                        if size is not None
+                        else "unreadable or symlink"
+                    )
+                    violations.append({
+                        "check": "unexpected-artifact",
+                        "file": path,
+                        "line": None,
+                        "message": (
+                            "Oversized or unreadable binary/model/profile artifact in test fixtures "
+                            f"({size_detail}): {path}"
+                        ),
+                    })
+                else:
+                    violations.append({
+                        "check": "unexpected-artifact",
+                        "file": path,
+                        "line": None,
+                        "message": f"Unexpected binary/model/data/profile artifact: {path}",
+                    })
 
     if not allow_harness:
         for path in sorted(touched_paths):
@@ -575,6 +655,8 @@ def main(argv=None):
                         help="Allow modifications to protected harness/hook configs")
     parser.add_argument("--allow-test-deletions", action="store_true",
                         help="Allow test skips, test deletions, and assertion drops")
+    parser.add_argument("--allow-artifacts", action="store_true",
+                        help="Allow ML/data/Go binary, profile, and local tracking artifacts")
     parser.add_argument("--json", action="store_true", dest="as_json",
                         help="Emit results as JSON")
     args = parser.parse_args(argv)
@@ -586,6 +668,7 @@ def main(argv=None):
             allow_suppressions=args.allow_suppressions,
             allow_harness=args.allow_harness,
             allow_test_deletions=args.allow_test_deletions,
+            allow_artifacts=args.allow_artifacts,
         )
     except RuntimeError as exc:
         print(f"verify_diff: {exc}", file=sys.stderr)

@@ -14,7 +14,9 @@ Exit codes: 0 installed (possibly with conflicts), 1 a conflict or a failed chec
 import argparse
 import fnmatch
 import hashlib
+import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -47,7 +49,8 @@ ADAPTERS = {
 # On a fresh install the kit still seeds checks.json, or run_checks.py has nothing
 # to read and fails on the first call.
 PROJECT_OWNED = {"quality.yml"}
-SEEDED = {"checks.json"}
+SEEDED = {"checks.json", "loadout.json"}
+SKILL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
 HOST_LABELS = {
     "claude": "Claude Code",
     "codex": "Codex",
@@ -124,7 +127,155 @@ def is_seeded(relative):
             and relative.relative_to(".agent-workflow").as_posix() in SEEDED)
 
 
-def plan(adapter, kit=KIT):
+def available_packs(kit=KIT):
+    """Return the sorted tuple of pack directory names under kit/packs containing pack.json."""
+    packs_dir = kit / "packs"
+    if not packs_dir.is_dir():
+        return ()
+    return tuple(
+        entry.name
+        for entry in sorted(packs_dir.iterdir())
+        if entry.is_dir()
+        and not entry.name.startswith(".")
+        and not is_scratch(entry)
+        and (entry / "pack.json").is_file()
+    )
+
+
+def codex_openai_yaml(skill_text):
+    """Return Codex agents/openai.yaml bytes honoring disable-model-invocation."""
+    frontmatter = re.match(r"^---\r?\n(.*?)\r?\n---(?:\r?\n|$)", skill_text, re.S)
+    disabled = bool(
+        frontmatter
+        and re.search(
+            r"^[ \t]*disable-model-invocation[ \t]*:[ \t]*true[ \t]*(?:#.*)?$",
+            frontmatter[1],
+            re.M | re.I,
+        )
+    )
+    allow = "false" if disabled else "true"
+    return f"policy:\n  allow_implicit_invocation: {allow}\n".encode("utf-8")
+
+
+def resolve_packs(requested, clear_packs, previous, available, parser):
+    """Resolve effective pack names from CLI flags and the previous manifest."""
+    tokens = []
+    for entry in requested or ():
+        for part in entry.split(","):
+            token = part.strip()
+            if token:
+                tokens.append(token)
+    if clear_packs and tokens:
+        parser.error("cannot combine --pack and --clear-packs")
+    if clear_packs:
+        return []
+    if tokens:
+        chosen = set(available) if "all" in tokens else set()
+        for token in tokens:
+            if token == "all":
+                continue
+            if token not in available:
+                avail = ", ".join(available) or "none"
+                parser.error(f"unknown pack: {token} (available: {avail})")
+            chosen.add(token)
+        return [pack for pack in available if pack in chosen]
+    prev_packs = previous.get("packs", [])
+    if isinstance(prev_packs, list) and all(isinstance(p, str) for p in prev_packs):
+        prev_set = set(prev_packs)
+        return [pack for pack in available if pack in prev_set]
+    return []
+
+
+def _apply_packs(files, adapter, spec, kit, packs):
+    """Overlay enabled domain packs onto the planned destination map."""
+    available = set(available_packs(kit))
+    routing_chunks = []
+    for pack_name in packs:
+        if pack_name not in available:
+            raise ValueError(f"unknown pack: {pack_name}")
+        pack_dir = kit / "packs" / pack_name
+        profiles_dir = pack_dir / "profiles"
+        if profiles_dir.is_dir():
+            for source in sorted(profiles_dir.rglob("*")):
+                if not source.is_file() or is_scratch(source):
+                    continue
+                dest = Path(".agent-workflow/profiles") / source.relative_to(profiles_dir)
+                if dest in files:
+                    raise ValueError(f"pack profile collision: {dest}")
+                files[dest] = source.read_bytes()
+        routing_file = pack_dir / "routing.md"
+        if routing_file.is_file():
+            chunk = routing_file.read_text(encoding="utf-8").strip()
+            if chunk:
+                routing_chunks.append(chunk)
+        if spec["skills"] is not None:
+            skills_dir = pack_dir / "skills_folder"
+            if skills_dir.is_dir():
+                for source in sorted(skills_dir.rglob("*")):
+                    if not source.is_file() or is_scratch(source):
+                        continue
+                    rel = source.relative_to(skills_dir)
+                    dest = Path(spec["skills"]) / rel
+                    if dest in files:
+                        raise ValueError(f"pack skill collision: {dest}")
+                    files[dest] = source.read_bytes()
+                    if adapter == "codex" and source.name == "SKILL.md" and len(rel.parts) == 2:
+                        files[dest.parent / "agents/openai.yaml"] = codex_openai_yaml(
+                            source.read_text(encoding="utf-8")
+                        )
+    routing_path = Path(".agent-workflow/SKILL_ROUTING.md")
+    if routing_chunks and routing_path in files:
+        base_routing = files[routing_path].decode("utf-8").rstrip("\n")
+        files[routing_path] = (base_routing + "\n\n" + "\n\n".join(routing_chunks) + "\n").encode("utf-8")
+
+
+def _load_loadout_module():
+    """Import sibling loadout module safely across CLI, importlib, and package runs."""
+    if __package__:
+        from . import loadout
+        return loadout
+    loadout_path = Path(__file__).resolve().with_name("loadout.py")
+    for mod_name in ("kit_loadout", "loadout"):
+        existing = sys.modules.get(mod_name)
+        existing_file = getattr(existing, "__file__", None)
+        if existing is not None and existing_file and Path(existing_file).resolve() == loadout_path:
+            return existing
+    try:
+        import loadout
+        if Path(getattr(loadout, "__file__", "")).resolve() == loadout_path:
+            return loadout
+    except ImportError:
+        pass
+    spec = importlib.util.spec_from_file_location("kit_loadout", loadout_path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["kit_loadout"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _apply_custom_skills(files, adapter, spec, custom_skills):
+    """Add validated custom skills (and Codex sidecar YAML) to the destination map."""
+    skills_root = Path(spec["skills"])
+    for name, content in custom_skills:
+        if not isinstance(name, str) or not SKILL_SLUG_RE.fullmatch(name):
+            raise ValueError(f"invalid custom skill name: {name!r}")
+        dest = skills_root / name / "SKILL.md"
+        if dest in files:
+            raise ValueError(f"custom skill collision: {dest}")
+        if isinstance(content, bytes):
+            md_bytes = content
+            md_text = content.decode("utf-8")
+        elif isinstance(content, str):
+            md_bytes = content.encode("utf-8")
+            md_text = content
+        else:
+            raise ValueError(f"custom skill content for {name!r} must be str or bytes")
+        files[dest] = md_bytes
+        if adapter == "codex":
+            files[dest.parent / "agents/openai.yaml"] = codex_openai_yaml(md_text)
+
+
+def plan(adapter, kit=KIT, packs=(), disabled_skills=(), custom_skills=(), loadout_md=None):
     """Map every destination path inside the target to its source bytes."""
     spec = ADAPTERS[adapter]
     base = kit / spec["folder"]
@@ -163,30 +314,49 @@ def plan(adapter, kit=KIT):
         for source in sorted(base.rglob("*")):
             if source.is_file() and not is_scratch(source):
                 add(source, Path(".agent-workflow/opencode") / source.relative_to(base))
-        return files
-    add(base / "DEFINITION_OF_DONE.md", "DEFINITION_OF_DONE.md")
-    add(base / spec["entry"].replace(".cursor/rules/", "rules_folder/"),
-        spec["entry"]) if adapter == "cursor" else add(base / spec["entry"], spec["entry"])
-    for source in sorted((base / "skills_folder").rglob("*")):
-        if source.is_file() and not is_scratch(source):
-            add(source, Path(spec["skills"]) / source.relative_to(base / "skills_folder"))
-    for source in sorted((base / "scripts_folder").rglob("*")):
-        if source.is_file() and not is_scratch(source):
-            add(source, Path(spec["scripts"]) / source.relative_to(base / "scripts_folder"))
-    # Antigravity ships worker roles as .agents/agents/<name>/agent.md; Claude's
-    # agents_folder is an optional library.
-    roles = base / "agents_folder"
-    if roles.is_dir() and adapter in {"zcode", "antigravity"}:
-        for source in sorted(roles.glob("*.md")):
-            if source.name != "README.md":
-                if adapter == "antigravity":
-                    add(source, Path(".agents/agents") / source.stem / "agent.md")
-                else:
-                    add(source, Path(".zcode/agents") / source.name)
-    if adapter == "claude":
-        swarm = sorted(roles.glob("swarm-*.md")) if roles.is_dir() else []
-        for source in swarm:
-            add(source, Path(".claude/agents") / source.name)
+    else:
+        add(base / "DEFINITION_OF_DONE.md", "DEFINITION_OF_DONE.md")
+        add(base / spec["entry"].replace(".cursor/rules/", "rules_folder/"),
+            spec["entry"]) if adapter == "cursor" else add(base / spec["entry"], spec["entry"])
+        for source in sorted((base / "skills_folder").rglob("*")):
+            if source.is_file() and not is_scratch(source):
+                add(source, Path(spec["skills"]) / source.relative_to(base / "skills_folder"))
+        for source in sorted((base / "scripts_folder").rglob("*")):
+            if source.is_file() and not is_scratch(source):
+                add(source, Path(spec["scripts"]) / source.relative_to(base / "scripts_folder"))
+        # Antigravity ships worker roles as .agents/agents/<name>/agent.md; Claude's
+        # agents_folder is an optional library.
+        roles = base / "agents_folder"
+        if roles.is_dir() and adapter in {"zcode", "antigravity"}:
+            for source in sorted(roles.glob("*.md")):
+                if source.name != "README.md":
+                    if adapter == "antigravity":
+                        add(source, Path(".agents/agents") / source.stem / "agent.md")
+                    else:
+                        add(source, Path(".zcode/agents") / source.name)
+        if adapter == "claude":
+            swarm = sorted(roles.glob("swarm-*.md")) if roles.is_dir() else []
+            for source in swarm:
+                add(source, Path(".claude/agents") / source.name)
+
+    if packs:
+        _apply_packs(files, adapter, spec, kit, packs)
+    if custom_skills and spec["skills"] is not None:
+        _apply_custom_skills(files, adapter, spec, custom_skills)
+    if disabled_skills and spec["skills"] is not None:
+        disabled_set = set(disabled_skills)
+        skills_root = Path(spec["skills"])
+        for dest in [
+            p for p in files
+            if p.is_relative_to(skills_root)
+            and p.relative_to(skills_root).parts
+            and p.relative_to(skills_root).parts[0] in disabled_set
+        ]:
+            del files[dest]
+    if loadout_md is not None:
+        files[Path(".agent-workflow/LOADOUT.md")] = (
+            loadout_md.encode("utf-8") if isinstance(loadout_md, str) else loadout_md
+        )
     return files
 
 
@@ -194,13 +364,14 @@ def load_manifest(target):
     """Read the manifest of a previous run, or an empty one."""
     path = target / MANIFEST
     if not path.is_file():
-        return {"files": {}}
+        return {"files": {}, "packs": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {"files": {}}
+        return {"files": {}, "packs": []}
     if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
-        return {"files": {}}
+        return {"files": {}, "packs": []}
+    data.setdefault("packs", [])
     return data
 
 
@@ -265,23 +436,10 @@ def apply(target, files, actions, dry_run=False):
     return written
 
 
-def main():
-    """Install one adapter and print what happened."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", type=Path, required=True, help="Project to install into")
-    parser.add_argument("--adapter", choices=sorted(ADAPTERS), required=True)
-    parser.add_argument("--dry-run", action="store_true", help="Report without writing")
-    parser.add_argument("--json", action="store_true", help="Print the report as JSON")
-    args = parser.parse_args()
-
-    target = args.target.expanduser().resolve()
-    if not target.is_dir():
-        parser.error(f"--target must be a directory: {target}")
-
-    files = plan(args.adapter)
-    previous = load_manifest(target)
+def install_files(target, files, previous, adapter, packs, kit=KIT, dry_run=False):
+    """Apply a planned file map, rewrite the manifest and return the report dict."""
     actions = classify(target, files, previous)
-    written = apply(target, files, actions, dry_run=args.dry_run)
+    written = apply(target, files, actions, dry_run=dry_run)
 
     # Keep entries for conflicted and seeded files so later runs still track
     # them, while dropping unedited orphans and already-missing entries.
@@ -290,27 +448,82 @@ def main():
               if Path(k) in conflicts_set or is_seeded(Path(k))}
     merged.update(written)
 
-    version = (KIT / "VERSION").read_text(encoding="utf-8").strip()
-    if not args.dry_run:
+    version_file = Path(kit) / "VERSION"
+    version = version_file.read_text(encoding="utf-8").strip() if version_file.is_file() else "unknown"
+    if not dry_run:
         manifest = target / MANIFEST
         manifest.parent.mkdir(parents=True, exist_ok=True)
         manifest.write_text(json.dumps(
-            {"kit_version": version, "adapter": args.adapter, "files": merged},
+            {"kit_version": version, "adapter": adapter, "packs": list(packs), "files": merged},
             indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    report = {
-        "adapter": args.adapter, "kit_version": version, "dry_run": args.dry_run,
+    return {
+        "adapter": adapter, "kit_version": version, "packs": list(packs), "dry_run": dry_run,
         "created": [p.as_posix() for p in actions["create"]],
         "updated": [p.as_posix() for p in actions["update"]],
         "removed": [p.as_posix() for p in actions["remove"]],
         "unchanged": len(actions["same"]),
         "conflicts": [p.as_posix() for p in actions["conflict"]],
     }
+
+
+def main():
+    """Install one adapter and optional domain packs, then print what happened."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", type=Path, required=True, help="Project to install into")
+    parser.add_argument("--adapter", choices=sorted(ADAPTERS), required=True)
+    parser.add_argument("--pack", action="append", default=[],
+                        help="Optional domain pack to install (repeatable or comma-separated; 'all' for every pack)")
+    parser.add_argument("--clear-packs", action="store_true",
+                        help="Remove previously installed domain packs")
+    parser.add_argument("--loadout", type=Path, default=None,
+                        help="Optional loadout JSON file controlling packs, disabled skills, custom skills, and LOADOUT.md")
+    parser.add_argument("--dry-run", action="store_true", help="Report without writing")
+    parser.add_argument("--json", action="store_true", help="Print the report as JSON")
+    args = parser.parse_args()
+
+    target = args.target.expanduser().resolve()
+    if not target.is_dir():
+        parser.error(f"--target must be a directory: {target}")
+
+    previous = load_manifest(target)
+    avail = available_packs(KIT)
+    if args.loadout is not None:
+        loadout_path = args.loadout.expanduser().resolve()
+        if not loadout_path.is_file():
+            parser.error(f"--loadout must be a file: {loadout_path}")
+        try:
+            raw_loadout = json.loads(loadout_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            parser.error(f"invalid --loadout JSON ({loadout_path}): {exc}")
+        if not isinstance(raw_loadout, dict):
+            parser.error(f"--loadout must contain a JSON object: {loadout_path}")
+
+        loadout_mod = _load_loadout_module()
+        loadout = loadout_mod.normalize_loadout(raw_loadout, kit=KIT, default_adapter=args.adapter)
+        # The command line names the adapter and may override the packs.
+        loadout["adapter"] = args.adapter
+        if args.pack or args.clear_packs:
+            loadout["packs"] = resolve_packs(args.pack, args.clear_packs, previous, avail, parser)
+        packs = loadout["packs"]
+        try:
+            files = loadout_mod.plan_files(target, loadout, kit=KIT)
+        except ValueError as exc:
+            parser.error(f"invalid --loadout: {exc}")
+    else:
+        loadout = None
+        packs = resolve_packs(args.pack, args.clear_packs, previous, avail, parser)
+        files = plan(args.adapter, kit=KIT, packs=packs)
+    report = install_files(target, files, previous, args.adapter, packs, kit=KIT, dry_run=args.dry_run)
+    if loadout is not None and not args.dry_run:
+        loadout_mod.write_loadout(target, loadout)
+    version = report["kit_version"]
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
+        packs_tag = f" [packs: {', '.join(packs)}]" if packs else ""
         state = " (dry run)" if args.dry_run else ""
-        print(f"{args.adapter} {version}{state}: "
+        print(f"{args.adapter} {version}{packs_tag}{state}: "
               f"{len(report['created'])} created, {len(report['updated'])} updated, "
               f"{len(report['removed'])} removed, "
               f"{report['unchanged']} unchanged, {len(report['conflicts'])} conflicts")

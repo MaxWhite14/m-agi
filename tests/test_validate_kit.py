@@ -422,6 +422,91 @@ class MutatedKit(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("missing kit file: antigravity_workflow/hooks_folder/precommit_guard.py", out)
 
+    def _create_sample_pack(self, name="sample", skill_name="sample-skill",
+                            description="Sample domain procedure", profile_name="sample.md"):
+        pack_dir = self.root / "packs" / name
+        (pack_dir / "skills_folder" / skill_name).mkdir(parents=True, exist_ok=True)
+        (pack_dir / "profiles").mkdir(parents=True, exist_ok=True)
+        (pack_dir / "pack.json").write_text(
+            json.dumps({"name": name, "description": "Sample domain pack"}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        (pack_dir / "profiles" / profile_name).write_text("# Sample profile\n", encoding="utf-8")
+        (pack_dir / "skills_folder" / skill_name / "SKILL.md").write_text(
+            f'---\nname: {skill_name}\ndescription: "{description}"\n---\n\n'
+            f"## Procedure\nRead `.agent-workflow/profiles/{profile_name}` and run checks.\n",
+            encoding="utf-8",
+        )
+        return pack_dir
+
+    def test_valid_pack_passes_and_reports_pack_counts(self):
+        self._create_sample_pack()
+        code, out = run_validator()
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 packs (1 skills)", out)
+
+    def test_detects_missing_or_invalid_pack_json(self):
+        pack_dir = self._create_sample_pack()
+        manifest = pack_dir / "pack.json"
+        original = manifest.read_text(encoding="utf-8")
+
+        with self.subTest(case="missing pack.json"):
+            manifest.unlink()
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("missing pack.json", out)
+
+        with self.subTest(case="invalid json"):
+            manifest.write_text("{bad json\n", encoding="utf-8")
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("invalid JSON", out)
+
+        with self.subTest(case="wrong name"):
+            manifest.write_text(json.dumps({"name": "other", "description": "ok"}) + "\n", encoding="utf-8")
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("name must equal 'sample'", out)
+
+        with self.subTest(case="empty description"):
+            manifest.write_text(json.dumps({"name": "sample", "description": "   "}) + "\n", encoding="utf-8")
+            code, out = run_validator()
+            self.assertEqual(code, 1)
+            self.assertIn("description must be a non-empty string", out)
+
+        manifest.write_text(original, encoding="utf-8")
+
+    def test_detects_pack_duplicate_skill_name_with_shared(self):
+        self._create_sample_pack(skill_name=self.skills[0], description="Unique pack desc")
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn(f"skill {self.skills[0]} collides with shared", out)
+
+    def test_detects_pack_duplicate_description_with_shared(self):
+        shared_desc_line = re.search(r"^description:[ \t]*(.*)$", self.skill_file(0).read_text(encoding="utf-8"), re.M)[1]
+        shared_desc = shared_desc_line.strip().strip('"\'').strip()
+        self._create_sample_pack(description=shared_desc)
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn(f"duplicate description of {self.skills[0]}", out)
+
+    def test_detects_pack_profile_collision_with_shared(self):
+        self._create_sample_pack(profile_name="frontend.md")
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("profile frontend.md collides with shared", out)
+
+    def test_detects_pack_broken_agent_workflow_ref(self):
+        pack_dir = self._create_sample_pack()
+        skill = pack_dir / "skills_folder/sample-skill/SKILL.md"
+        skill.write_text(
+            skill.read_text(encoding="utf-8") + "\nSee `.agent-workflow/profiles/missing.md`.\n",
+            encoding="utf-8",
+        )
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("missing .agent-workflow reference profiles/missing.md", out)
+
 
 if __name__ == "__main__":
     unittest.main()

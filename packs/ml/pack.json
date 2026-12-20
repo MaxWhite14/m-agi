@@ -1,0 +1,4 @@
+{
+  "name": "ml",
+  "description": "NVIDIA Triton Inference Server, MLflow experiment tracking and registry, big-data analytics, and analytical data visualization."
+}

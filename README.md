@@ -36,6 +36,30 @@ python3 -B kit/install.py --target . --adapter codex --dry-run
 
 Общие правила при любом адаптере попадают в `.agent-workflow/`. При сборке и установке `SWARM.md` автоматически фильтруется под механику выбранного хоста, а правила проверки сторонних навыков вынесены в `THIRD_PARTY_SKILLS.md` и читаются только при их установке.
 
+### Доменные пакеты (opt-in)
+
+По умолчанию ставится только универсальное ядро. Профильные пакеты (`packs/ml`, `packs/golang`, `packs/office`) подключаются явно через `--pack`; их навыки разворачиваются плоско в каталог навыков выбранного хоста, а выбор сохраняется в `.agent-workflow/kit.json`:
+
+```bash
+python3 -B kit/install.py --target /path/to/project --adapter codex --pack ml
+python3 -B kit/install.py --target /path/to/project --adapter codex --pack office
+python3 -B kit/install.py --target /path/to/project --adapter codex --pack ml,golang,office
+python3 -B kit/install.py --target /path/to/project --adapter codex --pack all
+python3 -B kit/install.py --target /path/to/project --adapter codex --clear-packs
+```
+
+### Терминальный конфигуратор билдов (`bin/my-workflow`)
+
+Для интерактивной настройки проекта прямо в консоли (оранжево-зелёная палитра в стиле Evangelion без лишнего декора, без браузера и без внешних зависимостей, работает локально и по SSH) запускай лаунчер `bin/my-workflow` (можно положить симлинк в `~/.local/bin/my-workflow`):
+
+```bash
+./bin/my-workflow --target /path/to/project
+./bin/my-workflow --list-presets
+./bin/my-workflow --target /path/to/project --preset ml-serving --apply
+```
+
+Внутри TUI доступны ветки `CORE` (с разбивкой на модули `CODE`, `PLAN`, `QUALITY`, `DATA`, `ROLES`, `TEXT`, `GIT` и проваливанием внутрь), `ML`, `Golang`, `Office`, `Custom`, `Rules`, `Context` и `Builds`: карточка описания и шагов каждого навыка, живая шкала контекста в токенах, переключатели правил харнесса, встроенный редактор `working-context.md`, конструктор пользовательских `SKILL.md` (`N`) и предпросмотр diff перед записью (`A`). Конфигурация сохраняется в `.agent-workflow/loadout.json` и `.agent-workflow/LOADOUT.md`.
+
 ## Как проходит задача
 
 ```
@@ -98,8 +122,8 @@ python3 -B kit/install.py --target . --adapter codex --dry-run
 ```bash
 python3 -B validate_kit.py                     # консистентность кита
 python3 -B sync_kit.py --check                 # нет ли дрейфа копий
-python3 -B -m unittest discover -s tests -q    # 265 тестов
-python3 -B evals/run.py --check                # 60 evals на 14 навыков
+python3 -B -m unittest discover -s tests -q    # 294 теста
+python3 -B evals/run.py --check                # 104 evals на 25 навыков
 python3 -B .agent-workflow/scripts/run_checks.py    # обязательный набор
 ```
 
@@ -107,7 +131,7 @@ Evals проверяют структуру навыков, а не качест
 
 ## Разработка кита
 
-Канонические источники правятся в `shared/`, `sync_kit.py`, `kit/install.py`, `validate_kit.py`, `claude_code_workflow/scripts_folder/`, `glm_workflow/agents_folder/`, `antigravity_workflow/agents_folder/`, `antigravity_workflow/hooks_folder/`, `opencode_workflow/`, `evals/` и `tests/`. Комплекты адаптеров генерируются командой:
+Канонические источники правятся в `shared/`, `packs/`, `bin/`, `sync_kit.py`, `kit/`, `validate_kit.py`, `claude_code_workflow/scripts_folder/`, `glm_workflow/agents_folder/`, `antigravity_workflow/agents_folder/`, `antigravity_workflow/hooks_folder/`, `opencode_workflow/`, `evals/` и `tests/`. Комплекты адаптеров генерируются командой:
 
 ```bash
 python3 -B sync_kit.py --write

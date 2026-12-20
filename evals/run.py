@@ -30,9 +30,16 @@ EVALS = Path(__file__).resolve().parent
 
 
 def load_skill(name):
-    """Return the raw text of one SKILL.md."""
+    """Return the raw text of one SKILL.md from core or any domain pack."""
     path = SKILLS / name / "SKILL.md"
-    return path.read_text(encoding="utf-8") if path.is_file() else ""
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
+    packs_dir = KIT / "packs"
+    if packs_dir.is_dir():
+        for candidate in sorted(packs_dir.glob(f"*/skills_folder/{name}/SKILL.md")):
+            if candidate.is_file():
+                return candidate.read_text(encoding="utf-8")
+    return ""
 
 
 def description(text):

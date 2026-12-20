@@ -440,6 +440,362 @@
         "name": "stays a valid skill",
         "kind": "structure"
       }
+    ],
+    "triton": [
+      {
+        "name": "triggers on Triton serving configs and dynamic batching",
+        "kind": "trigger",
+        "keywords": [
+          "nvidia triton",
+          "config.pbtxt",
+          "dynamic batching",
+          "perf_analyzer"
+        ]
+      },
+      {
+        "name": "does not own Kubernetes or SQL migrations",
+        "kind": "negative",
+        "keywords": [
+          "kubernetes",
+          "sql migration"
+        ]
+      },
+      {
+        "name": "enforces max_batch_size, TritonError and assert_close parity",
+        "kind": "contains",
+        "lines": [
+          "max_batch_size",
+          "assert_close",
+          "pb_utils.TritonError"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "mlflow": [
+      {
+        "name": "triggers on MLflow tracking, signatures and registry",
+        "kind": "trigger",
+        "keywords": [
+          "mlflow",
+          "infer_signature",
+          "model registry"
+        ]
+      },
+      {
+        "name": "does not own CSS or Go concurrency",
+        "kind": "negative",
+        "keywords": [
+          "css",
+          "goroutines"
+        ]
+      },
+      {
+        "name": "pins nested runs, input_example and champion alias gate",
+        "kind": "contains",
+        "lines": [
+          "nested=True",
+          "input_example",
+          "@champion"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "big-data-analytics": [
+      {
+        "name": "triggers on ClickHouse queries, partition pruning and join cardinality",
+        "kind": "trigger",
+        "keywords": [
+          "clickhouse",
+          "partition pruning",
+          "join cardinality"
+        ]
+      },
+      {
+        "name": "does not own charting or Docker",
+        "kind": "negative",
+        "keywords": [
+          "matplotlib",
+          "docker"
+        ]
+      },
+      {
+        "name": "requires EXPLAIN dry-run, rows_before checks and NULLIF guards",
+        "kind": "contains",
+        "lines": [
+          "EXPLAIN",
+          "rows_before",
+          "NULLIF"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "data-viz": [
+      {
+        "name": "triggers on quantitative plots and visual inspection",
+        "kind": "trigger",
+        "keywords": [
+          "matplotlib",
+          "plotly",
+          "visual inspection"
+        ]
+      },
+      {
+        "name": "does not own Triton serving or sqlc persistence",
+        "kind": "negative",
+        "keywords": [
+          "triton",
+          "sqlc"
+        ]
+      },
+      {
+        "name": "enforces numbers-first gate, colorblind-safe palette and explicit Not run",
+        "kind": "contains",
+        "lines": [
+          "numbers-first",
+          "colorblind-safe",
+          "Not run"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "go-concurrency": [
+      {
+        "name": "triggers on goroutines, context cancellation and race conditions",
+        "kind": "trigger",
+        "keywords": [
+          "goroutines",
+          "context.context",
+          "race conditions"
+        ]
+      },
+      {
+        "name": "does not own MLflow or CSS",
+        "kind": "negative",
+        "keywords": [
+          "mlflow",
+          "css"
+        ]
+      },
+      {
+        "name": "requires errgroup.WithContext, ctx.Done select guards and race tests",
+        "kind": "contains",
+        "lines": [
+          "errgroup.WithContext",
+          "case <-ctx.Done():",
+          "go test -race"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "go-service": [
+      {
+        "name": "triggers on HTTP/gRPC servers, pgx pools and graceful shutdown",
+        "kind": "trigger",
+        "keywords": [
+          "http",
+          "grpc",
+          "pgx",
+          "graceful shutdown"
+        ]
+      },
+      {
+        "name": "does not own Triton serving or Matplotlib charting",
+        "kind": "negative",
+        "keywords": [
+          "triton",
+          "matplotlib"
+        ]
+      },
+      {
+        "name": "enforces MaxBytesReader, rows.Err and signal.NotifyContext",
+        "kind": "contains",
+        "lines": [
+          "http.MaxBytesReader",
+          "rows.Err()",
+          "signal.NotifyContext"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "go-perf-test": [
+      {
+        "name": "triggers on table-driven Go tests, benchstat and pprof",
+        "kind": "trigger",
+        "keywords": [
+          "table-driven",
+          "benchstat",
+          "pprof"
+        ]
+      },
+      {
+        "name": "does not own MLflow or ClickHouse analytics",
+        "kind": "negative",
+        "keywords": [
+          "mlflow",
+          "clickhouse"
+        ]
+      },
+      {
+        "name": "requires t.Helper, -benchmem and go tool pprof",
+        "kind": "contains",
+        "lines": [
+          "t.Helper()",
+          "-benchmem",
+          "go tool pprof"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "pdf": [
+      {
+        "name": "triggers on PDF extraction, OCR, form filling and generation",
+        "kind": "trigger",
+        "keywords": [
+          "pdf",
+          "ocr",
+          "pdfplumber",
+          "reportlab"
+        ]
+      },
+      {
+        "name": "does not own Excel formulas or Kubernetes",
+        "kind": "negative",
+        "keywords": [
+          "openpyxl",
+          "kubernetes"
+        ]
+      },
+      {
+        "name": "requires OCR triage, Cyrillic fonts and raster visual check",
+        "kind": "contains",
+        "lines": [
+          "ocrmypdf",
+          "DejaVu",
+          "pdftoppm -png"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "excel": [
+      {
+        "name": "triggers on Excel workbooks, formulas and openpyxl",
+        "kind": "trigger",
+        "keywords": [
+          "excel",
+          "xlsx",
+          "formulas",
+          "openpyxl"
+        ]
+      },
+      {
+        "name": "does not own Word XML runs or Triton serving",
+        "kind": "negative",
+        "keywords": [
+          "python-docx",
+          "triton"
+        ]
+      },
+      {
+        "name": "guards data_only=True, live formulas and zero formula errors",
+        "kind": "contains",
+        "lines": [
+          "data_only=True",
+          "SUMIFS",
+          "#REF!"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "docx": [
+      {
+        "name": "triggers on Word DOCX editing, split XML runs and python-docx",
+        "kind": "trigger",
+        "keywords": [
+          "docx",
+          "xml runs",
+          "python-docx"
+        ]
+      },
+      {
+        "name": "does not own Excel formulas or PowerPoint decks",
+        "kind": "negative",
+        "keywords": [
+          "openpyxl",
+          "powerpoint"
+        ]
+      },
+      {
+        "name": "handles split w:r runs, Cyrillic fonts and LibreOffice check",
+        "kind": "contains",
+        "lines": [
+          "<w:r>",
+          "w:tblHeader",
+          "soffice --headless --convert-to pdf"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
+    "pptx": [
+      {
+        "name": "triggers on PowerPoint PPTX decks, slide masters and python-pptx",
+        "kind": "trigger",
+        "keywords": [
+          "pptx",
+          "powerpoint",
+          "python-pptx"
+        ]
+      },
+      {
+        "name": "does not own Excel workbooks or SQL queries",
+        "kind": "negative",
+        "keywords": [
+          "openpyxl",
+          "clickhouse"
+        ]
+      },
+      {
+        "name": "enforces masters, aspect ratios and slide PNG inspection",
+        "kind": "contains",
+        "lines": [
+          "slide masters",
+          "aspect ratios",
+          "pdftoppm -png"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
     ]
   }
 }

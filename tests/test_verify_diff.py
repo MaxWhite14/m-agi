@@ -204,6 +204,136 @@ class TestVerifyDiff(unittest.TestCase):
             res = _run_verify(Path(plain_dir))
         self.assertEqual(res.returncode, 2)
 
+    def test_tracking_store_artifacts_flagged_and_bypassable(self):
+        for rel in (
+            "mlruns/0/meta.yaml",
+            "mlartifacts/model.bin",
+            "tests/mlruns/0/meta.yaml",
+        ):
+            target = self.repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("run_id: abc\n", encoding="utf-8")
+
+        flagged = _run_verify(self.repo, "--json")
+        self.assertEqual(flagged.returncode, 1, flagged.stdout)
+        violations = json.loads(flagged.stdout)["violations"]
+        self.assertEqual(len(violations), 3, violations)
+        self.assertTrue(all(v["check"] == "unexpected-artifact" for v in violations), violations)
+        self.assertEqual(
+            {v["file"] for v in violations},
+            {"mlruns/0/meta.yaml", "mlartifacts/model.bin", "tests/mlruns/0/meta.yaml"},
+        )
+
+        allowed = _run_verify(self.repo, "--allow-artifacts")
+        self.assertEqual(allowed.returncode, 0, allowed.stdout)
+
+    def test_production_artifacts_untracked_staged_and_deleted(self):
+        tracked_onnx = self.repo / "models" / "legacy.onnx"
+        tracked_onnx.parent.mkdir(parents=True, exist_ok=True)
+        tracked_onnx.write_bytes(b"\x00\x01onnx-old")
+        _git(self.repo, "add", "models/legacy.onnx")
+        _git(self.repo, "commit", "-m", "add legacy model")
+
+        # Deleting a tracked .onnx must NOT be flagged.
+        _git(self.repo, "rm", "models/legacy.onnx")
+        self.assertEqual(_run_verify(self.repo).returncode, 0)
+        self.assertEqual(_run_verify(self.repo, "--staged").returncode, 0)
+
+        # Untracked binary production artifacts must be flagged.
+        prod_paths = [
+            "models/net.onnx",
+            "data/events.parquet",
+            "deploy/model.engine",
+            "bin/pkg.test",
+            "profiles/cpu.pprof",
+        ]
+        for rel in prod_paths:
+            p = self.repo / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"\x00\xff\x00binary-payload")
+
+        flagged_worktree = _run_verify(self.repo, "--json")
+        self.assertEqual(flagged_worktree.returncode, 1, flagged_worktree.stdout)
+        wt_violations = json.loads(flagged_worktree.stdout)["violations"]
+        self.assertEqual({v["file"] for v in wt_violations}, set(prod_paths))
+        self.assertTrue(all(v["check"] == "unexpected-artifact" for v in wt_violations))
+
+        # Staged binary artifacts must also be flagged in --staged mode.
+        _git(self.repo, "add", *prod_paths)
+        flagged_staged = _run_verify(self.repo, "--staged", "--json")
+        self.assertEqual(flagged_staged.returncode, 1, flagged_staged.stdout)
+        st_violations = json.loads(flagged_staged.stdout)["violations"]
+        self.assertEqual({v["file"] for v in st_violations}, set(prod_paths))
+        self.assertTrue(all(v["check"] == "unexpected-artifact" for v in st_violations))
+
+        self.assertEqual(_run_verify(self.repo, "--staged", "--allow-artifacts").returncode, 0)
+
+    def test_fixture_artifact_size_threshold(self):
+        tiny_parquet = self.repo / "tests" / "fixtures" / "tiny.parquet"
+        tiny_parquet.parent.mkdir(parents=True, exist_ok=True)
+        tiny_parquet.write_bytes(b"\x00" * (64 * 1024))
+
+        tiny_pprof = self.repo / "testdata" / "sample.pprof"
+        tiny_pprof.parent.mkdir(parents=True, exist_ok=True)
+        tiny_pprof.write_bytes(b"\x00" * 1024)
+
+        clean_wt = _run_verify(self.repo)
+        self.assertEqual(clean_wt.returncode, 0, clean_wt.stdout)
+
+        _git(self.repo, "add", "tests/fixtures/tiny.parquet", "testdata/sample.pprof")
+        clean_staged = _run_verify(self.repo, "--staged")
+        self.assertEqual(clean_staged.returncode, 0, clean_staged.stdout)
+
+        oversized = self.repo / "testdata" / "large.parquet"
+        oversized.write_bytes(b"\x00" * (64 * 1024 + 1))
+
+        flagged_wt = _run_verify(self.repo, "--json")
+        self.assertEqual(flagged_wt.returncode, 1, flagged_wt.stdout)
+        wt_v = json.loads(flagged_wt.stdout)["violations"]
+        self.assertEqual(len(wt_v), 1, wt_v)
+        self.assertEqual(wt_v[0]["check"], "unexpected-artifact")
+        self.assertEqual(wt_v[0]["file"], "testdata/large.parquet")
+
+        _git(self.repo, "add", "testdata/large.parquet")
+        flagged_st = _run_verify(self.repo, "--staged", "--json")
+        self.assertEqual(flagged_st.returncode, 1, flagged_st.stdout)
+        st_v = json.loads(flagged_st.stdout)["violations"]
+        self.assertEqual(len(st_v), 1, st_v)
+        self.assertEqual(st_v[0]["file"], "testdata/large.parquet")
+
+    def test_go_suppressions_comment_vs_string_literal(self):
+        go_file = self.repo / "main.go"
+        go_file.write_text(
+            'package main\n\n'
+            'func safe() string {\n'
+            '\treturn "//" + "nosec"\n'
+            '}\n\n'
+            'func literal() string {\n'
+            '\treturn "//#nosec G401 //lint:ignore SA1019"\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        clean = _run_verify(self.repo)
+        self.assertEqual(clean.returncode, 0, clean.stdout)
+
+        go_file.write_text(
+            'package main\n\n'
+            'func bad() {\n'
+            '\t_ = 1 //#nosec G401\n'
+            '\t_ = 2 // #nosec G101\n'
+            '\t_ = 3 //lint:ignore SA1019 reason\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        flagged = _run_verify(self.repo, "--json")
+        self.assertEqual(flagged.returncode, 1, flagged.stdout)
+        violations = json.loads(flagged.stdout)["violations"]
+        self.assertEqual([v["check"] for v in violations], ["suppression"] * 3)
+        self.assertEqual([v["line"] for v in violations], [4, 5, 6])
+
+        allowed = _run_verify(self.repo, "--allow-suppressions")
+        self.assertEqual(allowed.returncode, 0, allowed.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

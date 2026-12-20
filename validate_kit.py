@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check metadata, references and generated parity across all kits."""
+import fnmatch
 import importlib.util
 import json
 import re
@@ -33,8 +34,13 @@ REQUIRED_FILES = (
     "antigravity_workflow/hooks_folder/hooks.example.json",
     "antigravity_workflow/hooks_folder/precommit_guard.py")
 # Paths a project creates itself; references to them have no kit source.
-LOCAL_REFS = {"checks.json", "kit.json", "opencode", "opencode/", "evals/check_code_map.py"}
+LOCAL_REFS = {
+    "checks.json", "kit.json", "loadout.json", "LOADOUT.md",
+    "opencode", "opencode/", "evals/check_code_map.py",
+}
 MAX_DESCRIPTION = 1024  # Agent Skills specification limit
+SCRATCH_PATTERNS = ("*.swp", "*~", ".#*", "*.orig", "*.rej", ".DS_Store", "*.pyc")
+OBSOLETE_PATTERNS = (r"commands_folder", r"\.claude/commands", r"(?<![\w/])/review(?![\w-])")
 errors = []
 
 
@@ -71,9 +77,10 @@ def skill_names(base):
     return names
 
 
-def check_descriptions(base):
+def check_descriptions(base, seen=None):
     """Require unique skill descriptions of at most MAX_DESCRIPTION characters."""
-    seen = {}
+    if seen is None:
+        seen = {}
     for path in sorted((base / "skills_folder").glob("*/SKILL.md")):
         found = re.search(r"^description:[ \t]*(.*)$", path.read_text(encoding="utf-8"), re.M)
         text = found[1].strip().strip('"\'').strip() if found else ""
@@ -82,6 +89,7 @@ def check_descriptions(base):
         if text and text in seen:
             err(f"{path}: duplicate description of {seen[text]}")
         seen.setdefault(text, path.parent.name)
+    return seen
 
 
 def check_compatibility(base):
@@ -98,14 +106,103 @@ def check_compatibility(base):
             err(f"{path}: compatibility longer than 500 characters ({len(value)})")
 
 
-def check_agent_workflow_refs(path):
-    """Resolve backticked `.agent-workflow/<path>` references to shared/<path>."""
+def check_agent_workflow_refs(path, extra_roots=()):
+    """Resolve backticked `.agent-workflow/<path>` references to shared/<path> or extra_roots."""
     for ref in re.findall(r"`\.agent-workflow/([^`\s]*)`", path.read_text(encoding="utf-8")):
         if not ref or ref in LOCAL_REFS or re.search(r"[<>*{]", ref):
             continue
         top = ref.split("/", 1)[0]
-        if top in {"skills_folder", "DEFINITION_OF_DONE.md"} or not (ROOT / "shared" / ref).exists():
+        exists = (ROOT / "shared" / ref).exists() or any((r / ref).exists() for r in extra_roots)
+        if top in {"skills_folder", "DEFINITION_OF_DONE.md"} or not exists:
             err(f"{path}: missing .agent-workflow reference {ref}")
+
+
+def _is_scratch_entry(path):
+    """Return True for hidden, cache, or scratch entries."""
+    return (path.name.startswith(".") or "__pycache__" in path.parts
+            or any(fnmatch.fnmatch(path.name, pat) for pat in SCRATCH_PATTERNS))
+
+
+def _check_obsolete_mechanisms(path):
+    """Flag references to removed kit mechanisms inside markdown/rule files."""
+    text = path.read_text(encoding="utf-8")
+    for obsolete in OBSOLETE_PATTERNS:
+        if re.search(obsolete, text):
+            err(f"{path}: obsolete mechanism {obsolete}")
+
+
+def check_packs(canonical, seen_descriptions):
+    """Validate optional domain packs under ROOT/packs and return (pack_count, skill_count)."""
+    packs_dir = ROOT / "packs"
+    if not packs_dir.is_dir():
+        return (0, 0)
+    skill_owners = {name: "shared" for name in canonical}
+    profile_owners = {}
+    shared_profiles = ROOT / "shared" / "profiles"
+    if shared_profiles.is_dir():
+        for path in sorted(shared_profiles.rglob("*")):
+            if path.is_file() and not _is_scratch_entry(path):
+                profile_owners[path.relative_to(shared_profiles).as_posix()] = "shared"
+
+    pack_count = 0
+    total_pack_skills = 0
+    for pack_dir in sorted(packs_dir.iterdir()):
+        if not pack_dir.is_dir() or _is_scratch_entry(pack_dir):
+            continue
+        pack_count += 1
+        manifest_path = pack_dir / "pack.json"
+        if not manifest_path.is_file():
+            err(f"{pack_dir}: missing pack.json")
+        else:
+            try:
+                meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                err(f"{manifest_path}: invalid JSON ({exc})")
+                meta = None
+            if meta is not None:
+                if not isinstance(meta, dict):
+                    err(f"{manifest_path}: pack.json must be a JSON object")
+                else:
+                    if meta.get("name") != pack_dir.name:
+                        err(f"{manifest_path}: name must equal {pack_dir.name!r}")
+                    desc = meta.get("description")
+                    if not isinstance(desc, str) or not desc.strip():
+                        err(f"{manifest_path}: description must be a non-empty string")
+
+        skills_dir = pack_dir / "skills_folder"
+        if not skills_dir.is_dir():
+            err(f"{pack_dir}: missing skills_folder")
+        else:
+            names = skill_names(pack_dir)
+            check_descriptions(pack_dir, seen=seen_descriptions)
+            check_compatibility(pack_dir)
+            if not names:
+                err(f"{skills_dir}: pack must contain at least one skill")
+            for name in sorted(names):
+                if name in skill_owners:
+                    err(f"{skills_dir / name}: skill {name} collides with {skill_owners[name]}")
+                else:
+                    skill_owners[name] = f"pack:{pack_dir.name}"
+            total_pack_skills += len(names)
+
+        pack_profiles = pack_dir / "profiles"
+        if pack_profiles.is_dir():
+            for path in sorted(pack_profiles.rglob("*")):
+                if not path.is_file() or _is_scratch_entry(path):
+                    continue
+                rel = path.relative_to(pack_profiles).as_posix()
+                if rel in profile_owners:
+                    err(f"{path}: profile {rel} collides with {profile_owners[rel]}")
+                else:
+                    profile_owners[rel] = f"pack:{pack_dir.name}"
+
+        for md in sorted(pack_dir.rglob("*.md")):
+            if not md.is_file() or _is_scratch_entry(md):
+                continue
+            check_agent_workflow_refs(md, extra_roots=(pack_dir,))
+            _check_obsolete_mechanisms(md)
+
+    return (pack_count, total_pack_skills)
 
 
 def check_version():
@@ -408,7 +505,7 @@ def main():
         if workflow.is_file() and f"`.agent-workflow/{detail}`" not in workflow.read_text(encoding="utf-8"):
             err(f"shared/WORKFLOW.md does not point to its details ({detail})")
     canonical = skill_names(ROOT / "shared")
-    check_descriptions(ROOT / "shared")
+    seen_descriptions = check_descriptions(ROOT / "shared")
     check_compatibility(ROOT / "shared")
     check_version()
     if SETS["zcode"].is_dir():
@@ -431,10 +528,7 @@ def main():
         for path in base.rglob("*"):
             if path.suffix not in {".md", ".mdc"} or path.name == "plan.md":
                 continue
-            text = path.read_text(encoding="utf-8")
-            for obsolete in (r"commands_folder", r"\.claude/commands", r"(?<![\w/])/review(?![\w-])"):
-                if re.search(obsolete, text):
-                    err(f"{path}: obsolete mechanism {obsolete}")
+            _check_obsolete_mechanisms(path)
     settings = SETS["claude"] / "settings_folder/settings.json"
     try:
         data = json.loads(settings.read_text(encoding="utf-8"))
@@ -466,11 +560,18 @@ def main():
         check_links(path)
     for path in (ROOT / "shared").rglob("*.md"):
         check_agent_workflow_refs(path)
+    pack_count, pack_skill_count = check_packs(canonical, seen_descriptions)
     if errors:
         print("\n".join(errors))
         print(f"FAILED: {len(errors)} errors")
         return 1
-    print(f"OK: kit is consistent; {len(canonical)} skills x {len(SETS)} tools, opencode checked separately")
+    if pack_count > 0:
+        print(
+            f"OK: kit is consistent; {len(canonical)} skills x {len(SETS)} tools, "
+            f"{pack_count} packs ({pack_skill_count} skills), opencode checked separately"
+        )
+    else:
+        print(f"OK: kit is consistent; {len(canonical)} skills x {len(SETS)} tools, opencode checked separately")
     return 0
 
 

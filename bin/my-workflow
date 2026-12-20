@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Executable terminal launcher for the my_workflow Tactical Loadout TUI."""
+import importlib.util
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+
+def _run():
+    tui_path = Path(__file__).resolve().parent.parent / "kit" / "tui.py"
+    spec = importlib.util.spec_from_file_location("kit_tui", tui_path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["kit_tui"] = mod
+    spec.loader.exec_module(mod)
+    return mod.main()
+
+
+if __name__ == "__main__":
+    sys.exit(_run())

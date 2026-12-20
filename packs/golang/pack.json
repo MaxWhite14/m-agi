@@ -1,0 +1,4 @@
+{
+  "name": "golang",
+  "description": "Idiomatic Go architecture, concurrency and context safety, HTTP/gRPC/DB service reliability, and Go benchmarking/pprof performance tuning."
+}

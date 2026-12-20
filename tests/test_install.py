@@ -1,17 +1,33 @@
-"""kit/install.py: idempotent install, conflict detection and dry run.
+"""kit/install.py: idempotent install, conflict detection, dry run and domain packs.
 
 Each test installs into a temporary directory and asserts on the files and the
 manifest, not on the installer's internal state.
 """
+import contextlib
+import importlib.util
+import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
 INSTALL = KIT_ROOT / "kit" / "install.py"
+
+
+def _load_install():
+    spec = importlib.util.spec_from_file_location("kit_install", INSTALL)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["kit_install"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+inst = _load_install()
 
 
 class Install(unittest.TestCase):
@@ -34,7 +50,9 @@ class Install(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertGreater(len(report["created"]), 50)
         self.assertEqual(report["conflicts"], [])
+        self.assertEqual(report["packs"], [])
         self.assertEqual(self.manifest()["adapter"], "codex")
+        self.assertEqual(self.manifest()["packs"], [])
         for relative in ("AGENTS.md", "DEFINITION_OF_DONE.md",
                          ".agent-workflow/WORKFLOW.md", ".agent-workflow/QUALITY.md"):
             self.assertTrue((self.target / relative).is_file(), relative)
@@ -204,6 +222,245 @@ class Install(unittest.TestCase):
             [sys.executable, "-B", str(INSTALL), "--target", "/nonexistent-path-for-test",
              "--adapter", "codex"], capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 2)
+
+
+class PackInstall(unittest.TestCase):
+    """Domain pack installation tests against an isolated synthetic kit."""
+
+    def setUp(self):
+        kit_tmp = tempfile.TemporaryDirectory()
+        target_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(kit_tmp.cleanup)
+        self.addCleanup(target_tmp.cleanup)
+        self.kit = Path(kit_tmp.name)
+        self.target = Path(target_tmp.name)
+
+        for name in ("shared", "codex_workflow", "opencode_workflow"):
+            shutil.copytree(KIT_ROOT / name, self.kit / name,
+                            ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
+        shutil.copy(KIT_ROOT / "VERSION", self.kit / "VERSION")
+        evals_dir = self.kit / "evals"
+        evals_dir.mkdir()
+        if (KIT_ROOT / "evals/check_code_map.py").is_file():
+            shutil.copy(KIT_ROOT / "evals/check_code_map.py", evals_dir / "check_code_map.py")
+
+        self._write_pack(
+            "alpha",
+            "Alpha domain pack",
+            {
+                "alpha-auto": "---\nname: alpha-auto\ndescription: \"Automatic alpha skill\"\n---\n\n## Procedure\nRun alpha.\n",
+                "alpha-manual": "---\nname: alpha-manual\ndescription: \"Manual alpha skill\"\ndisable-model-invocation: true\n---\n\n## Procedure\nRun alpha manually.\n",
+            },
+            {"alpha-guide.md": "# Alpha Guide\n"},
+            "## Alpha routing\n- Use alpha-auto for alpha tasks.\n",
+        )
+        self._write_pack(
+            "beta",
+            "Beta domain pack",
+            {
+                "beta-tool": "---\nname: beta-tool\ndescription: \"Beta tool skill\"\n---\n\n## Procedure\nRun beta.\n",
+            },
+            {"beta-guide.md": "# Beta Guide\n"},
+            "## Beta routing\n- Use beta-tool for beta tasks.\n",
+        )
+        # Non-pack directories under packs/ must be ignored by available_packs.
+        (self.kit / "packs/.hidden").mkdir(parents=True)
+        (self.kit / "packs/no_manifest").mkdir(parents=True)
+
+    def _write_pack(self, name, description, skills, profiles=None, routing=None):
+        pack_dir = self.kit / "packs" / name
+        pack_dir.mkdir(parents=True, exist_ok=True)
+        (pack_dir / "pack.json").write_text(
+            json.dumps({"name": name, "description": description}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        for skill_name, skill_text in skills.items():
+            skill_dir = pack_dir / "skills_folder" / skill_name
+            skill_dir.mkdir(parents=True, exist_ok=True)
+            (skill_dir / "SKILL.md").write_text(skill_text, encoding="utf-8")
+        for rel, content in (profiles or {}).items():
+            prof = pack_dir / "profiles" / rel
+            prof.parent.mkdir(parents=True, exist_ok=True)
+            prof.write_text(content, encoding="utf-8")
+        if routing is not None:
+            (pack_dir / "routing.md").write_text(routing, encoding="utf-8")
+
+    def run_main(self, *args, target=None):
+        dest = target or self.target
+        out, err_buf = io.StringIO(), io.StringIO()
+        argv = ["install.py", "--target", str(dest), *args]
+        with mock.patch.object(inst, "KIT", self.kit), \
+                mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err_buf):
+            try:
+                code = inst.main()
+            except SystemExit as exc:
+                code = exc.code if isinstance(exc.code, int) else 1
+        return code, out.getvalue(), err_buf.getvalue()
+
+    def manifest(self, target=None):
+        dest = target or self.target
+        return json.loads((dest / ".agent-workflow/kit.json").read_text(encoding="utf-8"))
+
+    def test_default_install_without_pack_installs_zero_pack_skills(self):
+        self.assertEqual(inst.available_packs(self.kit), ("alpha", "beta"))
+        code, out, err = self.run_main("--adapter", "codex", "--json")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["packs"], [])
+        self.assertEqual(self.manifest()["packs"], [])
+        self.assertFalse((self.target / ".agents/skills/alpha-auto").exists())
+        self.assertFalse((self.target / ".agents/skills/beta-tool").exists())
+        self.assertFalse((self.target / ".agent-workflow/profiles/alpha-guide.md").exists())
+        self.assertNotIn("Alpha routing", (self.target / ".agent-workflow/SKILL_ROUTING.md").read_text())
+
+    def test_pack_alpha_installs_skills_openai_yaml_profiles_and_routing(self):
+        code, out, err = self.run_main("--adapter", "codex", "--pack", "alpha")
+        self.assertEqual(code, 0, err)
+        version = (self.kit / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertIn(f"codex {version} [packs: alpha]:", out)
+        self.assertEqual(self.manifest()["packs"], ["alpha"])
+        self.assertTrue((self.target / ".agents/skills/alpha-auto/SKILL.md").is_file())
+        self.assertTrue((self.target / ".agents/skills/alpha-manual/SKILL.md").is_file())
+        self.assertEqual(
+            (self.target / ".agents/skills/alpha-auto/agents/openai.yaml").read_text(),
+            "policy:\n  allow_implicit_invocation: true\n",
+        )
+        self.assertEqual(
+            (self.target / ".agents/skills/alpha-manual/agents/openai.yaml").read_text(),
+            "policy:\n  allow_implicit_invocation: false\n",
+        )
+        self.assertEqual(
+            (self.target / ".agent-workflow/profiles/alpha-guide.md").read_text(),
+            "# Alpha Guide\n",
+        )
+        routing = (self.target / ".agent-workflow/SKILL_ROUTING.md").read_text()
+        self.assertIn("## Alpha routing\n- Use alpha-auto for alpha tasks.", routing)
+        self.assertFalse((self.target / ".agents/skills/beta-tool").exists())
+
+    def test_pack_all_and_comma_separated_install_both_packs(self):
+        for flag in ("all", "alpha,beta"):
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as tmp:
+                dest = Path(tmp)
+                code, out, err = self.run_main("--adapter", "codex", "--pack", flag, "--json", target=dest)
+                self.assertEqual(code, 0, err)
+                report = json.loads(out)
+                self.assertEqual(report["packs"], ["alpha", "beta"])
+                self.assertEqual(self.manifest(dest)["packs"], ["alpha", "beta"])
+                for skill in ("alpha-auto", "alpha-manual", "beta-tool"):
+                    self.assertTrue((dest / ".agents/skills" / skill / "SKILL.md").is_file(), skill)
+                self.assertTrue((dest / ".agent-workflow/profiles/alpha-guide.md").is_file())
+                self.assertTrue((dest / ".agent-workflow/profiles/beta-guide.md").is_file())
+                routing = (dest / ".agent-workflow/SKILL_ROUTING.md").read_text()
+                self.assertIn("## Alpha routing", routing)
+                self.assertIn("## Beta routing", routing)
+
+    def test_rerun_without_pack_preserves_previous_packs_with_no_changes(self):
+        code, _, err = self.run_main("--adapter", "codex", "--pack", "alpha")
+        self.assertEqual(code, 0, err)
+        code, out, err = self.run_main("--adapter", "codex", "--json")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["packs"], ["alpha"])
+        self.assertEqual(report["created"], [])
+        self.assertEqual(report["updated"], [])
+        self.assertEqual(report["removed"], [])
+        self.assertEqual(report["conflicts"], [])
+        self.assertEqual(self.manifest()["packs"], ["alpha"])
+
+    def test_clear_packs_removes_unedited_pack_files_and_restores_routing(self):
+        code, _, err = self.run_main("--adapter", "codex", "--pack", "alpha")
+        self.assertEqual(code, 0, err)
+        code, out, err = self.run_main("--adapter", "codex", "--clear-packs", "--json")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["packs"], [])
+        self.assertEqual(self.manifest()["packs"], [])
+        self.assertIn(".agents/skills/alpha-auto/SKILL.md", report["removed"])
+        self.assertIn(".agent-workflow/profiles/alpha-guide.md", report["removed"])
+        self.assertFalse((self.target / ".agents/skills/alpha-auto").exists())
+        self.assertFalse((self.target / ".agent-workflow/profiles/alpha-guide.md").exists())
+        self.assertEqual(
+            (self.target / ".agent-workflow/SKILL_ROUTING.md").read_text(),
+            (self.kit / "codex_workflow/common/SKILL_ROUTING.md").read_text(),
+        )
+
+    def test_opencode_with_pack_installs_profiles_and_routing(self):
+        code, out, err = self.run_main("--adapter", "opencode", "--pack", "alpha", "--json")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["packs"], ["alpha"])
+        self.assertEqual(self.manifest()["packs"], ["alpha"])
+        self.assertTrue((self.target / ".agent-workflow/profiles/alpha-guide.md").is_file())
+        routing = (self.target / ".agent-workflow/SKILL_ROUTING.md").read_text()
+        self.assertIn("## Alpha routing", routing)
+        self.assertFalse((self.target / ".agents/skills").exists())
+
+    def test_unknown_pack_and_conflicting_clear_packs_exit_2(self):
+        code, _, err = self.run_main("--adapter", "codex", "--pack", "nope")
+        self.assertEqual(code, 2)
+        self.assertIn("unknown pack: nope", err)
+
+        code, _, err = self.run_main("--adapter", "codex", "--pack", "alpha", "--clear-packs")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot combine --pack and --clear-packs", err)
+
+    def test_plan_rejects_unknown_pack_and_collisions(self):
+        with self.assertRaises(ValueError):
+            inst.plan("codex", kit=self.kit, packs=["missing"])
+        # Path-traversal or absolute pack names must be rejected even when pack.json exists there.
+        escaped = self.kit / "outside_pack"
+        escaped.mkdir()
+        (escaped / "pack.json").write_text('{"name": "outside_pack", "description": "x"}\n', encoding="utf-8")
+        for bad in ("../outside_pack", str(escaped), "."):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                inst.plan("codex", kit=self.kit, packs=[bad])
+        self._write_pack(
+            "collider",
+            "Collides with core",
+            {"debug": "---\nname: debug\ndescription: \"Dup\"\n---\n\n## Procedure\nX.\n"},
+        )
+        with self.assertRaises(ValueError):
+            inst.plan("codex", kit=self.kit, packs=["collider"])
+        self._write_pack(
+            "profcollider",
+            "Collides on profile",
+            {"unique-prof-skill": "---\nname: unique-prof-skill\ndescription: \"Unique\"\n---\n\n## Procedure\nX.\n"},
+            {"frontend.md": "# Shadow\n"},
+        )
+        with self.assertRaises(ValueError):
+            inst.plan("codex", kit=self.kit, packs=["profcollider"])
+
+    def test_loadout_flag_applies_disabled_custom_skills_and_loadout_md(self):
+        cfg_path = self.target / "my-loadout.json"
+        cfg_path.write_text(json.dumps({
+            "adapter": "codex",
+            "preset": "custom",
+            "packs": ["alpha"],
+            "disabled_skills": ["debug"],
+            "rules": {"stop_on_green": False},
+            "custom_skills": [{
+                "name": "team-check",
+                "description": "Runs internal team verification checklist.",
+                "disable_model_invocation": True,
+                "procedure": ["Verify internal invariants."],
+            }],
+            "custom_rules": ["Never bypass review."],
+        }), encoding="utf-8")
+        code, out, err = self.run_main("--adapter", "codex", "--loadout", str(cfg_path), "--json")
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["packs"], ["alpha"])
+        self.assertFalse((self.target / ".agents/skills/debug").exists())
+        self.assertTrue((self.target / ".agents/skills/alpha-auto/SKILL.md").is_file())
+        self.assertTrue((self.target / ".agents/skills/team-check/SKILL.md").is_file())
+        self.assertEqual(
+            (self.target / ".agents/skills/team-check/agents/openai.yaml").read_text(encoding="utf-8"),
+            "policy:\n  allow_implicit_invocation: false\n",
+        )
+        self.assertTrue((self.target / ".agent-workflow/LOADOUT.md").is_file())
+        self.assertTrue((self.target / ".agent-workflow/loadout.json").is_file())
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@ data pipelines, experiments, stateful agent services or their reliability.
 | Schema/ETL changes, normalization, event replay, data leakage or reproducibility | data-contracts |
 | Unknown cross-module callers or impact in a complex repository | code-map; add an installed code-graph tool when the map is not enough |
 | Hugging Face dataset/model/training work | Matching enabled Hugging Face skill, if available |
-| Existing MLflow experiment/evaluation infrastructure | Matching enabled MLflow skill, if available |
+| Existing MLflow experiment/evaluation infrastructure | mlflow (when the ml pack is installed) or matching enabled external MLflow skill |
 
 ## Engineering workflow and agent-tooling routing
 | Task evidence | Specialist |
