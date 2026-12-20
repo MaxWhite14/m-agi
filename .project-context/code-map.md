@@ -1,4 +1,4 @@
-# Code map — built against c123b2ca007cf800778c8c9a93aa7551f35db7c1
+# Code map — built against b65b96cc3f080b0eaead6ce63c5abf467400734c
 
 ## Module boundaries
 - `shared/` — canonical policies, skills (`skills_folder/`), profiles, templates and shared scripts (`scripts/`)
