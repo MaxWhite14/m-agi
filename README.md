@@ -40,6 +40,12 @@ python3 -B kit/install.py --target . --adapter codex --dry-run
 
 По умолчанию ставится только универсальное ядро. Профильные пакеты (`packs/ml`, `packs/golang`, `packs/office`) подключаются явно через `--pack`; их навыки разворачиваются плоско в каталог навыков выбранного хоста, а выбор сохраняется в `.agent-workflow/kit.json`:
 
+| Пакет | Навыки | Профиль |
+|---|---|---|
+| `ml` | `triton` (NVIDIA Triton Inference Server), `mlflow`, `big-data-analytics`, `data-viz` | `ml-data.md` |
+| `golang` | `go-concurrency`, `go-service`, `go-perf-test` | `golang.md` |
+| `office` | `pdf`, `excel`, `docx`, `pptx` | `office-docs.md` |
+
 ```bash
 python3 -B kit/install.py --target /path/to/project --adapter codex --pack ml
 python3 -B kit/install.py --target /path/to/project --adapter codex --pack office
@@ -48,17 +54,27 @@ python3 -B kit/install.py --target /path/to/project --adapter codex --pack all
 python3 -B kit/install.py --target /path/to/project --adapter codex --clear-packs
 ```
 
-### Терминальный конфигуратор билдов (`bin/my-workflow`)
+### Терминальный конфигуратор билдов (`m-agi`)
 
-Для интерактивной настройки проекта прямо в консоли (оранжево-зелёная палитра в стиле Evangelion без лишнего декора, без браузера и без внешних зависимостей, работает локально и по SSH) запускай лаунчер `bin/my-workflow` (можно положить симлинк в `~/.local/bin/my-workflow`):
+Быстрая установка `m-agi` глобально (только stdlib, работает локально и по SSH):
 
 ```bash
-./bin/my-workflow --target /path/to/project
-./bin/my-workflow --list-presets
-./bin/my-workflow --target /path/to/project --preset ml-serving --apply
+git clone https://github.com/MaxWhite14/my_workflow.git ~/.my_workflow
+mkdir -p ~/.local/bin && ln -sf ~/.my_workflow/bin/m-agi ~/.local/bin/m-agi
+m-agi
 ```
 
-Внутри TUI доступны ветки `CORE` (с разбивкой на модули `CODE`, `PLAN`, `QUALITY`, `DATA`, `ROLES`, `TEXT`, `GIT` и проваливанием внутрь), `ML`, `Golang`, `Office`, `Custom`, `Rules`, `Context` и `Builds`: карточка описания и шагов каждого навыка, живая шкала контекста в токенах, переключатели правил харнесса, встроенный редактор `working-context.md`, конструктор пользовательских `SKILL.md` (`N`) и предпросмотр diff перед записью (`A`). Конфигурация сохраняется в `.agent-workflow/loadout.json` и `.agent-workflow/LOADOUT.md`.
+Запуск для конкретного проекта или без интерактива:
+
+```bash
+m-agi --target /path/to/project
+m-agi --list-presets
+m-agi --target /path/to/project --preset ml-serving --apply
+```
+
+`bin/m-agi` (оранжево-зелёная палитра Evangelion без лишнего декора и внешних зависимостей) даёт доступ к веткам `CORE` (7 модулей для проваливания внутрь: `CODE`, `PLAN`, `QUALITY`, `DATA`, `ROLES`, `TEXT`, `GIT`), `ML`, `Golang`, `Office`, `Custom`, `Rules` (включая настраиваемый ползунок `M-AGI Risk Threshold` `30%..90%` для автозапуска навыка 3-узлового консенсуса `m-agi` на высокорисковых задачах), `Context` и `Builds`: описание и шаги каждого навыка, живая шкала контекста в токенах, переключатели правил харнесса, редактор `working-context.md`, конструктор `SKILL.md` (`N`), предпросмотр diff (`A`) и каноничная 3-узловая анимация MAGI (`MELCHIOR-1` / `BALTHASAR-2` / `CASPER-3` → `ACCEPT`) при применении. Конфигурация сохраняется в `.agent-workflow/loadout.json` и `.agent-workflow/LOADOUT.md`.
+
+Клавиши: `Enter/→` открыть · `←/Esc` назад · `Space` переключить · `P` пакет · `M` адаптер · `N` создать навык · `/` поиск · `A` применить · `?` помощь.
 
 ## Как проходит задача
 
@@ -79,7 +95,7 @@ python3 -B kit/install.py --target /path/to/project --adapter codex --clear-pack
 
 **Автономное выполнение.** После одобрения плана агент проходит все согласованные этапы до конца без лишних остановок: принимает безопасные обратимые решения в рамках плана и чинит попутные поломки от своих правок. После двух неудачных попыток по одной гипотезе откатывает эксперимент, фиксирует тупик и меняет гипотезу (2-strike guard). Останавливается только при непреодолимых вопросах, смене направления или необратимых действиях.
 
-**Самопроверка и отчёт.** Перед ответом агент сверяет `git status` и `git diff` с каждым пунктом плана, запускает обязательные проверки и `verify_diff.py` (anti-cheat сканер diff: ловит удаление тестов, ослабление проверок, свежие подавления линтеров и правку конфигов проверок), после зелёных проверок сразу останавливает правки (stop-on-green / *Termination Lag* guard). Финальный ответ использует тот же разделённый формат по темам без повторов: общий итог, затем для каждой темы — резюме простым текстом, разделитель `---`, изменённые файлы этой темы (`file:line — что изменено`) и `---`, в конце — блок проверок.
+**Самопроверка и отчёт.** Перед ответом агент сверяет `git status` и `git diff` с каждым пунктом плана, запускает обязательные проверки и `verify_diff.py` (anti-cheat сканер diff: ловит удаление тестов, ослабление проверок, свежие подавления линтеров и правку конфигов проверок, а также случайные коммиты ML/Go-артефактов — `mlruns/`, весов моделей, `.parquet`, `*.pprof`, `*.test` — и Go-подавлений `//nolint`, `//#nosec`, `//lint:ignore`), после зелёных проверок сразу останавливает правки (stop-on-green / *Termination Lag* guard). Финальный ответ использует тот же разделённый формат по темам без повторов: общий итог, затем для каждой темы — резюме простым текстом, разделитель `---`, изменённые файлы этой темы (`file:line — что изменено`) и `---`, в конце — блок проверок.
 
 **Правки.** Наименьшее изменение, решающее задачу. Без переименований посторонних имён, без рефакторинга «заодно». Если минимальное изменение получается уродливым — агент останавливается и говорит, а не делает большое молча.
 
@@ -122,8 +138,8 @@ python3 -B kit/install.py --target /path/to/project --adapter codex --clear-pack
 ```bash
 python3 -B validate_kit.py                     # консистентность кита
 python3 -B sync_kit.py --check                 # нет ли дрейфа копий
-python3 -B -m unittest discover -s tests -q    # 294 теста
-python3 -B evals/run.py --check                # 104 evals на 25 навыков
+python3 -B -m unittest discover -s tests -q    # 296 тестов
+python3 -B evals/run.py --check                # 108 evals на 26 навыков
 python3 -B .agent-workflow/scripts/run_checks.py    # обязательный набор
 ```
 

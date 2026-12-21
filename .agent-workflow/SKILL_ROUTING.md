@@ -75,6 +75,7 @@ data pipelines, experiments, stateful agent services or their reliability.
 | Incoming human or bot PR review feedback to evaluate and apply | review-triage |
 | Isolated parallel branches, experiments or multi-builder worktrees | git-worktree |
 | Authoring MCP servers, agent CLI tools or `SKILL.md` definitions | agent-tool |
+| High-risk architecture, security/auth, irreversible migration (risk >= M-AGI threshold) or explicit consensus request | m-agi |
 
 External tooling supplements these procedures. Do not install an entire ecosystem
 for one feature; preserve existing working tools.

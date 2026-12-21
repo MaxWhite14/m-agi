@@ -11,10 +11,10 @@
 
 ```sh
 python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcode|antigravity|opencode>
-./bin/my-workflow --target <project>
+./bin/m-agi --target <project>
 ```
 
-Через `./bin/my-workflow` (или `python3 -B kit/tui.py`) можно визуально собирать
+Через `./bin/m-agi` (или глобально после `ln -sf <kit>/bin/m-agi ~/.local/bin/m-agi` → `m-agi`, либо `python3 -B kit/tui.py`) можно визуально собирать
 билд под проект: включать и отключать паки и отдельные навыки, смотреть оценку
 токенов контекста, править правила и `.project-context/working-context.md`,
 создавать свои `SKILL.md` и применять конфигурацию с предпросмотром diff.

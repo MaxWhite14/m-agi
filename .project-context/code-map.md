@@ -5,7 +5,7 @@
 - `packs/` — opt-in domain packs (`ml/`, `golang/`, `office/`) with profiles, routing and skills
 - `codex_workflow/`, `claude_code_workflow/`, `cursor_workflow/`, `glm_workflow/`, `antigravity_workflow/`, `opencode_workflow/` — host adapters
 - `kit/` — target-project installer (`install.py`), loadout engine (`loadout.py`) and curses RPG TUI (`tui.py`)
-- `bin/` — executable terminal launcher (`my-workflow`) invoking `kit/tui.py`
+- `bin/` — executable terminal launcher (`m-agi`) invoking `kit/tui.py`
 - `evals/` — skill trigger/structure evaluations (`run.py`) and map freshness/existence check (`check_code_map.py`)
 - `tests/` — unittest suite for kit generation, validation, installer, OpenCode and security scripts
 
@@ -29,10 +29,10 @@
 - `kit/install.py:278` — `plan()`: build adapter install plan with manifest, packs, disabled/custom skills and `LOADOUT.md` — called by `kit/install.py:517` and `kit/loadout.py:559`
 - `kit/install.py:412` — `apply()`: apply planned file updates and safe orphan pruning — called by `kit/install.py:442`
 - `kit/install.py:470` — `main()`: idempotent installer CLI (`--pack`, `--clear-packs`, `--loadout`)
-- `kit/loadout.py:220` — `load_catalog()`: load core groups (`CORE_GROUPS`) and pack skills with token estimates — called by `kit/tui.py:39` and `kit/loadout.py:604`
-- `kit/loadout.py:643` — `apply_loadout()`: validate and apply project loadout, `kit.json`, `loadout.json` and `working-context.md` — called by `kit/tui.py:495` and `kit/tui.py:1244`
-- `kit/tui.py:1053` — `render_styled_frame()`: Evangelion-palette per-segment frame renderer — called by `kit/tui.py:1126` and `kit/tui.py:1186`
-- `kit/tui.py:1236` — `main()`: curses TUI and CLI (`--preset`, `--apply`, `--snapshot`) — launched by `bin/my-workflow:16`
+- `kit/loadout.py:229` — `load_catalog()`: load core groups (`CORE_GROUPS`) and pack skills with token estimates — called by `kit/tui.py:39` and `kit/loadout.py:614`
+- `kit/loadout.py:653` — `apply_loadout()`: validate and apply project loadout, `kit.json`, `loadout.json` and `working-context.md` — called by `kit/tui.py:504` and `kit/tui.py:1379`
+- `kit/tui.py:1151` — `render_styled_frame()`: Evangelion-palette per-segment frame renderer — called by `kit/tui.py:1224` and `kit/tui.py:1284`
+- `kit/tui.py:1341` — `main()`: curses TUI and CLI (`--preset`, `--apply`, `--snapshot`) — launched by `bin/m-agi:16`
 - `opencode_workflow/run.py:184` — `main()`: OpenCode launcher and `--print-config` CLI — tested by `tests/test_opencode_run.py:16`
 - `evals/run.py:123` — `main()`: skill trigger, negative and structure eval runner — loads `shared/skills_folder/` and `packs/`
 - `evals/check_code_map.py:78` — `main()`: check `.project-context/code-map.md` SHA and mapped paths — tested by `tests/test_check_code_map.py:1`

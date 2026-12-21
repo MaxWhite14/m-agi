@@ -55,6 +55,7 @@ class LoadoutEngineTests(unittest.TestCase):
 
     def test_presets_configure_packs_and_disabled_skills_and_reduce_tokens(self):
         base = ld.default_loadout(adapter="antigravity", kit=KIT_ROOT)
+        self.assertEqual(base["context"]["m_agi_risk_threshold"], 60)
         minimal = ld.apply_preset(base, "minimal-core", self.catalog, kit=KIT_ROOT)
         standard = ld.apply_preset(base, "standard-core", self.catalog, kit=KIT_ROOT)
         ml_build = ld.apply_preset(base, "ml-serving", self.catalog, kit=KIT_ROOT)
@@ -109,6 +110,7 @@ class LoadoutEngineTests(unittest.TestCase):
         loadout["disabled_skills"] = ["humanize", "data-viz"]
         loadout["rules"]["stop_on_green"] = False
         loadout["context"]["opencode_context_limit"] = 128000
+        loadout["context"]["m_agi_risk_threshold"] = 40
         loadout["custom_rules"] = ["Always run pytest -m smoke before touching billing."]
         loadout["custom_skills"] = [{
             "name": "canary-check",
@@ -140,6 +142,7 @@ class LoadoutEngineTests(unittest.TestCase):
         loadout_md = (self.target / ".agent-workflow/LOADOUT.md").read_text(encoding="utf-8")
         self.assertIn("OFF (disabled by loadout)", loadout_md)
         self.assertIn("--context-limit 128000", loadout_md)
+        self.assertIn("M-AGI auto-consensus risk threshold: `40%`", loadout_md)
         self.assertIn("Always run pytest -m smoke", loadout_md)
         self.assertEqual(ld.read_working_context(self.target), wc_text)
 
@@ -148,6 +151,7 @@ class LoadoutEngineTests(unittest.TestCase):
         self.assertEqual(reloaded["disabled_skills"], ["data-viz", "humanize"])
         self.assertEqual(reloaded["custom_skills"][0]["name"], "canary-check")
         self.assertFalse(reloaded["rules"]["stop_on_green"])
+        self.assertEqual(reloaded["context"]["m_agi_risk_threshold"], 40)
 
         # Re-applying after removing custom skill and enabling data-viz prunes canary-check cleanly.
         reloaded["custom_skills"] = []

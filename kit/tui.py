@@ -505,12 +505,20 @@ class TuiState:
                 self.target, self.loadout, kit=self.kit, working_context_text=self.working_context
             )
             self.dirty = False
-            self.modal = None
             conflicts = len(report["conflicts"])
             self.status_msg = (
                 f"LOADOUT EQUIPPED! +{len(report['created'])} ~{len(report['updated'])} "
                 f"-{len(report['removed'])}" + (f" ({conflicts} conflicts)" if conflicts else "")
             )
+            self.modal = "apply_result"
+            self.modal_data = {"stage": 0, "report": report}
+
+    def advance_apply_animation(self):
+        """Advance the post-apply MAGI consensus animation by one stage."""
+        if self.modal == "apply_result" and self.modal_data.get("stage", 3) < 3:
+            self.modal_data["stage"] += 1
+            return True
+        return False
 
     def handle_key(self, key):
         """Process one normalized key name or character across main view and modals."""
@@ -522,6 +530,12 @@ class TuiState:
             return self._handle_edit_context_key(key)
         if self.modal == "apply_preview":
             return self._handle_apply_key(key)
+        if self.modal == "apply_result":
+            if self.modal_data.get("stage", 3) < 3:
+                self.modal_data["stage"] = 3
+            else:
+                self.modal = None
+            return
         if self.modal == "help":
             self.modal = None
             return
@@ -919,8 +933,84 @@ def _render_right_pane(state, width, height):
     return rows[:height]
 
 
+def _render_magi_apply_result(state, inner):
+    """Build title and multi-segment body rows for the 3-node MAGI post-apply modal."""
+    d = state.modal_data
+    stage = d.get("stage", 3)
+    rep = d["report"]
+    conflicts = rep.get("conflicts", [])
+    has_conflicts = bool(conflicts)
+
+    if stage < 3:
+        title = "MAGI // APPLYING LOADOUT..."
+    elif has_conflicts:
+        title = "MAGI // CONFLICT DETECTED"
+    else:
+        title = "MAGI // 3/3 ACCEPTED"
+
+    nodes = [
+        (
+            "MELCHIOR-1",
+            ("[  ACCEPT   ]", "good") if stage >= 1 else ("[COMPUTING...]", "warn"),
+        ),
+        (
+            "BALTHASAR-2",
+            ("[ CONFLICT  ]", "error") if (stage >= 2 and has_conflicts)
+            else (("[  ACCEPT   ]", "good") if stage >= 2 else ("[COMPUTING...]", "warn")),
+        ),
+        (
+            "CASPER-3",
+            ("[  REVIEW   ]", "warn") if (stage >= 3 and has_conflicts)
+            else (("[  ACCEPT   ]", "good") if stage >= 3 else ("[COMPUTING...]", "warn")),
+        ),
+    ]
+
+    pad_left = max(0, (inner - 55) // 2)
+    card_rows = [[] for _ in range(4)]
+    for idx, (node_name, (badge, style)) in enumerate(nodes):
+        badge_cell = f" {badge}" if len(badge) == 14 else f"{badge:^15s}"
+        lines = (
+            "┌───────────────┐",
+            f"│{node_name:^15s}│",
+            f"│{badge_cell}│",
+            "└───────────────┘",
+        )
+        for r_i, line in enumerate(lines):
+            if idx == 0 and pad_left:
+                card_rows[r_i].append((" " * pad_left, "normal"))
+            if idx > 0:
+                card_rows[r_i].append(("  ", "normal"))
+            card_rows[r_i].append((line, style))
+
+    body = list(card_rows)
+    body.append(("─" * inner, "border"))
+    if stage < 3:
+        body.extend([
+            (" Synchronizing loadout with target project... (any key to skip)", "warn"),
+            ("", "normal"),
+            ("", "normal"),
+        ])
+    else:
+        status_line = (
+            (f" STATUS: CONFLICT DETECTED ({len(conflicts)} files kept as is)", "error")
+            if has_conflicts
+            else (" STATUS: 3/3 ACCEPTED — LOADOUT DEPLOYED", "good")
+        )
+        diff_line = (
+            f" FILES:  +{len(rep['created'])} created  ~{len(rep['updated'])} updated  "
+            f"-{len(rep['removed'])} removed  ={rep['unchanged']} same",
+            "title",
+        )
+        body.extend([
+            status_line,
+            diff_line,
+            (" Press any key to continue...", "dim"),
+        ])
+    return title, body
+
+
 def _render_modal_box(state, width, height):
-    """Build centered modal lines [(row_idx, col_idx, text, style)] or empty list."""
+    """Build centered modal rows [(row_idx, col_idx, segments)] or empty list."""
     if not state.modal:
         return []
     box_w = min(max(44, width - 8), 76)
@@ -984,6 +1074,8 @@ def _render_modal_box(state, width, height):
              "error" if p["conflicts"] else "good"),
             (" ▶ [ENTER / Y] APPLY TO PROJECT   [ESC / N] CANCEL", "good"),
         ]
+    elif state.modal == "apply_result":
+        title, body = _render_magi_apply_result(state, inner)
     elif state.modal == "search":
         title = "FILTER SKILLS (/)"
         body = [(f" Query: {state.search_query}_", "selected"), (" Enter: keep filter | Esc: clear", "dim")]
@@ -1002,10 +1094,15 @@ def _render_modal_box(state, width, height):
     top = max(1, (height - box_h) // 2)
     left = max(1, (width - box_w) // 2)
     t_str = _clip(f" {title} ", box_w - 4)
-    out = [(top, left, "┏━" + t_str + "━" * max(0, box_w - 3 - len(t_str)) + "┓", "border")]
-    for idx, (text, style) in enumerate(body[:box_h - 2], 1):
-        out.append((top + idx, left, "┃ " + _pad(text, inner) + " ┃", style))
-    out.append((top + box_h - 1, left, "┗" + "━" * (box_w - 2) + "┛", "border"))
+    out = [(top, left, [("┏━" + t_str + "━" * max(0, box_w - 3 - len(t_str)) + "┓", "border")])]
+    for idx, row_item in enumerate(body[:box_h - 2], 1):
+        if isinstance(row_item, list):
+            inner_segs = _fit_segments(row_item, inner)
+        else:
+            text, style = row_item
+            inner_segs = [(_pad(text, inner), style)]
+        out.append((top + idx, left, [("┃ ", "border"), *inner_segs, (" ┃", "border")]))
+    out.append((top + box_h - 1, left, [("┗" + "━" * (box_w - 2) + "┛", "border")]))
     return out
 
 
@@ -1028,19 +1125,20 @@ def _fit_segments(segments, width):
     return out
 
 
-def _overlay_modal_segments(row_segs, col_idx, modal_text, modal_style, width):
-    """Replace columns [col_idx : col_idx + len(modal_text)] in row_segs with modal_text."""
+def _overlay_modal_segments(row_segs, col_idx, modal_segs, width):
+    """Replace columns in row_segs starting at col_idx with modal_segs [(text, style)]."""
     flat_chars = []
     for seg_text, seg_style in row_segs:
         for ch in seg_text:
             flat_chars.append((ch, seg_style))
     while len(flat_chars) < width:
         flat_chars.append((" ", "normal"))
-    for offset, ch in enumerate(modal_text):
-        pos = col_idx + offset
-        if 0 <= pos < width:
-            st = "border" if ch in "┏━┓┃┗┛" else modal_style
-            flat_chars[pos] = (ch, st)
+    pos = col_idx
+    for seg_text, seg_style in modal_segs:
+        for ch in seg_text:
+            if 0 <= pos < width:
+                flat_chars[pos] = (ch, seg_style)
+            pos += 1
     merged = []
     for ch, st in flat_chars[:width]:
         if merged and merged[-1][1] == st:
@@ -1115,9 +1213,9 @@ def render_styled_frame(state, width=100, height=30):
     while len(rows) < height:
         rows.append([(" " * width, "normal")])
 
-    for r_idx, c_idx, mtxt, mstyle in _render_modal_box(state, width, height):
+    for r_idx, c_idx, msegs in _render_modal_box(state, width, height):
         if 0 <= r_idx < len(rows):
-            rows[r_idx] = _overlay_modal_segments(rows[r_idx], c_idx, mtxt, mstyle, width)
+            rows[r_idx] = _overlay_modal_segments(rows[r_idx], c_idx, msegs, width)
     return rows
 
 
@@ -1223,7 +1321,14 @@ def run_curses(state):
         stdscr.keypad(True)
         while not state.quit_requested:
             _draw_curses(stdscr, state)
+            if state.modal == "apply_result" and state.modal_data.get("stage", 3) < 3:
+                stdscr.timeout(250)
+            else:
+                stdscr.timeout(-1)
             ch = stdscr.getch()
+            if ch == -1:
+                state.advance_apply_animation()
+                continue
             if ch == curses.KEY_RESIZE:
                 continue
             key = _decode_curses_key(ch)

@@ -2,8 +2,8 @@
 
 - Purpose: portable instructions for Codex, Claude Code, Cursor, ZCode, Antigravity
   and OpenCode; version in VERSION (`2.8.0`).
-- Canonical policies, skills, profiles and installation guide: shared/ (36 skills,
-  incl. tdd, review-triage, git-worktree, agent-tool, handoff, grill-me,
+- Canonical policies, skills, profiles and installation guide: shared/ (37 skills,
+  incl. tdd, review-triage, git-worktree, agent-tool, handoff, grill-me, m-agi,
   security-audit; external skill vetting split to shared/THIRD_PARTY_SKILLS.md).
 - Opt-in domain packs: packs/ (ml: 4 skills + profile; golang: 3 skills + profile;
   office: 4 skills + profile), disabled by default and enabled via
@@ -20,7 +20,7 @@
 - Generator & validator: sync_kit.py (Codex openai.yaml disable-model-invocation),
   validate_kit.py. Installer & TUI: kit/install.py (hash manifest, seeded checks.json
   & loadout.json, orphan pruning, `--loadout`), kit/loadout.py, kit/tui.py,
-  bin/my-workflow (stdlib curses RPG Loadout Forge).
+  bin/m-agi (stdlib curses Loadout Forge).
 - Canonical hand-edited sources: shared/, packs/, bin/, claude_code_workflow/scripts_folder/
   (incl. verify_diff.py), glm_workflow/agents_folder/,
   antigravity_workflow/agents_folder/, antigravity_workflow/hooks_folder/
@@ -34,8 +34,8 @@
   `python3 -B sync_kit.py --write`; preserve the repository section in AGENTS.md
   and checks.json.
 - Local required checks: `python3 -B .agent-workflow/scripts/run_checks.py` runs
-  kit consistency and unittest discovery (294 tests); `evals/run.py --check` runs
-  104 evals across 25 skills. Python 3.9+, stdlib only.
+  kit consistency and unittest discovery (296 tests); `evals/run.py --check` runs
+  108 evals across 26 skills. Python 3.9+, stdlib only.
 - Existing CI additionally checks syntax and secrets; SAST is advisory.
 - Instructions/catalog tests do not prove model behavior or native host loading.
   SCENARIOS.md contains practical agent evaluations. No application tests live here.

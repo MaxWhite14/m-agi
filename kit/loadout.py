@@ -41,6 +41,9 @@ CONTEXT_DEFS = (
     {"key": "worker_digest_max_lines", "label": "Worker Digest Max", "default": 60,
      "choices": (30, 40, 50, 60, 80), "unit": "lines",
      "description": "Max structured report lines returned from each worker to head."},
+    {"key": "m_agi_risk_threshold", "label": "M-AGI Risk Threshold", "default": 60,
+     "choices": (30, 40, 50, 60, 70, 80, 90), "unit": "%",
+     "description": "Risk score percentage threshold at which the m-agi 3-node consensus auto-triggers."},
 )
 
 CORE_GROUPS = (
@@ -75,7 +78,7 @@ CORE_GROUPS = (
         "id": "ROLES",
         "title": "Agents, Swarm & Eval",
         "description": "Head/worker swarm orchestration, agent tools, LLM evaluation and tracing.",
-        "skills": ("swarm", "agent-tool", "agent-evaluation", "agent-observability"),
+        "skills": ("swarm", "m-agi", "agent-tool", "agent-evaluation", "agent-observability"),
     },
     {
         "id": "TEXT",
@@ -486,7 +489,7 @@ def render_loadout_md(loadout, working_context_lines=0):
     lines = [
         "# Active workflow loadout",
         "",
-        "Generated from `.agent-workflow/loadout.json` (edit via `kit/tui.py` or `bin/my-workflow`).",
+        "Generated from `.agent-workflow/loadout.json` (edit via `kit/tui.py` or `bin/m-agi`).",
         "",
         f"- Adapter: `{loadout.get('adapter', 'antigravity')}`",
         f"- Build preset: `{loadout.get('preset', 'custom')}`",
@@ -511,6 +514,7 @@ def render_loadout_md(loadout, working_context_lines=0):
         f"- `working-context.md` ceiling: `{wc_cap}` lines (current: `{working_context_lines}`)",
         f"- Task checkpoint ceiling: `{ctx.get('task_file_max_lines', 80)}` lines",
         f"- Worker digest ceiling: `{ctx.get('worker_digest_max_lines', 60)}` lines",
+        f"- M-AGI auto-consensus risk threshold: `{ctx.get('m_agi_risk_threshold', 60)}%`",
     ]
     custom_rules = loadout.get("custom_rules") or []
     if custom_rules:

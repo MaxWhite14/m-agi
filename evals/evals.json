@@ -441,6 +441,40 @@
         "kind": "structure"
       }
     ],
+    "m-agi": [
+      {
+        "name": "triggers on consensus, risk scoring and MELCHIOR-1 architecture checks",
+        "kind": "trigger",
+        "keywords": [
+          "consensus",
+          "risk",
+          "melchior-1"
+        ]
+      },
+      {
+        "name": "does not own Excel spreadsheets or CSS styling",
+        "kind": "negative",
+        "keywords": [
+          "excel",
+          "css"
+        ]
+      },
+      {
+        "name": "enforces threshold from LOADOUT.md, three MAGI nodes and 3/3 ACCEPT verdict",
+        "kind": "contains",
+        "lines": [
+          "M-AGI auto-consensus risk threshold",
+          "MELCHIOR-1",
+          "BALTHASAR-2",
+          "CASPER-3",
+          "3/3 ACCEPT"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
+    ],
     "triton": [
       {
         "name": "triggers on Triton serving configs and dynamic batching",

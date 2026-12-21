@@ -1,4 +1,4 @@
-"""Tests for kit/tui.py and bin/my-workflow: MAGI UI, group drill-down, CLI and PTY."""
+"""Tests for kit/tui.py and bin/m-agi: MAGI UI, group drill-down, CLI and PTY."""
 import json
 import os
 import pty
@@ -12,7 +12,7 @@ from pathlib import Path
 from helpers import KIT_ROOT, load_module
 
 tui = load_module(KIT_ROOT / "kit" / "tui.py", "kit_tui")
-LAUNCHER = KIT_ROOT / "bin" / "my-workflow"
+LAUNCHER = KIT_ROOT / "bin" / "m-agi"
 
 
 class TuiStateAndRenderTests(unittest.TestCase):
@@ -56,6 +56,21 @@ class TuiStateAndRenderTests(unittest.TestCase):
         state.handle_key("ENTER")
         matches = [it["skill"]["name"] for it in state.items_for_tab()]
         self.assertIn("prose", matches)
+
+    def test_context_tab_m_agi_risk_threshold_slider(self):
+        state = tui.TuiState(self.target, kit=KIT_ROOT, adapter="codex")
+        context_tab = state.tabs.index("context") + 1
+        state.handle_key(str(context_tab))
+        for _ in range(4):
+            state.handle_key("DOWN")
+        self.assertEqual(state.selected_item()["knob"]["key"], "m_agi_risk_threshold")
+        self.assertEqual(state.loadout["context"]["m_agi_risk_threshold"], 60)
+        state.handle_key("LEFT")
+        self.assertEqual(state.loadout["context"]["m_agi_risk_threshold"], 50)
+        state.handle_key("RIGHT")
+        self.assertEqual(state.loadout["context"]["m_agi_risk_threshold"], 60)
+        state.handle_key("RIGHT")
+        self.assertEqual(state.loadout["context"]["m_agi_risk_threshold"], 70)
 
     def test_enabling_single_skill_from_inactive_pack_does_not_enable_siblings(self):
         state = tui.TuiState(self.target, kit=KIT_ROOT, adapter="antigravity")
@@ -131,10 +146,117 @@ class TuiStateAndRenderTests(unittest.TestCase):
         self.assertIn("Guards", vote_text)
         self.assertNotIn("MELCHIOR", vote_text)
         state.handle_key("y")
-        self.assertIsNone(state.modal)
+        self.assertEqual(state.modal, "apply_result")
+        self.assertEqual(state.modal_data.get("stage"), 0)
         self.assertFalse(state.dirty)
         self.assertTrue((self.target / ".agents/skills/my-triton-check/SKILL.md").is_file())
         self.assertTrue((self.target / ".agent-workflow/LOADOUT.md").is_file())
+
+        stage0 = "\n".join(line for line, _ in tui.render_frame(state, width=104, height=28))
+        self.assertIn("MAGI // APPLYING LOADOUT...", stage0)
+        self.assertIn("COMPUTING...", stage0)
+        self.assertTrue(state.advance_apply_animation())
+        self.assertEqual(state.modal_data["stage"], 1)
+        stage1 = "\n".join(line for line, _ in tui.render_frame(state, width=104, height=28))
+        self.assertIn("ACCEPT", stage1)
+        self.assertTrue(state.advance_apply_animation())
+        self.assertEqual(state.modal_data["stage"], 2)
+        self.assertTrue(state.advance_apply_animation())
+        self.assertEqual(state.modal_data["stage"], 3)
+        self.assertFalse(state.advance_apply_animation())
+        stage3 = "\n".join(line for line, _ in tui.render_frame(state, width=104, height=28))
+        self.assertIn("MAGI // 3/3 ACCEPTED", stage3)
+        self.assertIn("3/3 ACCEPTED", stage3)
+        for w, h in ((80, 24), (104, 28), (120, 36)):
+            styled = tui.render_styled_frame(state, width=w, height=h)
+            self.assertEqual(len(styled), h)
+            for row in styled:
+                self.assertEqual(sum(len(seg) for seg, _ in row), w)
+        state.handle_key(" ")
+        self.assertIsNone(state.modal)
+
+    def test_magi_apply_animation_success_and_conflict_stages(self):
+        # 1) 0-conflict path: stage 0 -> 1 -> 2 -> 3 and keypress skip
+        clean_state = tui.TuiState(self.target, kit=KIT_ROOT, adapter="antigravity")
+        clean_state.open_apply_preview()
+        clean_state.handle_key("ENTER")
+        self.assertEqual(clean_state.modal, "apply_result")
+        self.assertEqual(clean_state.modal_data["stage"], 0)
+
+        def _badge_styles(st, width=104, height=28):
+            styled = tui.render_styled_frame(st, width=width, height=height)
+            for row in styled:
+                plain = "".join(seg for seg, _ in row)
+                if "COMPUTING..." in plain or "ACCEPT" in plain or "CONFLICT" in plain or "REVIEW" in plain:
+                    if "│" in plain and ("[" in plain):
+                        return [(seg.strip(), style) for seg, style in row if any(tok in seg for tok in ("COMPUTING...", "ACCEPT", "CONFLICT", "REVIEW"))]
+            return []
+
+        for expected_stage in (0, 1, 2, 3):
+            self.assertEqual(clean_state.modal_data["stage"], expected_stage)
+            for w, h in ((80, 24), (104, 28), (120, 36)):
+                styled = tui.render_styled_frame(clean_state, width=w, height=h)
+                self.assertEqual(len(styled), h)
+                for row in styled:
+                    self.assertEqual(sum(len(seg) for seg, _ in row), w)
+            badges = _badge_styles(clean_state)
+            self.assertEqual(len(badges), 3)
+            if expected_stage == 0:
+                self.assertEqual([st for _, st in badges], ["warn", "warn", "warn"])
+            elif expected_stage == 1:
+                self.assertEqual([st for _, st in badges], ["good", "warn", "warn"])
+            elif expected_stage == 2:
+                self.assertEqual([st for _, st in badges], ["good", "good", "warn"])
+            else:
+                self.assertEqual([st for _, st in badges], ["good", "good", "good"])
+            frame_txt = "\n".join(line for line, _ in tui.render_frame(clean_state, width=80, height=24))
+            self.assertIn("MELCHIOR-1", frame_txt)
+            self.assertIn("BALTHASAR-2", frame_txt)
+            self.assertIn("CASPER-3", frame_txt)
+            if expected_stage < 3:
+                self.assertIn("MAGI // APPLYING LOADOUT...", frame_txt)
+                self.assertIn("any key to skip", frame_txt)
+                self.assertTrue(clean_state.advance_apply_animation())
+            else:
+                self.assertIn("MAGI // 3/3 ACCEPTED", frame_txt)
+                self.assertIn("STATUS: 3/3 ACCEPTED", frame_txt)
+                self.assertIn("Press any key to continue...", frame_txt)
+                self.assertFalse(clean_state.advance_apply_animation())
+
+        # Any keypress at stage < 3 skips straight to stage 3; another keypress closes modal.
+        clean_state.modal_data["stage"] = 1
+        clean_state.handle_key("x")
+        self.assertEqual(clean_state.modal, "apply_result")
+        self.assertEqual(clean_state.modal_data["stage"], 3)
+        clean_state.handle_key("x")
+        self.assertIsNone(clean_state.modal)
+
+        # 2) Conflict path: pre-existing unmanaged AGENTS.md causes BALTHASAR-2 CONFLICT and CASPER-3 REVIEW
+        with tempfile.TemporaryDirectory() as conflict_dir:
+            ctarget = Path(conflict_dir)
+            (ctarget / "AGENTS.md").write_text("custom user rules\n", encoding="utf-8")
+            cstate = tui.TuiState(ctarget, kit=KIT_ROOT, adapter="codex")
+            cstate.open_apply_preview()
+            cstate.handle_key("y")
+            self.assertEqual(cstate.modal, "apply_result")
+            self.assertTrue(cstate.modal_data["report"]["conflicts"])
+
+            cstate.advance_apply_animation()  # stage 1
+            cstate.advance_apply_animation()  # stage 2
+            badges_s2 = _badge_styles(cstate)
+            self.assertEqual([st for _, st in badges_s2], ["good", "error", "warn"])
+            txt_s2 = "\n".join(line for line, _ in tui.render_frame(cstate, width=80, height=24))
+            self.assertIn("CONFLICT", txt_s2)
+
+            cstate.advance_apply_animation()  # stage 3
+            badges_s3 = _badge_styles(cstate)
+            self.assertEqual([st for _, st in badges_s3], ["good", "error", "warn"])
+            txt_s3 = "\n".join(line for line, _ in tui.render_frame(cstate, width=80, height=24))
+            self.assertIn("MAGI // CONFLICT DETECTED", txt_s3)
+            self.assertIn("STATUS: CONFLICT DETECTED (1 files kept as is)", txt_s3)
+            self.assertIn("REVIEW", txt_s3)
+            cstate.handle_key("ENTER")
+            self.assertIsNone(cstate.modal)
 
     def test_render_styled_frame_fits_exact_dimensions_across_sizes(self):
         state = tui.TuiState(self.target, kit=KIT_ROOT, adapter="antigravity")
@@ -156,7 +278,8 @@ class TuiStateAndRenderTests(unittest.TestCase):
                 self.assertIn("TEXT", joined)
 
     def test_launcher_cli_presets_apply_snapshot_and_pty_launch(self):
-        self.assertTrue(os.access(LAUNCHER, os.X_OK), "bin/my-workflow must be executable")
+        self.assertTrue(os.access(LAUNCHER, os.X_OK), "bin/m-agi must be executable")
+        self.assertFalse((KIT_ROOT / "bin" / "my-workflow").exists())
         listed = subprocess.run(
             [str(LAUNCHER), "--target", str(self.target), "--list-presets", "--json"],
             capture_output=True, text=True, check=True, timeout=30,
