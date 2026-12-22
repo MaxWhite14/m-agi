@@ -1,257 +1,192 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1208 774" width="1208" height="774">
-  <rect x="0.5" y="0.5" width="1207" height="773" rx="10" fill="#101018" stroke="#2a3044"/>
-  <path d="M 1 10 A 9 9 0 0 1 10 1 L 1198 1 A 9 9 0 0 1 1207 10 L 1207 30 L 1 30 Z" fill="#161926"/>
-  <line x1="1" y1="30" x2="1207" y2="30" stroke="#252a3c"/>
-  <circle cx="20" cy="15" r="5.5" fill="#ff5f56"/>
-  <circle cx="38" cy="15" r="5.5" fill="#ffbd2e"/>
-  <circle cx="56" cy="15" r="5.5" fill="#27c93f"/>
-  <text x="604.0" y="19.5" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="12">m-agi // 3:SETTINGS -&gt; 3:SHORTCUTS</text>
-  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">
-    <text x="16.0" y="55.8" fill="#ff9800" xml:space="preserve">┏</text>
-    <text x="24.4" y="55.8" fill="#ff9800" font-weight="bold" xml:space="preserve"> M-AGI // LOADOUT &lt;standard-core&gt; CONTEXT: 8941/12000 </text>
-    <text x="478.0" y="55.8" fill="#ff9800" textLength="705.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1183.6" y="55.8" fill="#ff9800" xml:space="preserve">┓</text>
-    <rect x="226.0" y="60.0" width="126.0" height="18.0" fill="#ff9800" shape-rendering="crispEdges"/>
-    <text x="16.0" y="73.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="73.8" fill="#8c96aa" xml:space="preserve">[F1 1:CHAT]</text>
-    <text x="125.2" y="73.8" fill="#8c96aa" xml:space="preserve">[F2 2:MAGI]</text>
-    <text x="226.0" y="73.8" fill="#101018" font-weight="bold" xml:space="preserve">[F3 3:SETTINGS]</text>
-    <text x="360.4" y="73.8" fill="#8c96aa" xml:space="preserve">[F4 4:GUIDE]</text>
-    <text x="469.6" y="73.8" fill="#8c96aa" xml:space="preserve">[F5 5:EVOLVE]</text>
-    <text x="587.2" y="73.8" fill="#8c96aa" xml:space="preserve">[F6 6:EXP.HARNESS]</text>
-    <text x="746.8" y="73.8" fill="#00d8ff" xml:space="preserve">| agy (CLI) | RISK:60 % | </text>
-    <text x="965.2" y="73.8" fill="#00e676" font-weight="bold" xml:space="preserve">EVO:ON</text>
-    <text x="1183.6" y="73.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <rect x="167.2" y="78.0" width="109.2" height="18.0" fill="#00d8ff" shape-rendering="crispEdges"/>
-    <text x="16.0" y="91.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="91.8" fill="#8c96aa" xml:space="preserve">[1:CORE]</text>
-    <text x="100.0" y="91.8" fill="#8c96aa" xml:space="preserve">[2:CTX]</text>
-    <text x="167.2" y="91.8" fill="#101018" font-weight="bold" xml:space="preserve">[3:SHORTCUTS]</text>
-    <text x="284.8" y="91.8" fill="#8c96aa" xml:space="preserve">[4:MODELS]</text>
-    <text x="377.2" y="91.8" fill="#ffd600" xml:space="preserve">| PROJECT: ~/Projects/my_workflow | THEME: nerv </text>
-    <text x="780.4" y="91.8" fill="#00e676" font-weight="bold" xml:space="preserve">[a] Apply</text>
-    <text x="1183.6" y="91.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="109.8" fill="#ff9800" xml:space="preserve">┃┏</text>
-    <text x="32.8" y="109.8" fill="#ff9800" font-weight="bold" xml:space="preserve"> 3:SHORTCUTS (3/26) // ENTER: EDIT ДО 3 КНОПОК </text>
-    <text x="427.6" y="109.8" fill="#ff9800" textLength="100.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━</text>
-    <text x="528.4" y="109.8" fill="#ff9800" xml:space="preserve">┓</text>
-    <text x="536.8" y="109.8" fill="#00d8ff" xml:space="preserve">┏</text>
-    <text x="545.2" y="109.8" fill="#00d8ff" font-weight="bold" xml:space="preserve"> SHORTCUTS // НАСТРОЙКА И ЗАПИСЬ КЛАВИШ </text>
-    <text x="881.2" y="109.8" fill="#00d8ff" textLength="294.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1175.2" y="109.8" fill="#00d8ff" xml:space="preserve">┓</text>
-    <text x="1183.6" y="109.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="127.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="127.8" fill="#00d8ff" xml:space="preserve">[Ctrl+Delete    ] Стереть всю строку ввода                 </text>
-    <text x="528.4" y="127.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="127.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="127.8" fill="#ff9800" font-weight="bold" xml:space="preserve">Удалить слово слева от курсора</text>
-    <text x="1175.2" y="127.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="127.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="145.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="145.8" fill="#00d8ff" xml:space="preserve">[Shift+Enter    ] Перенос строки (многострочный ввод)      </text>
-    <text x="528.4" y="145.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="145.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="145.8" fill="#a855f7" xml:space="preserve">[ВВОД И КУРСОР]</text>
-    <text x="1175.2" y="145.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="145.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <rect x="32.8" y="150.0" width="495.6" height="18.0" fill="#ff9800" shape-rendering="crispEdges"/>
-    <text x="16.0" y="163.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="163.8" fill="#101018" font-weight="bold" xml:space="preserve">[Ctrl+W         ] Удалить слово слева от курсора           </text>
-    <text x="528.4" y="163.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="163.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="163.8" fill="#e6ebf5" xml:space="preserve">Удаляет одно слово слева от курсора в поле ввода (резерв: Ctrl+Backspace / </text>
-    <text x="1175.2" y="163.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="163.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="181.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="181.8" fill="#00d8ff" xml:space="preserve">[Delete         ] Удалить символ справа от курсора         </text>
-    <text x="528.4" y="181.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="181.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="181.8" fill="#e6ebf5" xml:space="preserve">Alt+Backspace).                                                            </text>
-    <text x="1175.2" y="181.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="181.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="199.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="199.8" fill="#00d8ff" xml:space="preserve">[Alt+Left       ] Курсор на слово влево                    </text>
-    <text x="528.4" y="199.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="199.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="199.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="199.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="217.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="217.8" fill="#00d8ff" xml:space="preserve">[Alt+Right      ] Курсор на слово вправо                   </text>
-    <text x="528.4" y="217.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="217.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="217.8" fill="#00e676" xml:space="preserve">Текущий шорткат : Ctrl+W (2 / 3 кнопок)</text>
-    <text x="1175.2" y="217.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="217.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="235.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="235.8" fill="#00d8ff" xml:space="preserve">[Home           ] Курсор в начало строки                   </text>
-    <text x="528.4" y="235.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="235.8" fill="#00d8ff" xml:space="preserve">┃По умолчанию    : Ctrl+W</text>
-    <text x="1175.2" y="235.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="235.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="253.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="253.8" fill="#00d8ff" xml:space="preserve">[End            ] Курсор в конец строки                    </text>
-    <text x="528.4" y="253.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="253.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="253.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="253.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="271.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="271.8" fill="#00d8ff" xml:space="preserve">[Ctrl+V         ] Вставить из буфера ([IMAGE_N] / [PASTE_N]</text>
-    <text x="528.4" y="271.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="271.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="271.8" fill="#ffd600" xml:space="preserve">[Enter] Режим EDIT — записать свой шорткат с клавиатуры (до 3 кнопок)</text>
-    <text x="1175.2" y="271.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="271.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="289.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="289.8" fill="#00d8ff" xml:space="preserve">[Ctrl+E         ] Развернуть / свернуть чипы               </text>
-    <text x="528.4" y="289.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="289.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="289.8" fill="#ffd600" xml:space="preserve">[r]     Сбросить выбранный шорткат по умолчанию</text>
-    <text x="1175.2" y="289.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="289.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="307.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="307.8" fill="#00d8ff" xml:space="preserve">[Ctrl+Y         ] Скопировать выделение / ответ            </text>
-    <text x="528.4" y="307.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="307.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="307.8" fill="#ffd600" xml:space="preserve">[R]     Сбросить все шорткаты чата по умолчанию</text>
-    <text x="1175.2" y="307.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="307.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="325.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="325.8" fill="#00d8ff" xml:space="preserve">[Ctrl+L         ] Очистить историю текущей сессии          </text>
-    <text x="528.4" y="325.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="325.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="325.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="325.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="343.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="343.8" fill="#00d8ff" xml:space="preserve">[Esc            ] Остановить ответ / скрипт / сброс        </text>
-    <text x="528.4" y="343.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="343.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="343.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="343.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="361.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="361.8" fill="#00d8ff" xml:space="preserve">[Alt+-          ] Удалить активную сессию чата             </text>
-    <text x="528.4" y="361.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="361.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="361.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="361.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="379.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="379.8" fill="#00d8ff" xml:space="preserve">[Alt+=          ] Создать новую сессию чата                </text>
-    <text x="528.4" y="379.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="379.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="379.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="379.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="397.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="397.8" fill="#00d8ff" xml:space="preserve">[Alt+[          ] Предыдущая сессия чата                   </text>
-    <text x="528.4" y="397.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="397.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="397.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="397.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="415.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="415.8" fill="#00d8ff" xml:space="preserve">[Alt+]          ] Следующая сессия чата                    </text>
-    <text x="528.4" y="415.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="415.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="415.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="415.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="433.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="433.8" fill="#00d8ff" xml:space="preserve">[Alt+1          ] Сессия чата #1 (переключить / создать)   </text>
-    <text x="528.4" y="433.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="433.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="433.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="433.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="451.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="451.8" fill="#00d8ff" xml:space="preserve">[Alt+2          ] Сессия чата #2 (переключить / создать)   </text>
-    <text x="528.4" y="451.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="451.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="451.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="451.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="469.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="469.8" fill="#00d8ff" xml:space="preserve">[Alt+3          ] Сессия чата #3 (переключить / создать)   </text>
-    <text x="528.4" y="469.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="469.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="469.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="469.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="487.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="487.8" fill="#00d8ff" xml:space="preserve">[Alt+4          ] Сессия чата #4 (переключить / создать)   </text>
-    <text x="528.4" y="487.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="487.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="487.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="487.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="505.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="505.8" fill="#00d8ff" xml:space="preserve">[Alt+5          ] Сессия чата #5 (переключить / создать)   </text>
-    <text x="528.4" y="505.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="505.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="505.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="505.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="523.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="523.8" fill="#00d8ff" xml:space="preserve">[Alt+6          ] Сессия чата #6 (переключить / создать)   </text>
-    <text x="528.4" y="523.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="523.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="523.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="523.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="541.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="541.8" fill="#00d8ff" xml:space="preserve">[Alt+7          ] Сессия чата #7 (переключить / создать)   </text>
-    <text x="528.4" y="541.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="541.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="541.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="541.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="559.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="559.8" fill="#00d8ff" xml:space="preserve">[Alt+8          ] Сессия чата #8 (переключить / создать)   </text>
-    <text x="528.4" y="559.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="559.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="559.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="559.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="577.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="577.8" fill="#00d8ff" xml:space="preserve">[Alt+9          ] Сессия чата #9 (переключить / создать)   </text>
-    <text x="528.4" y="577.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="577.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="577.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="577.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="595.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="595.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="595.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="595.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="595.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="613.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="613.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="613.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="613.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="613.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="631.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="631.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="631.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="631.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="631.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="649.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="649.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="649.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="649.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="649.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="667.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="667.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="667.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="667.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="667.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="685.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="685.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="685.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="685.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="685.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="703.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="703.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="703.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="703.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="703.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="721.8" fill="#ff9800" xml:space="preserve">┃┗</text>
-    <text x="32.8" y="721.8" fill="#ff9800" textLength="495.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="528.4" y="721.8" fill="#ff9800" xml:space="preserve">┛</text>
-    <text x="536.8" y="721.8" fill="#00d8ff" xml:space="preserve">┗</text>
-    <text x="545.2" y="721.8" fill="#00d8ff" textLength="630.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1175.2" y="721.8" fill="#00d8ff" xml:space="preserve">┛</text>
-    <text x="1183.6" y="721.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="739.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="739.8" fill="#ffd600" xml:space="preserve">F1-F6:Screen | 1-4/Tab:Subtab | Enter:EDIT Shortcut | r:Reset | R:Reset All | a:Apply | SYSTEM READY // NERV TERMINAL</text>
-    <text x="1183.6" y="739.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="757.8" fill="#ff9800" xml:space="preserve">┗</text>
-    <text x="24.4" y="757.8" fill="#ff9800" textLength="1159.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1183.6" y="757.8" fill="#ff9800" xml:space="preserve">┛</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1263 702" width="1263" height="702">
+  <rect x="0.5" y="0.5" width="1262" height="701" rx="10" fill="#101018" stroke="#2a3044"/>
+  <path d="M 1 10 A 9 9 0 0 1 10 1 L 1253 1 A 9 9 0 0 1 1262 10 L 1262 34 L 1 34 Z" fill="#161926"/>
+  <line x1="1" y1="34" x2="1262" y2="34" stroke="#252a3c"/>
+  <circle cx="22" cy="17" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="17" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="17" r="6" fill="#27c93f"/>
+  <text x="631.6" y="22.0" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">m-agi // 3:SETTINGS -&gt; 3:SHORTCUTS</text>
+  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="18">
+    <text x="16.0" y="63.6" fill="#ff9800" xml:space="preserve">┏</text>
+    <text x="26.8" y="63.6" fill="#ff9800" font-weight="bold" xml:space="preserve"> M-AGI // LOADOUT &lt;custom&gt; CONTEXT: 8941/12000 </text>
+    <text x="534.4" y="63.6" fill="#ff9800" textLength="702.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1236.4" y="63.6" fill="#ff9800" xml:space="preserve">┓</text>
+    <rect x="286.0" y="69.0" width="162.0" height="23.0" fill="#ff9800" shape-rendering="crispEdges"/>
+    <text x="16.0" y="86.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="86.6" fill="#8c96aa" xml:space="preserve">[F1 1:CHAT]</text>
+    <text x="156.4" y="86.6" fill="#8c96aa" xml:space="preserve">[F2 2:MAGI]</text>
+    <text x="286.0" y="86.6" fill="#101018" font-weight="bold" xml:space="preserve">[F3 3:SETTINGS]</text>
+    <text x="458.8" y="86.6" fill="#8c96aa" xml:space="preserve">[F4 4:GUIDE]</text>
+    <text x="599.2" y="86.6" fill="#8c96aa" xml:space="preserve">[F5 5:EVOLVE]</text>
+    <text x="750.4" y="86.6" fill="#8c96aa" xml:space="preserve">[F6 6:EXP.HARNESS]</text>
+    <text x="955.6" y="86.6" fill="#00d8ff" xml:space="preserve">| </text>
+    <text x="977.2" y="86.6" fill="#00e676" font-weight="bold" xml:space="preserve">EVO:ON</text>
+    <text x="1236.4" y="86.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <rect x="210.4" y="92.0" width="140.4" height="23.0" fill="#00d8ff" shape-rendering="crispEdges"/>
+    <text x="16.0" y="109.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="109.6" fill="#8c96aa" xml:space="preserve">[1:CORE]</text>
+    <text x="124.0" y="109.6" fill="#8c96aa" xml:space="preserve">[2:CTX]</text>
+    <text x="210.4" y="109.6" fill="#101018" font-weight="bold" xml:space="preserve">[3:SHORTCUTS]</text>
+    <text x="361.6" y="109.6" fill="#8c96aa" xml:space="preserve">[4:MODELS]</text>
+    <text x="480.4" y="109.6" fill="#ffd600" xml:space="preserve">| PROJECT: ~/Projects/my_workflow | THEME: nerv </text>
+    <text x="998.8" y="109.6" fill="#00e676" font-weight="bold" xml:space="preserve">[a] Apply</text>
+    <text x="1236.4" y="109.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="132.6" fill="#ff9800" xml:space="preserve">┃┏</text>
+    <text x="37.6" y="132.6" fill="#ff9800" font-weight="bold" xml:space="preserve"> 3:SHORTCUTS (3/27) // ENTER: EDIT ДО 3 КНОПОК </text>
+    <text x="545.2" y="132.6" fill="#ff9800" xml:space="preserve">┓</text>
+    <text x="556.0" y="132.6" fill="#00d8ff" xml:space="preserve">┏</text>
+    <text x="566.8" y="132.6" fill="#00d8ff" font-weight="bold" xml:space="preserve"> SHORTCUTS // НАСТРОЙКА И ЗАПИСЬ КЛАВИШ </text>
+    <text x="998.8" y="132.6" fill="#00d8ff" textLength="226.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1225.6" y="132.6" fill="#00d8ff" xml:space="preserve">┓</text>
+    <text x="1236.4" y="132.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="155.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="155.6" fill="#00d8ff" xml:space="preserve">[Ctrl+Delete    ] Стереть всю строку ввода     </text>
+    <text x="545.2" y="155.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="155.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="155.6" fill="#ff9800" font-weight="bold" xml:space="preserve">Удалить слово слева от курсора</text>
+    <text x="1225.6" y="155.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="155.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="178.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="178.6" fill="#00d8ff" xml:space="preserve">[Shift+Enter    ] Перенос строки (многострочный</text>
+    <text x="545.2" y="178.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="178.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="178.6" fill="#a855f7" xml:space="preserve">[ВВОД И КУРСОР]</text>
+    <text x="1225.6" y="178.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="178.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <rect x="37.6" y="184.0" width="507.6" height="23.0" fill="#ff9800" shape-rendering="crispEdges"/>
+    <text x="16.0" y="201.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="201.6" fill="#101018" font-weight="bold" xml:space="preserve">[Ctrl+W         ] Удалить слово слева от курсор</text>
+    <text x="545.2" y="201.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="201.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="201.6" fill="#e6ebf5" xml:space="preserve">Удаляет одно слово слева от курсора в поле ввода (резерв:    </text>
+    <text x="1225.6" y="201.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="201.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="224.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="224.6" fill="#00d8ff" xml:space="preserve">[Delete         ] Удалить символ справа от курс</text>
+    <text x="545.2" y="224.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="224.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="224.6" fill="#e6ebf5" xml:space="preserve">Ctrl+Backspace / Alt+Backspace).                             </text>
+    <text x="1225.6" y="224.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="224.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="247.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="247.6" fill="#00d8ff" xml:space="preserve">[Alt+Left       ] Курсор на слово влево        </text>
+    <text x="545.2" y="247.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="247.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="247.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="247.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="270.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="270.6" fill="#00d8ff" xml:space="preserve">[Alt+Right      ] Курсор на слово вправо       </text>
+    <text x="545.2" y="270.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="270.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="270.6" fill="#00e676" xml:space="preserve">Текущий шорткат : Ctrl+W (2 / 3 кнопок)</text>
+    <text x="1225.6" y="270.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="270.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="293.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="293.6" fill="#00d8ff" xml:space="preserve">[Home           ] Курсор в начало строки       </text>
+    <text x="545.2" y="293.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="293.6" fill="#00d8ff" xml:space="preserve">┃По умолчанию    : Ctrl+W</text>
+    <text x="1225.6" y="293.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="293.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="316.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="316.6" fill="#00d8ff" xml:space="preserve">[End            ] Курсор в конец строки        </text>
+    <text x="545.2" y="316.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="316.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="316.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="316.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="339.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="339.6" fill="#00d8ff" xml:space="preserve">[Ctrl+V         ] Вставить из буфера ([IMAGE_N]</text>
+    <text x="545.2" y="339.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="339.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="339.6" fill="#ffd600" xml:space="preserve">[Enter] Режим EDIT — записать свой шорткат с клавиатуры (до 3</text>
+    <text x="1225.6" y="339.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="339.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="362.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="362.6" fill="#00d8ff" xml:space="preserve">[Ctrl+E         ] Развернуть / свернуть чипы   </text>
+    <text x="545.2" y="362.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="362.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="362.6" fill="#ffd600" xml:space="preserve">кнопок)</text>
+    <text x="1225.6" y="362.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="362.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="385.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="385.6" fill="#00d8ff" xml:space="preserve">[Ctrl+O         ] Показать / скрыть thinking   </text>
+    <text x="545.2" y="385.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="385.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="385.6" fill="#ffd600" xml:space="preserve">[r]     Сбросить выбранный шорткат по умолчанию</text>
+    <text x="1225.6" y="385.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="385.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="408.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="408.6" fill="#00d8ff" xml:space="preserve">[Ctrl+Y         ] Скопировать выделение / ответ</text>
+    <text x="545.2" y="408.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="408.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="408.6" fill="#ffd600" xml:space="preserve">[R]     Сбросить все шорткаты чата по умолчанию</text>
+    <text x="1225.6" y="408.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="408.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="431.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="431.6" fill="#00d8ff" xml:space="preserve">[Ctrl+L         ] Очистить историю текущей сесс</text>
+    <text x="545.2" y="431.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="431.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="431.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="431.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="454.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="454.6" fill="#00d8ff" xml:space="preserve">[Esc            ] Остановить ответ / скрипт / с</text>
+    <text x="545.2" y="454.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="454.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="454.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="454.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="477.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="477.6" fill="#00d8ff" xml:space="preserve">[Alt+-          ] Удалить активную сессию чата </text>
+    <text x="545.2" y="477.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="477.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="477.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="477.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="500.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="500.6" fill="#00d8ff" xml:space="preserve">[Alt+=          ] Создать новую сессию чата    </text>
+    <text x="545.2" y="500.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="500.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="500.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="500.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="523.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="523.6" fill="#00d8ff" xml:space="preserve">[Alt+[          ] Предыдущая сессия чата       </text>
+    <text x="545.2" y="523.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="523.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="523.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="523.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="546.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="546.6" fill="#00d8ff" xml:space="preserve">[Alt+]          ] Следующая сессия чата        </text>
+    <text x="545.2" y="546.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="546.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="546.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="546.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="569.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="569.6" fill="#00d8ff" xml:space="preserve">[Alt+1          ] Сессия чата #1 (переключить /</text>
+    <text x="545.2" y="569.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="569.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="569.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="569.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="592.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="592.6" fill="#00d8ff" xml:space="preserve">[Alt+2          ] Сессия чата #2 (переключить /</text>
+    <text x="545.2" y="592.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="592.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="592.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="592.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="615.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="615.6" fill="#00d8ff" xml:space="preserve">[Alt+3          ] Сессия чата #3 (переключить /</text>
+    <text x="545.2" y="615.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="615.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="615.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="615.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="638.6" fill="#ff9800" xml:space="preserve">┃┗</text>
+    <text x="37.6" y="638.6" fill="#ff9800" textLength="507.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="545.2" y="638.6" fill="#ff9800" xml:space="preserve">┛</text>
+    <text x="556.0" y="638.6" fill="#00d8ff" xml:space="preserve">┗</text>
+    <text x="566.8" y="638.6" fill="#00d8ff" textLength="658.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1225.6" y="638.6" fill="#00d8ff" xml:space="preserve">┛</text>
+    <text x="1236.4" y="638.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="661.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="661.6" fill="#ffd600" xml:space="preserve">F1-F6:Screen | 1-4/Tab:Subtab | Enter:EDIT Shortcut | r:Reset | R:Reset All | a:Apply | SYSTEM READY // NERV TER</text>
+    <text x="1236.4" y="661.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="684.6" fill="#ff9800" xml:space="preserve">┗</text>
+    <text x="26.8" y="684.6" fill="#ff9800" textLength="1209.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1236.4" y="684.6" fill="#ff9800" xml:space="preserve">┛</text>
   </g>
 </svg>

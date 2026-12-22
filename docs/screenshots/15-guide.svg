@@ -1,252 +1,177 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1208 774" width="1208" height="774">
-  <rect x="0.5" y="0.5" width="1207" height="773" rx="10" fill="#101018" stroke="#2a3044"/>
-  <path d="M 1 10 A 9 9 0 0 1 10 1 L 1198 1 A 9 9 0 0 1 1207 10 L 1207 30 L 1 30 Z" fill="#161926"/>
-  <line x1="1" y1="30" x2="1207" y2="30" stroke="#252a3c"/>
-  <circle cx="20" cy="15" r="5.5" fill="#ff5f56"/>
-  <circle cx="38" cy="15" r="5.5" fill="#ffbd2e"/>
-  <circle cx="56" cy="15" r="5.5" fill="#27c93f"/>
-  <text x="604.0" y="19.5" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="12">m-agi // 4:GUIDE</text>
-  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">
-    <text x="16.0" y="55.8" fill="#ff9800" xml:space="preserve">┏</text>
-    <text x="24.4" y="55.8" fill="#ff9800" font-weight="bold" xml:space="preserve"> M-AGI // LOADOUT &lt;standard-core&gt; CONTEXT: 8941/12000 </text>
-    <text x="478.0" y="55.8" fill="#ff9800" textLength="705.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1183.6" y="55.8" fill="#ff9800" xml:space="preserve">┓</text>
-    <rect x="360.4" y="60.0" width="100.8" height="18.0" fill="#ff9800" shape-rendering="crispEdges"/>
-    <text x="16.0" y="73.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="73.8" fill="#8c96aa" xml:space="preserve">[F1 1:CHAT]</text>
-    <text x="125.2" y="73.8" fill="#8c96aa" xml:space="preserve">[F2 2:MAGI]</text>
-    <text x="226.0" y="73.8" fill="#8c96aa" xml:space="preserve">[F3 3:SETTINGS]</text>
-    <text x="360.4" y="73.8" fill="#101018" font-weight="bold" xml:space="preserve">[F4 4:GUIDE]</text>
-    <text x="469.6" y="73.8" fill="#8c96aa" xml:space="preserve">[F5 5:EVOLVE]</text>
-    <text x="587.2" y="73.8" fill="#8c96aa" xml:space="preserve">[F6 6:EXP.HARNESS]</text>
-    <text x="746.8" y="73.8" fill="#00d8ff" xml:space="preserve">| agy (CLI) | RISK:60 % | </text>
-    <text x="965.2" y="73.8" fill="#00e676" font-weight="bold" xml:space="preserve">EVO:ON</text>
-    <text x="1183.6" y="73.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="91.8" fill="#ff9800" xml:space="preserve">┃┏</text>
-    <text x="32.8" y="91.8" fill="#ff9800" font-weight="bold" xml:space="preserve"> 4:GUIDE // ГЛАВЫ </text>
-    <text x="184.0" y="91.8" fill="#ff9800" textLength="201.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="385.6" y="91.8" fill="#ff9800" xml:space="preserve">┓</text>
-    <text x="394.0" y="91.8" fill="#00d8ff" xml:space="preserve">┏</text>
-    <text x="402.4" y="91.8" fill="#00d8ff" font-weight="bold" xml:space="preserve"> РУКОВОДСТВО // 1. Экраны и навигация </text>
-    <text x="721.6" y="91.8" fill="#00d8ff" textLength="453.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1175.2" y="91.8" fill="#00d8ff" xml:space="preserve">┓</text>
-    <text x="1183.6" y="91.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <rect x="32.8" y="96.0" width="352.8" height="18.0" fill="#ff9800" shape-rendering="crispEdges"/>
-    <text x="16.0" y="109.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="109.8" fill="#101018" font-weight="bold" xml:space="preserve">▸ 1. Экраны и навигация                   </text>
-    <text x="385.6" y="109.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="109.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="109.8" fill="#ffd600" font-weight="bold" xml:space="preserve">Экраны терминала M-AGI</text>
-    <text x="1175.2" y="109.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="109.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="127.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="127.8" fill="#00d8ff" xml:space="preserve">  2. Подписки, API и Offline              </text>
-    <text x="385.6" y="127.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="127.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="127.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="127.8" fill="#00d8ff" xml:space="preserve">F1  1:CHAT        — диалог, многострочный ввод (Shift+Enter), шорткаты, чипы</text>
-    <text x="1175.2" y="127.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="127.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="145.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="145.8" fill="#00d8ff" xml:space="preserve">  3. Консенсус MAGI и % риска             </text>
-    <text x="385.6" y="145.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="145.8" fill="#00d8ff" xml:space="preserve">┃[IMAGE_N]/[PASTE_N], прогресс 0/N steps и ❖ агенты</text>
-    <text x="1175.2" y="145.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="145.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="163.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="163.8" fill="#00d8ff" xml:space="preserve">  4. SETTINGS (F3) и EXP. HARNESS (F6)    </text>
-    <text x="385.6" y="163.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="163.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="163.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="163.8" fill="#00d8ff" xml:space="preserve">!&lt;команда&gt; в 1:CHAT — локальный $ SHELL MODE: введите !&lt;команда или скрипт&gt; (Shift+Enter</text>
-    <text x="1175.2" y="163.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="163.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="181.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="181.8" fill="#00d8ff" xml:space="preserve">  5. Установка без UI (CLI)               </text>
-    <text x="385.6" y="181.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="181.8" fill="#00d8ff" xml:space="preserve">┃для многострочного ввода, Tab история, Esc стоп, результат попадает в контекст)</text>
-    <text x="1175.2" y="181.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="181.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="199.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="199.8" fill="#00d8ff" xml:space="preserve">  6. Слэш-команды, шорткаты и темы        </text>
-    <text x="385.6" y="199.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="199.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="199.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="199.8" fill="#00d8ff" xml:space="preserve">Полоса сессий в самом низу под блоком ввода INPUT (вкладки #1: текст, #2: текст и кнопки</text>
-    <text x="1175.2" y="199.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="199.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="217.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="217.8" fill="#00d8ff" xml:space="preserve">  7. Эволюция (5:EVOLVE)                  </text>
-    <text x="385.6" y="217.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="217.8" fill="#00d8ff" xml:space="preserve">┃[Alt +] / [Alt -]): переключение/создание Alt+1..Alt+9, новая сессия Alt+= (/new [имя]),</text>
-    <text x="1175.2" y="217.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="217.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="235.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="235.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="235.8" fill="#00d8ff" xml:space="preserve">┃удаление активной сессии Alt+- (/close), соседние сессии Alt+[ / Alt+] и клик мышью по #N;</text>
-    <text x="1175.2" y="235.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="235.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="253.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="253.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="253.8" fill="#00d8ff" xml:space="preserve">┃позволяет вести до 9 параллельных диалогов/скриптов и видеть статус по цвету вкладки</text>
-    <text x="1175.2" y="253.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="253.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="271.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="271.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="271.8" fill="#00d8ff" xml:space="preserve">┃(янтарный — активная, голубой — идёт ответ, зелёный — shell/готово, жёлтый — нужен ваш</text>
-    <text x="1175.2" y="271.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="271.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="289.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="289.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="289.8" fill="#00d8ff" xml:space="preserve">┃ответ, красный — ошибка, серый — ожидание).</text>
-    <text x="1175.2" y="289.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="289.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="307.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="307.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="307.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="307.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="307.8" fill="#00d8ff" xml:space="preserve">Полноценный текстовый курсор │ в поле INPUT (горит при наборе и мигает в простое): ←/→ по</text>
-    <text x="1175.2" y="307.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="307.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="325.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="325.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="325.8" fill="#00d8ff" xml:space="preserve">┃символам, Alt+←/→ и Ctrl+←/→ по словам, ↑/↓ между строками, Home/End, Backspace и Delete в</text>
-    <text x="1175.2" y="325.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="325.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="343.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="343.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="343.8" fill="#00d8ff" xml:space="preserve">┃позиции курсора.</text>
-    <text x="1175.2" y="343.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="343.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="361.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="361.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="361.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="361.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="361.8" fill="#00d8ff" xml:space="preserve">F2  2:MAGI        — 3-узловой консенсус MELCHIOR-1 / BALTHASAR-2 / CASPER-3 и итоговый</text>
-    <text x="1175.2" y="361.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="361.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="379.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="379.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="379.8" fill="#00d8ff" xml:space="preserve">┃вердикт</text>
-    <text x="1175.2" y="379.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="379.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="397.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="397.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="397.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="397.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="397.8" fill="#00d8ff" xml:space="preserve">F3  3:SETTINGS    — настройки ТЕКУЩЕГО проекта: 1:CORE (скиллы/паки/правила), 2:CTX (тема,┃</text>
-    <text x="1183.6" y="397.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="415.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="415.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="415.8" fill="#00d8ff" xml:space="preserve">┃лимиты, таймаут), 3:SHORTCUTS, 4:MODELS (модели ролей)</text>
-    <text x="1175.2" y="415.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="415.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="433.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="433.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="433.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="433.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="433.8" fill="#00d8ff" xml:space="preserve">F4  4:GUIDE       — эта встроенная инструкция на русском языке</text>
-    <text x="1175.2" y="433.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="433.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="451.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="451.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="451.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="451.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="451.8" fill="#00d8ff" xml:space="preserve">F5  5:EVOLVE      — рекурсивное самосовершенствование: тумблер ВКЛ/ВЫКЛ, дерево поколений</text>
-    <text x="1175.2" y="451.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="451.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="469.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="469.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="469.8" fill="#00d8ff" xml:space="preserve">┃GEN, диффы и откат</text>
-    <text x="1175.2" y="469.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="469.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="487.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="487.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="487.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="487.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="487.8" fill="#00d8ff" xml:space="preserve">F6  6:EXP.HARNESS — экспорт и установка харнесса в любую внешнюю папку (PATH) под</text>
-    <text x="1175.2" y="487.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="487.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="505.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="505.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="505.8" fill="#00d8ff" xml:space="preserve">┃выбранный TARGET CLI (3:SHOW -&gt; APPLY)</text>
-    <text x="1175.2" y="505.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="505.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="523.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="523.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="523.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="523.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="523.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="541.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="541.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="541.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="541.8" fill="#ffd600" font-weight="bold" xml:space="preserve">Горячие клавиши</text>
-    <text x="1175.2" y="541.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="541.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="559.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="559.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="559.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="559.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="559.8" fill="#00d8ff" xml:space="preserve">Shift+Tab     — циклическое переключение экранов (F1..F6)</text>
-    <text x="1175.2" y="559.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="559.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="577.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="577.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="577.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="577.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="577.8" fill="#00d8ff" xml:space="preserve">Up / Down     — выбор главы слева (или подсказки слэш-команд в чате)</text>
-    <text x="1175.2" y="577.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="577.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="595.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="595.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="595.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="595.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="595.8" fill="#00d8ff" xml:space="preserve">PgUp / PgDn   — прокрутка текста инструкции</text>
-    <text x="1175.2" y="595.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="595.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="613.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="613.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="613.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="402.4" y="613.8" fill="#00e676" xml:space="preserve">▸ </text>
-    <text x="419.2" y="613.8" fill="#00d8ff" xml:space="preserve">Ctrl+C / /quit — выход из терминала M-AGI</text>
-    <text x="1175.2" y="613.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="613.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="631.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="631.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="631.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="631.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="631.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="649.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="649.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="649.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="649.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="649.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="667.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="385.6" y="667.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="667.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="667.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="667.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="685.8" fill="#ff9800" xml:space="preserve">┃┗</text>
-    <text x="32.8" y="685.8" fill="#ff9800" textLength="352.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="385.6" y="685.8" fill="#ff9800" xml:space="preserve">┛</text>
-    <text x="394.0" y="685.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="685.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="685.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="703.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="703.8" fill="#ffd600" xml:space="preserve">[↑/↓] Глава  [PgUp/PgDn] Текст</text>
-    <text x="394.0" y="703.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="703.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="703.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="721.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="394.0" y="721.8" fill="#00d8ff" xml:space="preserve">┗</text>
-    <text x="402.4" y="721.8" fill="#00d8ff" textLength="772.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1175.2" y="721.8" fill="#00d8ff" xml:space="preserve">┛</text>
-    <text x="1183.6" y="721.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="739.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="739.8" fill="#ffd600" xml:space="preserve">F1-F6:Screen | Tab/Arrows:Nav | Space/Enter:Toggle | a:Apply | SYSTEM READY // NERV TERMINAL</text>
-    <text x="1183.6" y="739.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="757.8" fill="#ff9800" xml:space="preserve">┗</text>
-    <text x="24.4" y="757.8" fill="#ff9800" textLength="1159.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1183.6" y="757.8" fill="#ff9800" xml:space="preserve">┛</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1263 702" width="1263" height="702">
+  <rect x="0.5" y="0.5" width="1262" height="701" rx="10" fill="#101018" stroke="#2a3044"/>
+  <path d="M 1 10 A 9 9 0 0 1 10 1 L 1253 1 A 9 9 0 0 1 1262 10 L 1262 34 L 1 34 Z" fill="#161926"/>
+  <line x1="1" y1="34" x2="1262" y2="34" stroke="#252a3c"/>
+  <circle cx="22" cy="17" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="17" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="17" r="6" fill="#27c93f"/>
+  <text x="631.6" y="22.0" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">m-agi // 4:GUIDE</text>
+  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="18">
+    <text x="16.0" y="63.6" fill="#ff9800" xml:space="preserve">┏</text>
+    <text x="26.8" y="63.6" fill="#ff9800" font-weight="bold" xml:space="preserve"> M-AGI // LOADOUT &lt;custom&gt; CONTEXT: 8941/12000 </text>
+    <text x="534.4" y="63.6" fill="#ff9800" textLength="702.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1236.4" y="63.6" fill="#ff9800" xml:space="preserve">┓</text>
+    <rect x="458.8" y="69.0" width="129.6" height="23.0" fill="#ff9800" shape-rendering="crispEdges"/>
+    <text x="16.0" y="86.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="86.6" fill="#8c96aa" xml:space="preserve">[F1 1:CHAT]</text>
+    <text x="156.4" y="86.6" fill="#8c96aa" xml:space="preserve">[F2 2:MAGI]</text>
+    <text x="286.0" y="86.6" fill="#8c96aa" xml:space="preserve">[F3 3:SETTINGS]</text>
+    <text x="458.8" y="86.6" fill="#101018" font-weight="bold" xml:space="preserve">[F4 4:GUIDE]</text>
+    <text x="599.2" y="86.6" fill="#8c96aa" xml:space="preserve">[F5 5:EVOLVE]</text>
+    <text x="750.4" y="86.6" fill="#8c96aa" xml:space="preserve">[F6 6:EXP.HARNESS]</text>
+    <text x="955.6" y="86.6" fill="#00d8ff" xml:space="preserve">| </text>
+    <text x="977.2" y="86.6" fill="#00e676" font-weight="bold" xml:space="preserve">EVO:ON</text>
+    <text x="1236.4" y="86.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="109.6" fill="#ff9800" xml:space="preserve">┃┏</text>
+    <text x="37.6" y="109.6" fill="#ff9800" font-weight="bold" xml:space="preserve"> 4:GUIDE // ГЛАВЫ </text>
+    <text x="232.0" y="109.6" fill="#ff9800" textLength="172.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━</text>
+    <text x="404.8" y="109.6" fill="#ff9800" xml:space="preserve">┓</text>
+    <text x="415.6" y="109.6" fill="#00d8ff" xml:space="preserve">┏</text>
+    <text x="426.4" y="109.6" fill="#00d8ff" font-weight="bold" xml:space="preserve"> РУКОВОДСТВО // 1. Экраны и навигация </text>
+    <text x="836.8" y="109.6" fill="#00d8ff" textLength="388.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1225.6" y="109.6" fill="#00d8ff" xml:space="preserve">┓</text>
+    <text x="1236.4" y="109.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <rect x="37.6" y="115.0" width="367.2" height="23.0" fill="#ff9800" shape-rendering="crispEdges"/>
+    <text x="16.0" y="132.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="132.6" fill="#101018" font-weight="bold" xml:space="preserve">▸ 1. Экраны и навигация           </text>
+    <text x="404.8" y="132.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="132.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="132.6" fill="#ffd600" font-weight="bold" xml:space="preserve">Экраны терминала M-AGI</text>
+    <text x="1225.6" y="132.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="132.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="155.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="155.6" fill="#00d8ff" xml:space="preserve">  2. Подписки, API и Offline      </text>
+    <text x="404.8" y="155.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="155.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="155.6" fill="#00e676" xml:space="preserve">▸ </text>
+    <text x="448.0" y="155.6" fill="#00d8ff" xml:space="preserve">F1  1:CHAT        — диалог, многострочный ввод (Shift+Enter), шорткаты,</text>
+    <text x="1225.6" y="155.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="155.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="178.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="178.6" fill="#00d8ff" xml:space="preserve">  3. Консенсус MAGI и % риска     </text>
+    <text x="404.8" y="178.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="178.6" fill="#00d8ff" xml:space="preserve">┃чипы [IMAGE_N]/[PASTE_N], прогресс 0/N steps и ❖ агенты</text>
+    <text x="1225.6" y="178.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="178.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="201.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="201.6" fill="#00d8ff" xml:space="preserve">  4. SETTINGS (F3) и EXP. HARNESS </text>
+    <text x="404.8" y="201.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="201.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="201.6" fill="#00e676" xml:space="preserve">▸ </text>
+    <text x="448.0" y="201.6" fill="#00d8ff" xml:space="preserve">Ctrl+O в 1:CHAT   — показать/скрыть рассуждения (thinking) модели в</text>
+    <text x="1225.6" y="201.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="201.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="224.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="224.6" fill="#00d8ff" xml:space="preserve">  5. Установка без UI (CLI)       </text>
+    <text x="404.8" y="224.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="224.6" fill="#00d8ff" xml:space="preserve">┃реальном времени и в истории чата</text>
+    <text x="1225.6" y="224.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="224.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="247.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="247.6" fill="#00d8ff" xml:space="preserve">  6. Слэш-команды, шорткаты и темы</text>
+    <text x="404.8" y="247.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="247.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="247.6" fill="#00e676" xml:space="preserve">▸ </text>
+    <text x="448.0" y="247.6" fill="#00d8ff" xml:space="preserve">/model в 1:CHAT   — смена модели только для текущей сессии (/model reset┃</text>
+    <text x="1236.4" y="247.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="270.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="270.6" fill="#00d8ff" xml:space="preserve">  7. Эволюция (5:EVOLVE)          </text>
+    <text x="404.8" y="270.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="270.6" fill="#00d8ff" xml:space="preserve">┃— возврат к базовой), а F3 -&gt; 4:MODELS (HEAD) задаёт базовую модель для</text>
+    <text x="1225.6" y="270.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="270.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="293.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="293.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="293.6" fill="#00d8ff" xml:space="preserve">┃всех новых сессий</text>
+    <text x="1225.6" y="293.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="293.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="316.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="316.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="316.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="316.6" fill="#00e676" xml:space="preserve">▸ </text>
+    <text x="448.0" y="316.6" fill="#00d8ff" xml:space="preserve">!&lt;команда&gt; в 1:CHAT — локальный $ SHELL MODE: введите !&lt;команда или</text>
+    <text x="1225.6" y="316.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="316.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="339.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="339.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="339.6" fill="#00d8ff" xml:space="preserve">┃скрипт&gt; (Shift+Enter для многострочного ввода, Tab история, Esc стоп,</text>
+    <text x="1225.6" y="339.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="339.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="362.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="362.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="362.6" fill="#00d8ff" xml:space="preserve">┃результат попадает в контекст)</text>
+    <text x="1225.6" y="362.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="362.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="385.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="385.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="385.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="385.6" fill="#00e676" xml:space="preserve">▸ </text>
+    <text x="448.0" y="385.6" fill="#00d8ff" xml:space="preserve">Полоса сессий в самом низу под блоком ввода INPUT (вкладки #1: текст,</text>
+    <text x="1225.6" y="385.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="385.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="408.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="408.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="408.6" fill="#00d8ff" xml:space="preserve">┃#2: текст и кнопки [Alt +] / [Alt -]): переключение/создание Alt+1..Alt+9,┃</text>
+    <text x="1236.4" y="408.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="431.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="431.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="431.6" fill="#00d8ff" xml:space="preserve">┃новая сессия Alt+= (/new [имя]), удаление активной сессии Alt+- (/close),</text>
+    <text x="1225.6" y="431.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="431.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="454.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="454.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="454.6" fill="#00d8ff" xml:space="preserve">┃соседние сессии Alt+[ / Alt+] и клик мышью по #N; позволяет вести до 9</text>
+    <text x="1225.6" y="454.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="454.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="477.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="477.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="477.6" fill="#00d8ff" xml:space="preserve">┃параллельных диалогов/скриптов и видеть статус по цвету вкладки (янтарный</text>
+    <text x="1225.6" y="477.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="477.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="500.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="500.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="500.6" fill="#00d8ff" xml:space="preserve">┃— активная, голубой — идёт ответ, зелёный — shell/готово, жёлтый — нужен</text>
+    <text x="1225.6" y="500.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="500.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="523.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="523.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="523.6" fill="#00d8ff" xml:space="preserve">┃ваш ответ, красный — ошибка, серый — ожидание).</text>
+    <text x="1225.6" y="523.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="523.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="546.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="546.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="546.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="546.6" fill="#00e676" xml:space="preserve">▸ </text>
+    <text x="448.0" y="546.6" fill="#00d8ff" xml:space="preserve">Полноценный текстовый курсор │ в поле INPUT (горит при наборе и мигает в┃</text>
+    <text x="1236.4" y="546.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="569.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="404.8" y="569.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="569.6" fill="#00d8ff" xml:space="preserve">┃простое): ←/→ по символам, Alt+←/→ и Ctrl+←/→ по словам, ↑/↓ между</text>
+    <text x="1225.6" y="569.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="569.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="592.6" fill="#ff9800" xml:space="preserve">┃┗</text>
+    <text x="37.6" y="592.6" fill="#ff9800" textLength="367.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="404.8" y="592.6" fill="#ff9800" xml:space="preserve">┛</text>
+    <text x="415.6" y="592.6" fill="#00d8ff" xml:space="preserve">┃строками, Home/End, Backspace и Delete в позиции курсора.</text>
+    <text x="1225.6" y="592.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="592.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="615.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="615.6" fill="#ffd600" xml:space="preserve">[↑/↓] Глава  [PgUp/PgDn] Текст</text>
+    <text x="415.6" y="615.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="426.4" y="615.6" fill="#00e676" xml:space="preserve">▸ </text>
+    <text x="448.0" y="615.6" fill="#00d8ff" xml:space="preserve">F2  2:MAGI        — 3-узловой консенсус MELCHIOR-1 / BALTHASAR-2 /</text>
+    <text x="1225.6" y="615.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="615.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="638.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="415.6" y="638.6" fill="#00d8ff" xml:space="preserve">┗</text>
+    <text x="426.4" y="638.6" fill="#00d8ff" textLength="799.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1225.6" y="638.6" fill="#00d8ff" xml:space="preserve">┛</text>
+    <text x="1236.4" y="638.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="661.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="661.6" fill="#ffd600" xml:space="preserve">F1-F6:Screen | Tab/Arrows:Nav | Space/Enter:Toggle | a:Apply | SYSTEM READY // NERV TERMINAL</text>
+    <text x="1236.4" y="661.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="684.6" fill="#ff9800" xml:space="preserve">┗</text>
+    <text x="26.8" y="684.6" fill="#ff9800" textLength="1209.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1236.4" y="684.6" fill="#ff9800" xml:space="preserve">┛</text>
   </g>
 </svg>

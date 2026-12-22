@@ -1,241 +1,183 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1208 774" width="1208" height="774">
-  <rect x="0.5" y="0.5" width="1207" height="773" rx="10" fill="#101018" stroke="#2a3044"/>
-  <path d="M 1 10 A 9 9 0 0 1 10 1 L 1198 1 A 9 9 0 0 1 1207 10 L 1207 30 L 1 30 Z" fill="#161926"/>
-  <line x1="1" y1="30" x2="1207" y2="30" stroke="#252a3c"/>
-  <circle cx="20" cy="15" r="5.5" fill="#ff5f56"/>
-  <circle cx="38" cy="15" r="5.5" fill="#ffbd2e"/>
-  <circle cx="56" cy="15" r="5.5" fill="#27c93f"/>
-  <text x="604.0" y="19.5" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="12">m-agi // 6:EXP.HARNESS -&gt; 3:SHOW</text>
-  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">
-    <text x="16.0" y="55.8" fill="#ff9800" xml:space="preserve">┏</text>
-    <text x="24.4" y="55.8" fill="#ff9800" font-weight="bold" xml:space="preserve"> M-AGI // LOADOUT &lt;standard-core&gt; CONTEXT: 8941/12000 </text>
-    <text x="478.0" y="55.8" fill="#ff9800" textLength="705.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1183.6" y="55.8" fill="#ff9800" xml:space="preserve">┓</text>
-    <rect x="587.2" y="60.0" width="151.2" height="18.0" fill="#ff9800" shape-rendering="crispEdges"/>
-    <text x="16.0" y="73.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="73.8" fill="#8c96aa" xml:space="preserve">[F1 1:CHAT]</text>
-    <text x="125.2" y="73.8" fill="#8c96aa" xml:space="preserve">[F2 2:MAGI]</text>
-    <text x="226.0" y="73.8" fill="#8c96aa" xml:space="preserve">[F3 3:SETTINGS]</text>
-    <text x="360.4" y="73.8" fill="#8c96aa" xml:space="preserve">[F4 4:GUIDE]</text>
-    <text x="469.6" y="73.8" fill="#8c96aa" xml:space="preserve">[F5 5:EVOLVE]</text>
-    <text x="587.2" y="73.8" fill="#101018" font-weight="bold" xml:space="preserve">[F6 6:EXP.HARNESS]</text>
-    <text x="746.8" y="73.8" fill="#00d8ff" xml:space="preserve">| agy (CLI) | RISK:60 % | </text>
-    <text x="965.2" y="73.8" fill="#00e676" font-weight="bold" xml:space="preserve">EVO:ON</text>
-    <text x="1183.6" y="73.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <rect x="192.4" y="78.0" width="67.2" height="18.0" fill="#00d8ff" shape-rendering="crispEdges"/>
-    <text x="16.0" y="91.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="91.8" fill="#8c96aa" xml:space="preserve">[1:CORE]</text>
-    <text x="100.0" y="91.8" fill="#8c96aa" xml:space="preserve">[2:TARGET]</text>
-    <text x="192.4" y="91.8" fill="#101018" font-weight="bold" xml:space="preserve">[3:SHOW]</text>
-    <text x="268.0" y="91.8" fill="#ffd600" xml:space="preserve">| PATH: ~/Projects/my_workflow | CLI: codex </text>
-    <text x="637.6" y="91.8" fill="#00e676" font-weight="bold" xml:space="preserve">[a] Export</text>
-    <text x="1183.6" y="91.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="109.8" fill="#ff9800" xml:space="preserve">┃┏</text>
-    <text x="32.8" y="109.8" fill="#ff9800" font-weight="bold" xml:space="preserve"> 3:SHOW // SUMMARY &amp; APPLY </text>
-    <text x="259.6" y="109.8" fill="#ff9800" textLength="268.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="528.4" y="109.8" fill="#ff9800" xml:space="preserve">┓</text>
-    <text x="536.8" y="109.8" fill="#00d8ff" xml:space="preserve">┏</text>
-    <text x="545.2" y="109.8" fill="#00d8ff" font-weight="bold" xml:space="preserve"> HARNESS OVERVIEW // ИТОГОВАЯ СВОДКА </text>
-    <text x="856.0" y="109.8" fill="#00d8ff" textLength="319.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1175.2" y="109.8" fill="#00d8ff" xml:space="preserve">┓</text>
-    <text x="1183.6" y="109.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <rect x="32.8" y="114.0" width="495.6" height="18.0" fill="#ff9800" shape-rendering="crispEdges"/>
-    <text x="16.0" y="127.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="127.8" fill="#101018" font-weight="bold" xml:space="preserve">[ ▶ APPLY TO PROJECT (Enter / a) ]                         </text>
-    <text x="528.4" y="127.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="127.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="127.8" fill="#ff9800" font-weight="bold" xml:space="preserve">КУДА БУДЕТ УСТАНОВЛЕН ХАРНЕСС</text>
-    <text x="1175.2" y="127.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="127.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="145.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="145.8" fill="#00d8ff" xml:space="preserve">Path: ~/Projects/my_workflow                               </text>
-    <text x="528.4" y="145.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="145.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="145.8" fill="#00e676" xml:space="preserve">  Папка проекта : /home/max/Projects/my_workflow</text>
-    <text x="1175.2" y="145.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="145.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="163.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="163.8" fill="#00d8ff" xml:space="preserve">Target CLI: codex                                          </text>
-    <text x="528.4" y="163.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="163.8" fill="#00d8ff" xml:space="preserve">┃  Целевой CLI   : codex -&gt; AGENTS.md + .agents/skills/ + .agent-workflow/ +┃</text>
-    <text x="1183.6" y="163.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="181.8" fill="#ff9800" xml:space="preserve">┃┃Preset: standard-core                                      ┃</text>
-    <text x="536.8" y="181.8" fill="#00d8ff" xml:space="preserve">┃.codex/scripts/</text>
-    <text x="1175.2" y="181.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="181.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="199.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="199.8" fill="#ffd600" xml:space="preserve">Tokens: 8941/12000 tok                                     </text>
-    <text x="528.4" y="199.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="199.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="199.8" fill="#ffd600" xml:space="preserve">  Сборка и бюджет: &lt;standard-core&gt; · 8941/12000 tok · Risk: 60 % ·</text>
-    <text x="1175.2" y="199.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="199.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="217.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="217.8" fill="#00e676" xml:space="preserve">Core Skills: 37/37 ON                                      </text>
-    <text x="528.4" y="217.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="217.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="217.8" fill="#ffd600" xml:space="preserve">Auto-compact: 75 % · Idle: 1800 sec</text>
-    <text x="1175.2" y="217.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="217.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="235.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="235.8" fill="#ffd600" xml:space="preserve">Packs: нет (только базовый CORE) (0 ON)                    </text>
-    <text x="528.4" y="235.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="235.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="235.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="235.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="253.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="253.8" fill="#00d8ff" xml:space="preserve">Rules: 6/6 ON                                              </text>
-    <text x="528.4" y="253.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="253.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="253.8" fill="#ff9800" font-weight="bold" xml:space="preserve">СВОДКА СКИЛЛОВ И ПРАВИЛ</text>
-    <text x="1175.2" y="253.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="253.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="271.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="271.8" fill="#8c96aa" xml:space="preserve">Dry-Run: +0 ~0 -0 (conflicts: 0)                           </text>
-    <text x="528.4" y="271.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="271.8" fill="#00d8ff" xml:space="preserve">┃  CORE (37/37): CODE 6/6 · PLAN 5/5 · QUALITY 8/8 · DATA 4/4 · ROLES 5/5 ·</text>
-    <text x="1175.2" y="271.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="271.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="289.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="289.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="289.8" fill="#00d8ff" xml:space="preserve">┃TEXT 5/5 · GIT 4/4</text>
-    <text x="1175.2" y="289.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="289.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="307.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="307.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="307.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="307.8" fill="#ffd600" xml:space="preserve">  Доп. паки    : нет (только базовый CORE) (0 скиллов)</text>
-    <text x="1175.2" y="307.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="307.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="325.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="325.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="325.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="325.8" fill="#00e676" xml:space="preserve">  Правила (6/6): Plan First, Autonomous Execution, verify_diff Anti-Cheat</text>
-    <text x="1175.2" y="325.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="325.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="343.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="343.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="343.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="343.8" fill="#00e676" xml:space="preserve">Gate, Stop-on-Green Guard, 2-Strike Hypothesis Reset, Swarm Delegation</text>
-    <text x="1175.2" y="343.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="343.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="361.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="361.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="361.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="361.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="361.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="379.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="379.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="379.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="379.8" fill="#ff9800" font-weight="bold" xml:space="preserve">ПРЕДПРОСМОТР ФАЙЛОВ (+0 создано · ~0 обновлено · -0 удалено · !0</text>
-    <text x="1175.2" y="379.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="379.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="397.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="397.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="397.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="397.8" fill="#ff9800" font-weight="bold" xml:space="preserve">конфликтов)</text>
-    <text x="1175.2" y="397.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="397.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="415.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="415.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="415.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="415.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="415.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="433.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="433.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="433.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="433.8" fill="#00e676" font-weight="bold" xml:space="preserve">ГОТОВО К УСТАНОВКЕ</text>
-    <text x="1175.2" y="433.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="433.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="451.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="451.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="451.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="451.8" fill="#ffd600" xml:space="preserve">  Нажми [Enter] на APPLY TO PROJECT (или [a]), затем запускай `codex` в</text>
-    <text x="1175.2" y="451.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="451.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="469.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="469.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="469.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="545.2" y="469.8" fill="#ffd600" xml:space="preserve">выбранной папке.</text>
-    <text x="1175.2" y="469.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="469.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="487.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="487.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="487.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="487.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="487.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="505.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="505.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="505.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="505.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="505.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="523.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="523.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="523.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="523.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="523.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="541.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="541.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="541.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="541.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="541.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="559.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="559.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="559.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="559.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="559.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="577.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="577.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="577.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="577.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="577.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="595.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="595.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="595.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="595.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="595.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="613.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="613.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="613.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="613.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="613.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="631.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="631.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="631.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="631.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="631.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="649.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="649.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="649.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="649.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="649.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="667.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="667.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="667.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="667.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="667.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="685.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="685.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="685.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="685.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="685.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="703.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="528.4" y="703.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="536.8" y="703.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1175.2" y="703.8" fill="#00d8ff" xml:space="preserve">┃</text>
-    <text x="1183.6" y="703.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="721.8" fill="#ff9800" xml:space="preserve">┃┗</text>
-    <text x="32.8" y="721.8" fill="#ff9800" textLength="495.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="528.4" y="721.8" fill="#ff9800" xml:space="preserve">┛</text>
-    <text x="536.8" y="721.8" fill="#00d8ff" xml:space="preserve">┗</text>
-    <text x="545.2" y="721.8" fill="#00d8ff" textLength="630.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1175.2" y="721.8" fill="#00d8ff" xml:space="preserve">┛</text>
-    <text x="1183.6" y="721.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="739.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="24.4" y="739.8" fill="#ffd600" xml:space="preserve">F1-F6:Screen | Tab/Arrows:Nav | Space/Enter:Toggle | a:Apply | SYSTEM READY // NERV TERMINAL</text>
-    <text x="1183.6" y="739.8" fill="#ff9800" xml:space="preserve">┃</text>
-    <text x="16.0" y="757.8" fill="#ff9800" xml:space="preserve">┗</text>
-    <text x="24.4" y="757.8" fill="#ff9800" textLength="1159.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-    <text x="1183.6" y="757.8" fill="#ff9800" xml:space="preserve">┛</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1263 702" width="1263" height="702">
+  <rect x="0.5" y="0.5" width="1262" height="701" rx="10" fill="#101018" stroke="#2a3044"/>
+  <path d="M 1 10 A 9 9 0 0 1 10 1 L 1253 1 A 9 9 0 0 1 1262 10 L 1262 34 L 1 34 Z" fill="#161926"/>
+  <line x1="1" y1="34" x2="1262" y2="34" stroke="#252a3c"/>
+  <circle cx="22" cy="17" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="17" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="17" r="6" fill="#27c93f"/>
+  <text x="631.6" y="22.0" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">m-agi // 6:EXP.HARNESS -&gt; 3:SHOW</text>
+  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="18">
+    <text x="16.0" y="63.6" fill="#ff9800" xml:space="preserve">┏</text>
+    <text x="26.8" y="63.6" fill="#ff9800" font-weight="bold" xml:space="preserve"> M-AGI // LOADOUT &lt;custom&gt; CONTEXT: 8941/12000 </text>
+    <text x="534.4" y="63.6" fill="#ff9800" textLength="702.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1236.4" y="63.6" fill="#ff9800" xml:space="preserve">┓</text>
+    <rect x="750.4" y="69.0" width="194.4" height="23.0" fill="#ff9800" shape-rendering="crispEdges"/>
+    <text x="16.0" y="86.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="86.6" fill="#8c96aa" xml:space="preserve">[F1 1:CHAT]</text>
+    <text x="156.4" y="86.6" fill="#8c96aa" xml:space="preserve">[F2 2:MAGI]</text>
+    <text x="286.0" y="86.6" fill="#8c96aa" xml:space="preserve">[F3 3:SETTINGS]</text>
+    <text x="458.8" y="86.6" fill="#8c96aa" xml:space="preserve">[F4 4:GUIDE]</text>
+    <text x="599.2" y="86.6" fill="#8c96aa" xml:space="preserve">[F5 5:EVOLVE]</text>
+    <text x="750.4" y="86.6" fill="#101018" font-weight="bold" xml:space="preserve">[F6 6:EXP.HARNESS]</text>
+    <text x="955.6" y="86.6" fill="#00d8ff" xml:space="preserve">| </text>
+    <text x="977.2" y="86.6" fill="#00e676" font-weight="bold" xml:space="preserve">EVO:ON</text>
+    <text x="1236.4" y="86.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <rect x="242.8" y="92.0" width="86.4" height="23.0" fill="#00d8ff" shape-rendering="crispEdges"/>
+    <text x="16.0" y="109.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="109.6" fill="#8c96aa" xml:space="preserve">[1:CORE]</text>
+    <text x="124.0" y="109.6" fill="#8c96aa" xml:space="preserve">[2:TARGET]</text>
+    <text x="242.8" y="109.6" fill="#101018" font-weight="bold" xml:space="preserve">[3:SHOW]</text>
+    <text x="340.0" y="109.6" fill="#ffd600" xml:space="preserve">| PATH: ~/Projects/my_workflow | CLI: codex </text>
+    <text x="815.2" y="109.6" fill="#00e676" font-weight="bold" xml:space="preserve">[a] Export</text>
+    <text x="1236.4" y="109.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="132.6" fill="#ff9800" xml:space="preserve">┃┏</text>
+    <text x="37.6" y="132.6" fill="#ff9800" font-weight="bold" xml:space="preserve"> 3:SHOW // SUMMARY &amp; APPLY </text>
+    <text x="329.2" y="132.6" fill="#ff9800" textLength="216.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="545.2" y="132.6" fill="#ff9800" xml:space="preserve">┓</text>
+    <text x="556.0" y="132.6" fill="#00d8ff" xml:space="preserve">┏</text>
+    <text x="566.8" y="132.6" fill="#00d8ff" font-weight="bold" xml:space="preserve"> HARNESS OVERVIEW // ИТОГОВАЯ СВОДКА </text>
+    <text x="966.4" y="132.6" fill="#00d8ff" textLength="259.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1225.6" y="132.6" fill="#00d8ff" xml:space="preserve">┓</text>
+    <text x="1236.4" y="132.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <rect x="37.6" y="138.0" width="507.6" height="23.0" fill="#ff9800" shape-rendering="crispEdges"/>
+    <text x="16.0" y="155.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="155.6" fill="#101018" font-weight="bold" xml:space="preserve">[ ▶ APPLY TO PROJECT (Enter / a) ]             </text>
+    <text x="545.2" y="155.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="155.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="155.6" fill="#ff9800" font-weight="bold" xml:space="preserve">КУДА БУДЕТ УСТАНОВЛЕН ХАРНЕСС</text>
+    <text x="1225.6" y="155.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="155.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="178.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="178.6" fill="#00d8ff" xml:space="preserve">Path: ~/Projects/my_workflow                   </text>
+    <text x="545.2" y="178.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="178.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="178.6" fill="#00e676" xml:space="preserve">  Папка проекта : /home/max/Projects/my_workflow</text>
+    <text x="1225.6" y="178.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="178.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="201.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="201.6" fill="#00d8ff" xml:space="preserve">Target CLI: codex                              </text>
+    <text x="545.2" y="201.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="201.6" fill="#00d8ff" xml:space="preserve">┃  Целевой CLI   : codex -&gt; AGENTS.md + .agents/skills/ +</text>
+    <text x="1225.6" y="201.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="201.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="224.6" fill="#ff9800" xml:space="preserve">┃┃Preset: custom                                 ┃</text>
+    <text x="556.0" y="224.6" fill="#00d8ff" xml:space="preserve">┃.agent-workflow/ + .codex/scripts/</text>
+    <text x="1225.6" y="224.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="224.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="247.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="247.6" fill="#ffd600" xml:space="preserve">Tokens: 8941/12000 tok                         </text>
+    <text x="545.2" y="247.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="247.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="247.6" fill="#ffd600" xml:space="preserve">  Сборка и бюджет: &lt;custom&gt; · 8941/12000 tok · Risk: 60 % ·</text>
+    <text x="1225.6" y="247.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="247.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="270.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="270.6" fill="#00e676" xml:space="preserve">Core Skills: 37/37 ON                          </text>
+    <text x="545.2" y="270.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="270.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="270.6" fill="#ffd600" xml:space="preserve">Auto-compact: 75 % · Idle: 1800 sec</text>
+    <text x="1225.6" y="270.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="270.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="293.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="293.6" fill="#ffd600" xml:space="preserve">Packs: нет (только базовый CORE) (0 ON)        </text>
+    <text x="545.2" y="293.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="293.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="293.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="293.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="316.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="316.6" fill="#00d8ff" xml:space="preserve">Rules: 6/6 ON                                  </text>
+    <text x="545.2" y="316.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="316.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="316.6" fill="#ff9800" font-weight="bold" xml:space="preserve">СВОДКА СКИЛЛОВ И ПРАВИЛ</text>
+    <text x="1225.6" y="316.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="316.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="339.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="37.6" y="339.6" fill="#8c96aa" xml:space="preserve">Dry-Run: +0 ~0 -0 (conflicts: 0)               </text>
+    <text x="545.2" y="339.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="339.6" fill="#00d8ff" xml:space="preserve">┃  CORE (37/37): CODE 6/6 · PLAN 5/5 · QUALITY 8/8 · DATA 4/4</text>
+    <text x="1225.6" y="339.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="339.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="362.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="362.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="362.6" fill="#00d8ff" xml:space="preserve">┃· ROLES 5/5 · TEXT 5/5 · GIT 4/4</text>
+    <text x="1225.6" y="362.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="362.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="385.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="385.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="385.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="385.6" fill="#ffd600" xml:space="preserve">  Доп. паки    : нет (только базовый CORE) (0 скиллов)</text>
+    <text x="1225.6" y="385.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="385.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="408.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="408.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="408.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="408.6" fill="#00e676" xml:space="preserve">  Правила (6/6): Plan First, Autonomous Execution,</text>
+    <text x="1225.6" y="408.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="408.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="431.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="431.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="431.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="431.6" fill="#00e676" xml:space="preserve">verify_diff Anti-Cheat Gate, Stop-on-Green Guard, 2-Strike</text>
+    <text x="1225.6" y="431.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="431.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="454.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="454.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="454.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="454.6" fill="#00e676" xml:space="preserve">Hypothesis Reset, Swarm Delegation</text>
+    <text x="1225.6" y="454.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="454.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="477.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="477.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="477.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="477.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="477.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="500.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="500.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="500.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="500.6" fill="#ff9800" font-weight="bold" xml:space="preserve">ПРЕДПРОСМОТР ФАЙЛОВ (+0 создано · ~0 обновлено · -0 удалено ·</text>
+    <text x="1225.6" y="500.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="500.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="523.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="523.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="523.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="523.6" fill="#ff9800" font-weight="bold" xml:space="preserve">!0 конфликтов)</text>
+    <text x="1225.6" y="523.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="523.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="546.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="546.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="546.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1225.6" y="546.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="546.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="569.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="569.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="569.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="569.6" fill="#00e676" font-weight="bold" xml:space="preserve">ГОТОВО К УСТАНОВКЕ</text>
+    <text x="1225.6" y="569.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="569.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="592.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="592.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="592.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="592.6" fill="#ffd600" xml:space="preserve">  Нажми [Enter] на APPLY TO PROJECT (или [a]), затем запускай</text>
+    <text x="1225.6" y="592.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="592.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="615.6" fill="#ff9800" xml:space="preserve">┃┃</text>
+    <text x="545.2" y="615.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="556.0" y="615.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="566.8" y="615.6" fill="#ffd600" xml:space="preserve">`codex` в выбранной папке.</text>
+    <text x="1225.6" y="615.6" fill="#00d8ff" xml:space="preserve">┃</text>
+    <text x="1236.4" y="615.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="638.6" fill="#ff9800" xml:space="preserve">┃┗</text>
+    <text x="37.6" y="638.6" fill="#ff9800" textLength="507.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="545.2" y="638.6" fill="#ff9800" xml:space="preserve">┛</text>
+    <text x="556.0" y="638.6" fill="#00d8ff" xml:space="preserve">┗</text>
+    <text x="566.8" y="638.6" fill="#00d8ff" textLength="658.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1225.6" y="638.6" fill="#00d8ff" xml:space="preserve">┛</text>
+    <text x="1236.4" y="638.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="661.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="26.8" y="661.6" fill="#ffd600" xml:space="preserve">F1-F6:Screen | Tab/Arrows:Nav | Space/Enter:Toggle | a:Apply | SYSTEM READY // NERV TERMINAL</text>
+    <text x="1236.4" y="661.6" fill="#ff9800" xml:space="preserve">┃</text>
+    <text x="16.0" y="684.6" fill="#ff9800" xml:space="preserve">┗</text>
+    <text x="26.8" y="684.6" fill="#ff9800" textLength="1209.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+    <text x="1236.4" y="684.6" fill="#ff9800" xml:space="preserve">┛</text>
   </g>
 </svg>

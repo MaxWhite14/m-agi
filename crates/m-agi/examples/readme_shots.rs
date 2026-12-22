@@ -22,13 +22,13 @@ use ratatui::buffer::{Buffer, Cell};
 use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
-const TERM_W: u16 = 140;
-const TERM_H: u16 = 40;
-const CELL_W: f64 = 8.4;
-const LINE_H: f64 = 18.0;
+const TERM_W: u16 = 114;
+const TERM_H: u16 = 28;
+const CELL_W: f64 = 10.8;
+const LINE_H: f64 = 23.0;
 const PAD_X: f64 = 16.0;
 const PAD_Y: f64 = 12.0;
-const TITLE_H: f64 = 30.0;
+const TITLE_H: f64 = 34.0;
 
 #[derive(Clone, PartialEq, Eq)]
 struct RunStyle {
@@ -180,7 +180,7 @@ fn flush_text_run(
         return;
     }
     let tx = PAD_X + f64::from(start_x) * CELL_W;
-    let ty = TITLE_H + PAD_Y + f64::from(y) * LINE_H + 13.8;
+    let ty = TITLE_H + PAD_Y + f64::from(y) * LINE_H + 17.6;
     let mut attrs = format!(r#"x="{tx:.1}" y="{ty:.1}" fill="{}""#, style.fg);
     if style.bold {
         attrs.push_str(r#" font-weight="bold""#);
@@ -295,25 +295,16 @@ fn buffer_to_svg(buf: &Buffer, pal: ThemePalette, title: &str) -> String {
         r##"  <line x1="1" y1="{TITLE_H:.0}" x2="{:.0}" y2="{TITLE_H:.0}" stroke="#252a3c"/>"##,
         total_w - 1.0
     );
+    let _ = writeln!(svg, r##"  <circle cx="22" cy="17" r="6" fill="#ff5f56"/>"##);
+    let _ = writeln!(svg, r##"  <circle cx="42" cy="17" r="6" fill="#ffbd2e"/>"##);
+    let _ = writeln!(svg, r##"  <circle cx="62" cy="17" r="6" fill="#27c93f"/>"##);
     let _ = writeln!(
         svg,
-        r##"  <circle cx="20" cy="15" r="5.5" fill="#ff5f56"/>"##
+        r##"  <text x="{title_x:.1}" y="22.0" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">{esc_title}</text>"##
     );
     let _ = writeln!(
         svg,
-        r##"  <circle cx="38" cy="15" r="5.5" fill="#ffbd2e"/>"##
-    );
-    let _ = writeln!(
-        svg,
-        r##"  <circle cx="56" cy="15" r="5.5" fill="#27c93f"/>"##
-    );
-    let _ = writeln!(
-        svg,
-        r##"  <text x="{title_x:.1}" y="19.5" text-anchor="middle" fill="#8c96aa" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="12">{esc_title}</text>"##
-    );
-    let _ = writeln!(
-        svg,
-        r#"  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="14">"#
+        r#"  <g font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="18">"#
     );
 
     for y in 0..TERM_H {

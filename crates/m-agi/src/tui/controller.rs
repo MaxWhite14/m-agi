@@ -103,9 +103,41 @@ pub fn handle_key_event(
     key: KeyEvent,
 ) -> bool {
     if key.modifiers.contains(KeyModifiers::CONTROL)
-        && matches!(key.code, KeyCode::Char('c' | 'q' | 'с' | 'С' | 'й' | 'Й'))
+        && matches!(key.code, KeyCode::Char('q' | 'Q' | 'й' | 'Й'))
     {
         return true;
+    }
+    if let Some(choice_yes) = model.exit_confirm {
+        match key.code {
+            KeyCode::Char('y' | 'Y' | 'д' | 'Д') => return true,
+            KeyCode::Char('n' | 'N' | 'т' | 'Т') | KeyCode::Esc => {
+                model.exit_confirm = None;
+                model.status_msg = "EXIT CANCELLED".into();
+            }
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Char('h' | 'l') => {
+                model.exit_confirm = Some(!choice_yes);
+            }
+            KeyCode::Enter => {
+                if choice_yes {
+                    return true;
+                }
+                model.exit_confirm = None;
+                model.status_msg = "EXIT CANCELLED".into();
+            }
+            _ => {}
+        }
+        return false;
+    }
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('c' | 'C' | 'с' | 'С'))
+    {
+        model.exit_confirm = Some(false);
+        model.status_msg = "EXIT? [y:YES · n:NO]".into();
+        return false;
     }
     if model.apply_modal.is_some() {
         handle_apply_modal_key(model, bridge, memory, rt, key);
@@ -1212,7 +1244,7 @@ fn mouse_to_virtual_chat_pos(model: &UiModel, mx: u16, my: u16) -> Option<(usize
 
 /// Handles mouse wheel scrolling, clickable `[IMAGE_N]` / `[PASTE_N]` chips, and multi-page drag+scroll selection.
 pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
-    if model.apply_modal.is_some() || model.theme_picker.is_some() {
+    if model.exit_confirm.is_some() || model.apply_modal.is_some() || model.theme_picker.is_some() {
         return;
     }
     if model.screen != ActiveScreen::Chat {

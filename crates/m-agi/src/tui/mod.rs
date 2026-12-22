@@ -34,7 +34,10 @@ use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
 use ratatui::backend::{CrosstermBackend, TestBackend};
+use ratatui::layout::Rect;
 use ratatui::style::Color;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Clear, Paragraph};
 use ratatui::{Frame, Terminal};
 use tokio::sync::mpsc;
 
@@ -1204,6 +1207,49 @@ pub fn draw_ui(frame: &mut Frame, model: &UiModel) {
     if let Some(ref picker) = model.theme_picker {
         theme::draw_theme_picker_modal(frame, area, picker, &model.config.theme);
     }
+    if let Some(choice_yes) = model.exit_confirm {
+        draw_exit_confirm_modal(frame, area, choice_yes);
+    }
+}
+
+fn draw_exit_confirm_modal(frame: &mut Frame, area: Rect, choice_yes: bool) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(8).clamp(32, 52).min(area.width);
+    let h = 7u16.min(area.height.saturating_sub(2));
+    let popup = Rect::new(
+        area.x + area.width.saturating_sub(w) / 2,
+        area.y + area.height.saturating_sub(h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let yes_style = if choice_yes {
+        theme::badge(pal.crimson)
+    } else {
+        theme::fg(pal.steel)
+    };
+    let no_style = if !choice_yes {
+        theme::badge(pal.neon_green)
+    } else {
+        theme::fg(pal.steel)
+    };
+    let lines = vec![
+        Line::styled("EXIT ?", theme::bold(pal.gold)),
+        Line::raw(""),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(" [ yes (y) ] ", yes_style),
+            Span::raw("   "),
+            Span::styled(" [ no (n) ] ", no_style),
+        ]),
+        Line::styled(
+            "[y] Да · [n / Esc] Нет · [←/→ + Enter]",
+            theme::fg(pal.steel),
+        ),
+    ];
+    let modal = Paragraph::new(lines).block(theme::thick_block(" CONFIRM EXIT ", pal.crimson));
+    frame.render_widget(modal, popup);
 }
 
 /// Renders a headless UI snapshot into a plain text buffer of exact `width` x `height`.

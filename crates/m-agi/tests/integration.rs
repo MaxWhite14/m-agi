@@ -4275,3 +4275,178 @@ fn dynamic_image_counter_per_session_model_and_ctrl_o_thinking_toggle() {
     }
     let _ = fs::remove_dir_all(&ws);
 }
+
+#[test]
+fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_exit_confirm_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let tmp_cfg = ws.join("providers.toml");
+    let prev_cfg = std::env::var_os("M_AGI_CONFIG");
+    std::env::set_var("M_AGI_CONFIG", &tmp_cfg);
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-exit-confirm", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(8);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let cfg = AppConfig::default_with_presets();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+    assert!(ui.exit_confirm.is_none());
+
+    // 1. Ctrl+C opens modal with "no (n)" focused by default, does NOT quit.
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    ));
+    assert_eq!(ui.exit_confirm, Some(false));
+    let modal_snap = render_snapshot(&ui, 120, 30).expect("modal_snap");
+    assert!(
+        modal_snap.contains("EXIT ?")
+            && modal_snap.contains("[ yes (y) ]")
+            && modal_snap.contains("[ no (n) ]"),
+        "expected exit confirmation modal in snapshot:\n{modal_snap}"
+    );
+
+    // 2. Pressing 'n' cancels and closes the modal.
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
+    ));
+    assert!(ui.exit_confirm.is_none());
+
+    // 3. Second Ctrl+C -> Esc closes the modal.
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    ));
+    assert_eq!(ui.exit_confirm, Some(false));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    ));
+    assert!(ui.exit_confirm.is_none());
+
+    // 4. Third Ctrl+C -> Enter while "no" is focused cancels instead of quitting.
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    ));
+    assert_eq!(ui.exit_confirm, Some(false));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert!(ui.exit_confirm.is_none());
+
+    // 5. Russian Ctrl+С opens modal -> Left selects "yes" -> Enter quits (returns true).
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('с'), KeyModifiers::CONTROL),
+    ));
+    assert_eq!(ui.exit_confirm, Some(false));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Left, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.exit_confirm, Some(true));
+    assert!(handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+
+    // 6. Ctrl+C followed by 'y' quits immediately.
+    ui.exit_confirm = None;
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    ));
+    assert!(handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+    ));
+
+    // 7. Ctrl+Q quits immediately without opening the modal.
+    ui.exit_confirm = None;
+    assert!(handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+    ));
+    assert!(ui.exit_confirm.is_none());
+
+    match prev_cfg {
+        Some(v) => std::env::set_var("M_AGI_CONFIG", v),
+        None => std::env::remove_var("M_AGI_CONFIG"),
+    }
+    let _ = fs::remove_dir_all(&ws);
+}
