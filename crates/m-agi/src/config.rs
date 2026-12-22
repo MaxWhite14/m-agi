@@ -324,8 +324,8 @@ impl AppConfig {
                 "zcode",
                 "ZCode CLI (GLM)",
                 "zcode",
-                &["-p", "{prompt}"],
-                CliProtocol::PlainCli,
+                &["-p", "{prompt}", "--output-format", "stream-json"],
+                CliProtocol::ZcodeStreamJson,
                 (
                     "glm-4.5",
                     &["glm-4.5", "glm-4.5-air", "glm-4-plus", "glm-z1-air"],
@@ -471,8 +471,8 @@ impl AppConfig {
             ),
             api_preset(
                 "glm",
-                "GLM (Zhipu) API",
-                "https://open.bigmodel.cn/api/paas/v4",
+                "GLM (Z.AI / Zhipu) API",
+                "https://api.z.ai/api/paas/v4",
                 "ZHIPU_API_KEY",
                 HttpWireFormat::OpenAiCompat,
                 (
@@ -637,8 +637,16 @@ impl AppConfig {
                         .map(String::from)
                         .collect();
                 }
-                "zcode" if p.cli_args.is_empty() => {
-                    p.cli_args = ["-p", "{prompt}"].into_iter().map(String::from).collect();
+                "zcode" => {
+                    if p.cli_args.is_empty() || p.cli_args == ["-p", "{prompt}"] {
+                        p.cli_args = ["-p", "{prompt}", "--output-format", "stream-json"]
+                            .into_iter()
+                            .map(String::from)
+                            .collect();
+                    }
+                    if matches!(p.cli_protocol, None | Some(CliProtocol::PlainCli)) {
+                        p.cli_protocol = Some(CliProtocol::ZcodeStreamJson);
+                    }
                 }
                 _ => {}
             }
@@ -742,6 +750,19 @@ impl AppConfig {
             return false;
         };
         apply_model_to_profile(profile, model);
+        true
+    }
+
+    /// Updates `base_url` for `provider_id`; returns `false` if `base_url` is empty or provider is missing.
+    pub fn set_provider_base_url(&mut self, provider_id: &str, base_url: &str) -> bool {
+        let trimmed = base_url.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let Some(profile) = self.providers.iter_mut().find(|p| p.id == provider_id) else {
+            return false;
+        };
+        profile.base_url = Some(trimmed.to_string());
         true
     }
 
@@ -890,15 +911,169 @@ impl AppConfig {
     }
 }
 
-/// Resolves the runtime API key from the environment variable named by `api_key_env`.
-pub fn resolve_api_key(profile: &ProviderProfile) -> Option<String> {
+/// Resolves the default `secrets.toml` path from `M_AGI_SECRETS` or beside `providers.toml`.
+pub fn default_secrets_path() -> Option<PathBuf> {
+    if let Some(explicit) = std::env::var_os("M_AGI_SECRETS").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(explicit));
+    }
+    let mut path = AppConfig::default_config_path()?;
+    path.set_file_name("secrets.toml");
+    Some(path)
+}
+
+/// Returns accepted environment variable aliases for known API key names.
+pub fn api_key_env_aliases(primary: &str) -> &'static [&'static str] {
+    match primary {
+        "ZHIPU_API_KEY" => &["ZHIPU_API_KEY", "ZAI_API_KEY", "GLM_API_KEY"],
+        "GEMINI_API_KEY" => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        _ => &[],
+    }
+}
+
+/// Masks an API key for display without exposing the full secret.
+pub fn mask_api_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let count = trimmed.chars().count();
+    if count <= 8 {
+        return "••••••••".to_string();
+    }
+    let prefix: String = trimmed.chars().take(4).collect();
+    let suffix: String = trimmed.chars().skip(count - 4).collect();
+    format!("{prefix}••••{suffix}")
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct SecretsFile {
+    #[serde(default)]
+    api_keys: std::collections::BTreeMap<String, String>,
+}
+
+fn load_secrets_file(path: &Path) -> SecretsFile {
+    if !path.is_file() {
+        return SecretsFile::default();
+    }
+    let Ok(raw) = fs::read_to_string(path) else {
+        return SecretsFile::default();
+    };
+    toml::from_str(&raw).unwrap_or_default()
+}
+
+/// Loads saved API keys from `secrets.toml`, returning an empty map if missing or unreadable.
+pub fn load_saved_api_keys() -> std::collections::BTreeMap<String, String> {
+    let Some(path) = default_secrets_path() else {
+        return std::collections::BTreeMap::new();
+    };
+    load_secrets_file(&path).api_keys
+}
+
+/// Saves or removes an API key entry in `secrets.toml` with `0600` Unix permissions.
+pub fn save_api_key(env_var: &str, value: &str) -> Result<(), String> {
+    let path = default_secrets_path().ok_or_else(|| "secrets path unavailable".to_string())?;
+    let key = env_var.trim();
+    if key.is_empty() {
+        return Err("API key env var name cannot be empty".to_string());
+    }
+    let mut file = load_secrets_file(&path);
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        file.api_keys.remove(key);
+    } else {
+        file.api_keys.insert(key.to_string(), trimmed.to_string());
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create secrets dir {}: {e}", parent.display()))?;
+    }
+    let body =
+        toml::to_string_pretty(&file).map_err(|e| format!("failed to serialize secrets: {e}"))?;
+    fs::write(&path, body)
+        .map_err(|e| format!("failed to write secrets {}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("failed to set secrets permissions {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+enum ApiKeyOrigin {
+    Saved,
+    Env(String),
+}
+
+fn resolve_api_key_with_origin(profile: &ProviderProfile) -> Option<(ApiKeyOrigin, String)> {
     let var_name = profile.api_key_env.as_deref()?.trim();
     if var_name.is_empty() {
         return None;
     }
-    std::env::var(var_name)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
+    let aliases = api_key_env_aliases(var_name);
+    let single = [var_name];
+    let candidates: &[&str] = if aliases.is_empty() { &single } else { aliases };
+
+    let saved = load_saved_api_keys();
+    for cand in candidates {
+        if let Some(val) = saved.get(*cand) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some((ApiKeyOrigin::Saved, trimmed.to_string()));
+            }
+        }
+    }
+    for cand in candidates {
+        if let Ok(val) = std::env::var(cand) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some((ApiKeyOrigin::Env((*cand).to_string()), trimmed.to_string()));
+            }
+        }
+    }
+    None
+}
+
+/// Resolves the runtime API key from `secrets.toml` or environment variable aliases.
+pub fn resolve_api_key(profile: &ProviderProfile) -> Option<String> {
+    resolve_api_key_with_origin(profile).map(|(_, val)| val)
+}
+
+/// Returns a masked status label describing where `profile`'s API key was resolved from.
+pub fn api_key_source_label(profile: &ProviderProfile) -> Option<String> {
+    resolve_api_key_with_origin(profile).map(|(origin, val)| match origin {
+        ApiKeyOrigin::Saved => format!("saved ({})", mask_api_key(&val)),
+        ApiKeyOrigin::Env(cand) => format!("env {cand} ({})", mask_api_key(&val)),
+    })
+}
+
+/// Returns `(login_args, install_hint)` for interactive CLI subscription authentication.
+pub fn subscription_auth_spec(provider_id: &str) -> (&'static [&'static str], &'static str) {
+    match provider_id {
+        "agy" => (
+            &["login"],
+            "Установите Antigravity CLI (`agy`) и добавьте в PATH",
+        ),
+        "claude" => (
+            &["login"],
+            "npm i -g @anthropic-ai/claude-code && claude login",
+        ),
+        "codex" => (&["login"], "npm i -g @openai/codex && codex login"),
+        "opencode" => (
+            &["auth", "login"],
+            "curl -fsSL https://opencode.ai/install | bash && opencode auth login",
+        ),
+        "zcode" => (
+            &["login"],
+            "Установите ZCode CLI (`zcode`) и выполните zcode login",
+        ),
+        "gemini" => (&[], "npm i -g @google/gemini-cli && gemini"),
+        "hermes" => (
+            &["login"],
+            "Установите Hermes CLI (`hermes`) и выполните hermes login",
+        ),
+        _ => (
+            &["login"],
+            "Установите CLI провайдера и добавьте его в PATH",
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -1022,6 +1197,7 @@ mod tests {
         }
         if let Some(p) = legacy.providers.iter_mut().find(|p| p.id == "zcode") {
             p.cli_args.clear();
+            p.cli_protocol = Some(CliProtocol::PlainCli);
         }
 
         let path = std::env::temp_dir().join(format!("m_agi_legacy_{}.toml", std::process::id()));
@@ -1067,7 +1243,11 @@ mod tests {
         );
         assert_eq!(
             upgraded.provider("zcode").expect("zcode").cli_args,
-            ["-p", "{prompt}"]
+            ["-p", "{prompt}", "--output-format", "stream-json"]
+        );
+        assert_eq!(
+            upgraded.provider("zcode").expect("zcode").cli_protocol,
+            Some(CliProtocol::ZcodeStreamJson)
         );
     }
 
@@ -1232,5 +1412,156 @@ context_window = 1000000
         assert_eq!(cfg.roles.developer, "agy");
         assert_eq!(cfg.roles.checker, "ollama@qwen3.8-35b");
         assert!(cfg.role_is_inherited(OrchestrationRole::Reviewer));
+    }
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvGuard {
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+        temp_files: Vec<PathBuf>,
+    }
+
+    impl EnvGuard {
+        fn new(keys: &[&'static str]) -> Self {
+            let saved = keys.iter().map(|&k| (k, std::env::var_os(k))).collect();
+            for &k in keys {
+                std::env::remove_var(k);
+            }
+            Self {
+                saved,
+                temp_files: Vec::new(),
+            }
+        }
+
+        fn temp_secrets_path(&mut self, tag: &str) -> PathBuf {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let path = std::env::temp_dir().join(format!(
+                "m_agi_secrets_{tag}_{}_{nanos}.toml",
+                std::process::id()
+            ));
+            self.temp_files.push(path.clone());
+            path
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            for (k, v) in self.saved.drain(..) {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+            for path in self.temp_files.drain(..) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    #[test]
+    fn secrets_save_resolve_mask_and_permissions() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = EnvGuard::new(&[
+            "M_AGI_SECRETS",
+            "M_AGI_CONFIG",
+            "ZHIPU_API_KEY",
+            "ZAI_API_KEY",
+            "GLM_API_KEY",
+        ]);
+        let secrets_path = guard.temp_secrets_path("roundtrip");
+        std::env::set_var("M_AGI_SECRETS", &secrets_path);
+
+        let cfg = AppConfig::default_with_presets();
+        let glm = cfg.provider("glm").expect("glm preset");
+        assert!(resolve_api_key(glm).is_none());
+        assert!(api_key_source_label(glm).is_none());
+
+        let secret = format!("{}{}", "zai-test-", "1234567890abcd");
+        save_api_key("ZHIPU_API_KEY", &format!("  {secret}  ")).expect("save secret");
+
+        assert_eq!(resolve_api_key(glm).as_deref(), Some(secret.as_str()));
+        let label = api_key_source_label(glm).expect("source label");
+        assert_eq!(label, "saved (zai-••••abcd)");
+        assert!(!label.contains(&secret));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&secrets_path)
+                .expect("secrets metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        save_api_key("ZHIPU_API_KEY", "   ").expect("clear secret");
+        assert!(resolve_api_key(glm).is_none());
+        assert!(api_key_source_label(glm).is_none());
+    }
+
+    #[test]
+    fn glm_default_endpoint_and_env_aliases() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = EnvGuard::new(&[
+            "M_AGI_SECRETS",
+            "M_AGI_CONFIG",
+            "ZHIPU_API_KEY",
+            "ZAI_API_KEY",
+            "GLM_API_KEY",
+        ]);
+        let secrets_path = guard.temp_secrets_path("aliases");
+        std::env::set_var("M_AGI_SECRETS", &secrets_path);
+
+        let cfg = AppConfig::default_with_presets();
+        let glm = cfg.provider("glm").expect("glm preset");
+        assert_eq!(
+            glm.base_url.as_deref(),
+            Some("https://api.z.ai/api/paas/v4")
+        );
+
+        let glm_key = "glm-env-key-9988";
+        std::env::set_var("GLM_API_KEY", glm_key);
+        assert_eq!(resolve_api_key(glm).as_deref(), Some(glm_key));
+        assert_eq!(
+            api_key_source_label(glm).as_deref(),
+            Some("env GLM_API_KEY (glm-••••9988)")
+        );
+
+        let zai_key = "zai-env-key-7766";
+        std::env::set_var("ZAI_API_KEY", zai_key);
+        assert_eq!(resolve_api_key(glm).as_deref(), Some(zai_key));
+        assert_eq!(
+            api_key_source_label(glm).as_deref(),
+            Some("env ZAI_API_KEY (zai-••••7766)")
+        );
+    }
+
+    #[test]
+    fn set_provider_base_url_updates_and_rejects_empty() {
+        let mut cfg = AppConfig::default_with_presets();
+        assert!(!cfg.set_provider_base_url("glm", "   "));
+        assert!(!cfg.set_provider_base_url("nonexistent", "https://example.com/v1"));
+        assert_eq!(
+            cfg.provider("glm").and_then(|p| p.base_url.as_deref()),
+            Some("https://api.z.ai/api/paas/v4")
+        );
+
+        assert!(cfg.set_provider_base_url("glm", "  https://open.bigmodel.cn/api/paas/v4  "));
+        assert_eq!(
+            cfg.provider("glm").and_then(|p| p.base_url.as_deref()),
+            Some("https://open.bigmodel.cn/api/paas/v4")
+        );
+    }
+
+    #[test]
+    fn mask_api_key_handles_short_and_normal_keys() {
+        assert_eq!(mask_api_key(""), "••••••••");
+        assert_eq!(mask_api_key("  abcd1234  "), "••••••••");
+        assert_eq!(mask_api_key("sk-1234567890"), "sk-1••••7890");
+        assert_eq!(mask_api_key("  αβγδ12345ωψχφ  "), "αβγδ••••ωψχφ");
     }
 }

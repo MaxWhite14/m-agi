@@ -150,6 +150,32 @@ pub enum ModelsNav {
     },
 }
 
+/// Masked API-key entry modal inside `3:SETTINGS -> 4:MODELS` (`[a]` on an API provider).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiKeyInputModal {
+    pub provider_id: String,
+    pub provider_label: String,
+    pub env_var: String,
+    pub buffer: String,
+}
+
+/// Base-URL editor modal inside `3:SETTINGS -> 4:MODELS` (`[u]` on an API or Offline provider).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaseUrlInputModal {
+    pub provider_id: String,
+    pub provider_label: String,
+    pub buffer: String,
+}
+
+/// Deferred interactive subscription CLI login executed while the TUI is temporarily suspended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingTerminalAuth {
+    pub provider_id: String,
+    pub binary: String,
+    pub args: Vec<String>,
+    pub display_cmd: String,
+}
+
 /// Ranked model/provider match used by `4:MODELS` live search and `[i]` autocomplete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSearchHit {
@@ -201,21 +227,22 @@ pub fn score_model_query(
     if id_low == q {
         score += 1000;
     }
-    if id_low.starts_with(&q) {
-        score += 600;
-    }
     let after_at = id_low.split_once('@').map(|(_, m)| m);
     let after_slash = id_low.rsplit_once('/').map(|(_, m)| m);
-    if after_at.is_some_and(|m| m.starts_with(&q)) || after_slash.is_some_and(|m| m.starts_with(&q))
-    {
-        score += 450;
+    let model_prefix = after_at.is_some_and(|m| m.starts_with(&q))
+        || after_slash.is_some_and(|m| m.starts_with(&q));
+    if id_low.starts_with(&q) || model_prefix {
+        score += 500;
     }
     if id_low.contains(&q) {
         score += 250;
     }
     score += if all_substr { 120 } else { 40 };
     if ready {
-        score += 80;
+        score += 350;
+    }
+    if candidate_label.trim_start().starts_with("[SUB]") {
+        score += 120;
     }
     score -= candidate_id.len().min(60) as i32;
     Some(score)
@@ -609,6 +636,9 @@ pub struct UiModel {
     pub models_nav: ModelsNav,
     pub models_search: Option<String>,
     pub custom_model_input: Option<String>,
+    pub api_key_input: Option<ApiKeyInputModal>,
+    pub base_url_input: Option<BaseUrlInputModal>,
+    pub pending_terminal_auth: Option<PendingTerminalAuth>,
     pub guide_chapter: usize,
     pub guide_scroll: u16,
     pub evolve_enabled: bool,
@@ -738,6 +768,9 @@ impl UiModel {
             models_nav: ModelsNav::Folders,
             models_search: None,
             custom_model_input: None,
+            api_key_input: None,
+            base_url_input: None,
+            pending_terminal_auth: None,
             guide_chapter: 0,
             guide_scroll: 0,
             evolve_enabled: true,
@@ -844,23 +877,50 @@ impl UiModel {
         hits
     }
 
+    fn provider_category_tag(cat: ProviderCategory) -> &'static str {
+        match cat {
+            ProviderCategory::SubscriptionCli => "[SUB]",
+            ProviderCategory::ApiToken => "[API]",
+            ProviderCategory::LocalModel => "[LOCAL]",
+        }
+    }
+
     /// Returns `(spec_id, description)` pairs for `/model ` slash-command autocomplete.
     pub fn provider_autocomplete_specs(&self) -> Vec<(String, String)> {
+        let mut ordered = Vec::with_capacity(self.config.providers.len());
+        for cat in [
+            ProviderCategory::SubscriptionCli,
+            ProviderCategory::ApiToken,
+            ProviderCategory::LocalModel,
+        ] {
+            let cat_tag = Self::provider_category_tag(cat);
+            for pass_ready in [true, false] {
+                for p in &self.config.providers {
+                    if p.category != cat {
+                        continue;
+                    }
+                    let ready = self.is_provider_ready(&p.id);
+                    if ready == pass_ready {
+                        let suffix = if ready { "" } else { " [UNSET]" };
+                        ordered.push((p, cat_tag, suffix));
+                    }
+                }
+            }
+        }
+
         let mut out = Vec::new();
-        for pass_ready in [true, false] {
-            for p in &self.config.providers {
-                let ready = self.is_provider_ready(&p.id);
-                if ready != pass_ready {
-                    continue;
-                }
-                let suffix = if ready { "" } else { " [UNSET]" };
-                out.push((p.id.clone(), format!("{} · {}{suffix}", p.label, p.model)));
-                for m in &p.available_models {
-                    out.push((
-                        format!("{}@{m}", p.id),
-                        format!("{} · {m}{suffix}", p.label),
-                    ));
-                }
+        for &(p, cat_tag, suffix) in &ordered {
+            out.push((
+                p.id.clone(),
+                format!("{cat_tag} {} · {}{suffix}", p.label, p.model),
+            ));
+        }
+        for &(p, cat_tag, suffix) in &ordered {
+            for m in &p.available_models {
+                out.push((
+                    format!("{}@{m}", p.id),
+                    format!("{cat_tag} {} · {m}{suffix}", p.label),
+                ));
             }
         }
         out
@@ -1559,5 +1619,82 @@ mod tests {
 
         model.active_session_model = Some("OpenAI::o3".into());
         assert_eq!(model.effective_chat_provider_spec(), "OpenAI::o3");
+    }
+
+    #[test]
+    fn provider_autocomplete_specs_orders_providers_before_models_with_tags() {
+        let model = test_ui_model();
+        let specs = model.provider_autocomplete_specs();
+        let first_model_idx = specs
+            .iter()
+            .position(|(id, _)| id.contains('@'))
+            .expect("model-level entries");
+        assert!(
+            first_model_idx >= 3,
+            "expected multiple provider-level entries before first '@'"
+        );
+        assert!(specs[..first_model_idx]
+            .iter()
+            .all(|(id, _)| !id.contains('@')));
+        assert!(specs.iter().any(|(_, desc)| desc.starts_with("[SUB] ")));
+        assert!(specs.iter().any(|(_, desc)| desc.starts_with("[API] ")));
+        assert!(specs.iter().any(|(_, desc)| desc.starts_with("[LOCAL] ")));
+
+        let first_api_provider = specs[..first_model_idx]
+            .iter()
+            .position(|(_, desc)| desc.starts_with("[API] "))
+            .expect("api provider");
+        let last_sub_provider = specs[..first_model_idx]
+            .iter()
+            .rposition(|(_, desc)| desc.starts_with("[SUB] "))
+            .expect("sub provider");
+        assert!(last_sub_provider < first_api_provider);
+    }
+
+    #[test]
+    fn score_model_query_prefers_ready_sub_over_api_and_keeps_prefix_queries() {
+        let sub_ready = score_model_query(
+            "glm",
+            "zcode@glm-5.4",
+            "[SUB] ZCode CLI (GLM) · glm-5.4",
+            true,
+        )
+        .expect("sub ready");
+        let api_ready = score_model_query("glm", "glm@glm-5.4", "[API] GLM (Z.AI) · glm-5.4", true)
+            .expect("api ready");
+        let api_unset = score_model_query(
+            "glm",
+            "glm@glm-5.4",
+            "[API] GLM (Z.AI) · glm-5.4 [UNSET]",
+            false,
+        )
+        .expect("api unset");
+        assert!(sub_ready > api_ready);
+        assert!(sub_ready > api_unset);
+        assert!(api_ready > api_unset);
+
+        assert!(score_model_query("api glm", "glm@glm-5.4", "[API] GLM", true).is_some());
+        assert!(score_model_query("api glm", "zcode@glm-5.4", "[SUB] ZCode", true).is_none());
+
+        let agy_provider =
+            score_model_query("ag", "agy", "[SUB] Antigravity · flash", true).expect("ag -> agy");
+        let agy_model = score_model_query(
+            "ag",
+            "agy@Gemini Carbon (High)",
+            "[SUB] Antigravity · Gemini Carbon (High)",
+            true,
+        )
+        .expect("ag -> agy model");
+        assert!(agy_provider > agy_model);
+
+        let agy_orch = score_model_query(
+            "agy orch",
+            "agy@Orchestrator (Neon)",
+            "[SUB] Antigravity · Orchestrator (Neon)",
+            true,
+        )
+        .expect("agy orch");
+        assert!(score_model_query("agy orch", "agy", "[SUB] Antigravity · flash", true).is_none());
+        assert!(agy_orch > 0);
     }
 }

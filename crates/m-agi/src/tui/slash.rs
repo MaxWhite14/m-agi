@@ -49,6 +49,12 @@ pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
         false,
     ),
     (
+        "/auth",
+        "",
+        "Авторизация в подписки и настройка API-ключей (F3 -> 4)",
+        false,
+    ),
+    (
         "/shortcuts",
         "",
         "Открыть настройку и запись горячих клавиш чата до 3 кнопок (F3 -> 3:SHORTCUTS)",
@@ -203,8 +209,12 @@ pub fn match_slash_suggestions(
         let reset_matches = "reset".starts_with(&q_lower) || "default".starts_with(&q_lower);
         let max_providers = if reset_matches { 11 } else { 12 };
         let mut out: Vec<SlashSuggestion> = if q.is_empty() {
+            let has_provider_rows = provider_specs
+                .iter()
+                .any(|(spec_id, _)| !spec_id.contains('@'));
             provider_specs
                 .iter()
+                .filter(|(spec_id, _)| !has_provider_rows || !spec_id.contains('@'))
                 .take(max_providers)
                 .map(|(spec_id, label)| SlashSuggestion {
                     replacement: format!("/model {spec_id}"),
@@ -357,19 +367,25 @@ mod tests {
     #[test]
     fn root_slash_and_prefixes_match() {
         let all = match_slash_suggestions("/", &[]);
-        assert_eq!(all.len(), 19);
+        assert_eq!(all.len(), 20);
         assert_eq!(all[0].display_cmd, "/model");
         assert_eq!(all[3].display_cmd, "/evolve");
         assert_eq!(all[4].display_cmd, "/harness");
         assert_eq!(all[5].display_cmd, "/settings");
-        assert_eq!(all[6].display_cmd, "/shortcuts");
-        assert_eq!(all[7].display_cmd, "/themes");
-        assert_eq!(all[8].display_cmd, "/paste");
-        assert_eq!(all[9].display_cmd, "/image");
-        assert_eq!(all[10].display_cmd, "/copy");
-        assert_eq!(all[16].display_cmd, "/new");
-        assert_eq!(all[17].display_cmd, "/close");
-        assert_eq!(all[18].display_cmd, "/quit");
+        assert_eq!(all[6].display_cmd, "/auth");
+        assert_eq!(all[7].display_cmd, "/shortcuts");
+        assert_eq!(all[8].display_cmd, "/themes");
+        assert_eq!(all[9].display_cmd, "/paste");
+        assert_eq!(all[10].display_cmd, "/image");
+        assert_eq!(all[11].display_cmd, "/copy");
+        assert_eq!(all[17].display_cmd, "/new");
+        assert_eq!(all[18].display_cmd, "/close");
+        assert_eq!(all[19].display_cmd, "/quit");
+
+        let au = match_slash_suggestions("/au", &[]);
+        assert_eq!(au.len(), 1);
+        assert_eq!(au[0].display_cmd, "/auth");
+        assert_eq!(apply_tab_autocomplete("/au", 0, &[]), Some("/auth".into()));
 
         let st = match_slash_suggestions("/set", &[]);
         assert_eq!(st.len(), 1);
@@ -461,5 +477,43 @@ mod tests {
         let ranked = match_slash_suggestions("/model agy carb", &specs);
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].replacement, "/model agy@Gemini Carbon (High)");
+    }
+
+    #[test]
+    fn model_empty_query_prioritizes_provider_overview_with_sub_badges() {
+        let mut specs = vec![
+            ("agy".to_string(), "[SUB] Antigravity CLI · pro".to_string()),
+            ("zcode".to_string(), "[SUB] ZCode · glm-4.7".to_string()),
+            (
+                "claude".to_string(),
+                "[SUB] Claude Code · sonnet".to_string(),
+            ),
+            (
+                "glm".to_string(),
+                "[API] Zhipu GLM · glm-4.7 [UNSET]".to_string(),
+            ),
+        ];
+        for i in 1..=20 {
+            specs.push((format!("agy@m{i}"), format!("[SUB] Antigravity CLI · m{i}")));
+        }
+
+        let empty = match_slash_suggestions("/model ", &specs);
+        let cmds: Vec<&str> = empty.iter().map(|s| s.display_cmd.as_str()).collect();
+        assert_eq!(
+            cmds,
+            vec![
+                "/model agy",
+                "/model zcode",
+                "/model claude",
+                "/model glm",
+                "/model reset",
+            ]
+        );
+        assert!(empty[0].description_ru.starts_with("[SUB]"));
+        assert!(empty[3].description_ru.starts_with("[API]"));
+
+        let sub = match_slash_suggestions("/model sub", &specs);
+        assert!(!sub.is_empty());
+        assert!(sub.iter().all(|s| s.description_ru.contains("[SUB]")));
     }
 }

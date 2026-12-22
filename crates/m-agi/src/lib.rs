@@ -85,6 +85,7 @@ pub enum CliProtocol {
     AgyStreamJson,
     ClaudeStreamJson,
     CodexJson,
+    ZcodeStreamJson,
     AcpStdio,
     PlainCli,
 }

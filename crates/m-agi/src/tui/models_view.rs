@@ -3,10 +3,11 @@
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::config::OrchestrationRole;
+use crate::provider::ProviderStatus;
 use crate::ProviderCategory;
 
 use super::state::{ghost_hint_suffix, model_folder_defs, ModelSearchHit, ModelsNav, UiModel};
@@ -360,15 +361,23 @@ fn draw_models_picker(frame: &mut Frame, area: Rect, model: &UiModel, role: Orch
 
     let hint_idx = left_split.len() - 1;
     frame.render_widget(
-        Paragraph::new(Line::styled(
-            "[/] Search & Autocomplete | [Tab] Complete | [Enter] Assign Role | [r] Sync Live Models | [i] Custom | [←/Esc] Back",
-            Style::default().fg(gold),
-        ))
-        .wrap(Wrap { trim: false }),
+        Paragraph::new(vec![
+            Line::styled(
+                "[/] Search | [a] Auth/Key | [u] URL | [i] Custom",
+                Style::default().fg(gold),
+            ),
+            Line::styled(
+                "[Enter] Select | [r] Sync Live Models | [←/Esc] Back",
+                Style::default().fg(gold),
+            ),
+        ]),
         left_split[hint_idx],
     );
 
-    let right_split = Layout::vertical([Constraint::Length(9), Constraint::Min(4)]).split(cols[1]);
+    let focused = focused_provider_status(model, selected, search_hits.as_deref());
+    let right_top_height = if focused.is_some() { 11 } else { 9 };
+    let right_split =
+        Layout::vertical([Constraint::Length(right_top_height), Constraint::Min(4)]).split(cols[1]);
     let head_display = match model.config.resolve_role(OrchestrationRole::Head) {
         Some(p) => format!("{} ({})", p.id, p.model),
         None => model.config.active_provider.clone(),
@@ -392,6 +401,9 @@ fn draw_models_picker(frame: &mut Frame, area: Rect, model: &UiModel, role: Orch
             format!("TARGET {} -> {pid} ({mdl})", role.label()),
             Style::default().fg(gold).add_modifier(Modifier::BOLD),
         ));
+    }
+    if let Some(st) = focused {
+        append_provider_detail_lines(&mut routing_lines, model, st);
     }
     let routing = Paragraph::new(routing_lines)
         .block(theme::thick_block(" MAGI COUNCIL ROUTING ", amber))
@@ -428,6 +440,13 @@ fn draw_models_picker(frame: &mut Frame, area: Rect, model: &UiModel, role: Orch
         ))
         .wrap(Wrap { trim: false });
     frame.render_widget(recall_box, right_split[1]);
+
+    if let Some(ref m) = model.api_key_input {
+        draw_api_key_modal(frame, area, m);
+    }
+    if let Some(ref m) = model.base_url_input {
+        draw_base_url_modal(frame, area, m);
+    }
 }
 
 fn provider_model_items(
@@ -656,7 +675,7 @@ fn build_left_pane(
                     } else {
                         ("OFFLINE/UNSET", crimson)
                     };
-                    ListItem::new(Line::from(vec![
+                    let mut spans = vec![
                         Span::styled(
                             active_mark,
                             Style::default().fg(amber).add_modifier(Modifier::BOLD),
@@ -674,7 +693,44 @@ fn build_left_pane(
                             format!("({} models)", st.profile.available_models.len()),
                             Style::default().fg(steel),
                         ),
-                    ]))
+                    ];
+                    match st.profile.category {
+                        ProviderCategory::ApiToken => {
+                            if let Some(src) = crate::config::api_key_source_label(&st.profile) {
+                                spans.push(Span::styled(
+                                    format!(" [{src}]"),
+                                    Style::default().fg(neon_green).add_modifier(Modifier::DIM),
+                                ));
+                            } else {
+                                spans.push(Span::styled(
+                                    " [a: API Key]",
+                                    Style::default().fg(gold).add_modifier(Modifier::DIM),
+                                ));
+                            }
+                        }
+                        ProviderCategory::SubscriptionCli => {
+                            if st.ready {
+                                spans.push(Span::styled(
+                                    " [a: Login]",
+                                    Style::default().fg(neon_green).add_modifier(Modifier::DIM),
+                                ));
+                            } else {
+                                spans.push(Span::styled(
+                                    " [a: Install hint]",
+                                    Style::default().fg(steel).add_modifier(Modifier::DIM),
+                                ));
+                            }
+                        }
+                        ProviderCategory::LocalModel => {
+                            if let Some(url) = &st.profile.base_url {
+                                spans.push(Span::styled(
+                                    format!(" {url} [u: URL]"),
+                                    Style::default().fg(steel).add_modifier(Modifier::DIM),
+                                ));
+                            }
+                        }
+                    }
+                    ListItem::new(Line::from(spans))
                 })
                 .collect();
             (title, items)
@@ -722,4 +778,190 @@ fn routing_line(label: &str, provider_spec: &str, model: &UiModel) -> Line<'stat
             Style::default().fg(pal.cyan),
         ),
     ])
+}
+
+fn focused_provider_status<'a>(
+    model: &'a UiModel,
+    selected: Option<usize>,
+    search_hits: Option<&[ModelSearchHit]>,
+) -> Option<&'a ProviderStatus> {
+    match &model.models_nav {
+        ModelsNav::Folders => None,
+        ModelsNav::Providers(cat) => {
+            if let Some(hits) = search_hits {
+                let hit = selected.and_then(|idx| hits.get(idx))?;
+                return model
+                    .providers
+                    .iter()
+                    .find(|st| st.profile.id == hit.provider_id);
+            }
+            let cat_providers: Vec<&ProviderStatus> = model
+                .providers
+                .iter()
+                .filter(|st| st.profile.category == *cat)
+                .collect();
+            let idx = selected?;
+            cat_providers.get(idx).copied()
+        }
+        ModelsNav::ProviderModels { provider_id, .. } => model
+            .providers
+            .iter()
+            .find(|st| st.profile.id == *provider_id),
+    }
+}
+
+fn append_provider_detail_lines(
+    lines: &mut Vec<Line<'static>>,
+    model: &UiModel,
+    st: &ProviderStatus,
+) {
+    let pal = theme::palette();
+    let profile = model.config.provider(&st.profile.id).unwrap_or(&st.profile);
+    match profile.category {
+        ProviderCategory::ApiToken => {
+            let url = profile.base_url.as_deref().unwrap_or("—");
+            lines.push(Line::styled(
+                format!("URL: {url}"),
+                Style::default().fg(pal.cyan),
+            ));
+            let (key_text, key_color) = match crate::config::api_key_source_label(profile) {
+                Some(src) => (format!("Key: {src}"), pal.neon_green),
+                None => ("Key: не задан (нажми [a])".to_string(), pal.gold),
+            };
+            lines.push(Line::styled(key_text, Style::default().fg(key_color)));
+        }
+        ProviderCategory::SubscriptionCli => {
+            let binary = profile.cli_binary.as_deref().unwrap_or(&profile.id);
+            if st.ready {
+                lines.push(Line::styled(
+                    format!("CLI: {binary} · [a] интерактивный вход"),
+                    Style::default().fg(pal.neon_green),
+                ));
+            } else {
+                let (_, install_hint) = crate::config::subscription_auth_spec(&profile.id);
+                lines.push(Line::styled(
+                    format!("CLI: {binary} · {install_hint}"),
+                    Style::default().fg(pal.steel),
+                ));
+            }
+        }
+        ProviderCategory::LocalModel => {
+            let url = profile.base_url.as_deref().unwrap_or("—");
+            lines.push(Line::styled(
+                format!("URL: {url} · [u] изменить"),
+                Style::default().fg(pal.cyan),
+            ));
+        }
+    }
+}
+
+fn centered_modal_rect(area: Rect, max_w: u16, height: u16) -> Option<Rect> {
+    let w = area.width.saturating_sub(6).clamp(36, max_w);
+    let h = height.min(area.height.saturating_sub(2)).max(6);
+    if area.width < 36 || area.height < 6 {
+        return None;
+    }
+    Some(Rect::new(
+        area.x + (area.width.saturating_sub(w)) / 2,
+        area.y + (area.height.saturating_sub(h)) / 2,
+        w,
+        h,
+    ))
+}
+
+fn draw_api_key_modal(frame: &mut Frame, area: Rect, modal: &super::state::ApiKeyInputModal) {
+    let Some(popup) = centered_modal_rect(area, 86, 10) else {
+        return;
+    };
+    let pal = theme::palette();
+    frame.render_widget(Clear, popup);
+
+    let aliases = crate::config::api_key_env_aliases(&modal.env_var);
+    let env_display = if aliases.is_empty() {
+        modal.env_var.clone()
+    } else {
+        aliases.join(" / ")
+    };
+    let input_preview = if modal.buffer.is_empty() {
+        "> (введите или вставьте ключ Ctrl+V)_".to_string()
+    } else {
+        format!(
+            "> {} ({} chars)_",
+            crate::config::mask_api_key(&modal.buffer),
+            modal.buffer.chars().count()
+        )
+    };
+    let input_color = if modal.buffer.is_empty() {
+        pal.steel
+    } else {
+        pal.neon_green
+    };
+    let lines = vec![
+        Line::styled(
+            format!("Провайдер: {} ({env_display})", modal.provider_label),
+            Style::default().fg(pal.cyan).add_modifier(Modifier::BOLD),
+        ),
+        Line::styled(
+            "Хранение : ~/.config/m-agi/secrets.toml (права 0600, не в git)",
+            Style::default().fg(pal.steel),
+        ),
+        Line::raw(""),
+        Line::styled(
+            input_preview,
+            Style::default()
+                .fg(input_color)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Line::raw(""),
+        Line::styled(
+            "[Ctrl+V] Вставить · [Enter] Сохранить (пустой = удалить) · [Esc] Отмена",
+            Style::default().fg(pal.gold),
+        ),
+    ];
+    let title = format!(" API KEY // {} ", modal.provider_id);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(theme::thick_block(title, pal.gold))
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
+}
+
+fn draw_base_url_modal(frame: &mut Frame, area: Rect, modal: &super::state::BaseUrlInputModal) {
+    let height = if modal.provider_id == "glm" { 10 } else { 9 };
+    let Some(popup) = centered_modal_rect(area, 86, height) else {
+        return;
+    };
+    let pal = theme::palette();
+    frame.render_widget(Clear, popup);
+
+    let mut lines = vec![
+        Line::styled(
+            format!("Провайдер: {}", modal.provider_label),
+            Style::default().fg(pal.cyan).add_modifier(Modifier::BOLD),
+        ),
+        Line::raw(""),
+        Line::styled(
+            format!("> {}_", modal.buffer),
+            Style::default().fg(pal.amber).add_modifier(Modifier::BOLD),
+        ),
+        Line::raw(""),
+    ];
+    if modal.provider_id == "glm" {
+        lines.push(Line::styled(
+            "[Tab] Пресеты: api.z.ai · api.z.ai/coding · open.bigmodel.cn",
+            Style::default().fg(pal.neon_green),
+        ));
+    }
+    lines.push(Line::styled(
+        "[Ctrl+V] Вставить · [Enter] Сохранить · [Esc] Отмена",
+        Style::default().fg(pal.gold),
+    ));
+    let title = format!(" BASE URL // {} ", modal.provider_id);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(theme::thick_block(title, pal.cyan))
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
 }

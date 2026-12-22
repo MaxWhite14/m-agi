@@ -4450,3 +4450,436 @@ fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
     }
     let _ = fs::remove_dir_all(&ws);
 }
+
+#[tokio::test]
+async fn slash_model_shows_subscriptions_first_and_auth_modals_manage_keys_urls_and_cli_login() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::provider::discover_providers;
+    use m_agi::tui::controller::{handle_key_event, handle_paste_event};
+    use m_agi::tui::slash::match_slash_suggestions;
+    use m_agi::tui::state::SettingsTab;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    static AUTH_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _auth_guard = AUTH_TEST_LOCK.lock().await;
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_auth_modal_e2e_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+
+    struct EnvAndDirCleanup(std::path::PathBuf);
+    impl Drop for EnvAndDirCleanup {
+        fn drop(&mut self) {
+            std::env::remove_var("M_AGI_CONFIG");
+            std::env::remove_var("M_AGI_SECRETS");
+            std::env::remove_var("ZHIPU_API_KEY");
+            std::env::remove_var("ZAI_API_KEY");
+            std::env::remove_var("GLM_API_KEY");
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = EnvAndDirCleanup(ws.clone());
+
+    let tmp_cfg = ws.join("providers.toml");
+    let secrets_path = ws.join("secrets.toml");
+    std::env::set_var("M_AGI_CONFIG", &tmp_cfg);
+    std::env::set_var("M_AGI_SECRETS", &secrets_path);
+    std::env::remove_var("ZHIPU_API_KEY");
+    std::env::remove_var("ZAI_API_KEY");
+    std::env::remove_var("GLM_API_KEY");
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-auth-modal-e2e", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+
+    let cfg = AppConfig::default_with_presets();
+    let providers = discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    // 1. Chat `/model ` dropdown shows `[SUB]` provider overview rows first + `/model reset`,
+    //    not 11 `agy@...` model rows.
+    ui.input_buffer = "/model ".into();
+    let chat_snap = render_snapshot(&ui, 136, 32).expect("render 1:CHAT /model popup");
+    let suggestions = match_slash_suggestions("/model ", &ui.provider_autocomplete_specs());
+    let first_cmds: Vec<&str> = suggestions.iter().map(|s| s.display_cmd.as_str()).collect();
+    for expected_sub in [
+        "/model agy",
+        "/model zcode",
+        "/model codex",
+        "/model claude",
+    ] {
+        let pos = first_cmds
+            .iter()
+            .position(|&c| c == expected_sub)
+            .unwrap_or_else(|| panic!("missing {expected_sub} in suggestions: {first_cmds:?}"));
+        assert!(
+            pos < 7 && suggestions[pos].description_ru.starts_with("[SUB]"),
+            "expected {expected_sub} among leading [SUB] rows, got pos={pos} ({:?})",
+            suggestions[pos].description_ru
+        );
+    }
+    assert!(
+        suggestions.iter().any(|s| s.display_cmd == "/model reset"),
+        "expected /model reset in suggestions: {first_cmds:?}"
+    );
+    assert!(
+        !suggestions.iter().any(|s| s.display_cmd.contains('@')),
+        "expected provider overview rows without model@suffix drowning out subscriptions: {first_cmds:?}"
+    );
+    assert!(
+        chat_snap.contains("[SUB]"),
+        "expected rendered 1:CHAT slash popup to display [SUB]:\n{chat_snap}"
+    );
+
+    // 2. `/auth` -> `[API]` -> `glm` -> `[a]` API key modal + Ctrl+V paste + `0600` secrets + `[u]` URL.
+    ui.input_buffer = "/auth".into();
+    ui.slash_cursor = 0;
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.screen, ActiveScreen::Settings);
+    assert_eq!(ui.settings_tab, SettingsTab::Models);
+    assert_eq!(ui.models_nav, ModelsNav::Folders);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+    ));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        ui.models_nav,
+        ModelsNav::Providers(ProviderCategory::ApiToken)
+    );
+
+    let glm_pos = ui
+        .providers
+        .iter()
+        .filter(|p| p.profile.category == ProviderCategory::ApiToken)
+        .position(|p| p.profile.id == "glm")
+        .expect("glm provider in ApiToken");
+    for _ in 0..glm_pos {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        ));
+    }
+    assert_eq!(ui.models_cursor, glm_pos);
+    assert_eq!(
+        ui.config
+            .provider("glm")
+            .expect("glm profile")
+            .base_url
+            .as_deref(),
+        Some("https://api.z.ai/api/paas/v4")
+    );
+    assert!(
+        !ui.providers
+            .iter()
+            .find(|p| p.profile.id == "glm")
+            .expect("glm status")
+            .ready,
+        "glm should start unset when env keys and secrets.toml are cleared"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
+    ));
+    assert!(ui.api_key_input.is_some());
+
+    let sample_val = ["zai", "demo", "value", "987654321"].join("-");
+    handle_paste_event(&mut ui, &format!("{sample_val}\n"));
+    let modal_snap = render_snapshot(&ui, 136, 32).expect("render API KEY modal");
+    for needle in ["API KEY // glm", "0600", "ZAI_API_KEY", "zai-••••4321"] {
+        assert!(
+            modal_snap.contains(needle),
+            "expected {needle:?} in API key modal snapshot:\n{modal_snap}"
+        );
+    }
+    assert!(
+        !modal_snap.contains(&sample_val),
+        "raw input leaked into API key modal snapshot:\n{modal_snap}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert!(ui.api_key_input.is_none());
+    assert!(secrets_path.is_file(), "expected secrets.toml on disk");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&secrets_path)
+            .expect("secrets metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600, "expected 0600 permissions on secrets.toml");
+    }
+    if tmp_cfg.is_file() {
+        let cfg_body = fs::read_to_string(&tmp_cfg).expect("read providers.toml");
+        assert!(
+            !cfg_body.contains(&sample_val),
+            "raw input leaked into providers.toml"
+        );
+    }
+    assert!(
+        ui.chat_log
+            .iter()
+            .all(|(_, body, _)| !body.contains(&sample_val)),
+        "raw input leaked into chat_log"
+    );
+    assert!(
+        !ui.status_msg.contains(&sample_val),
+        "raw input leaked into status_msg"
+    );
+    assert!(
+        ui.providers
+            .iter()
+            .find(|p| p.profile.id == "glm")
+            .expect("glm status after save")
+            .ready,
+        "expected glm to become ready after saving API key"
+    );
+
+    // `[u]` Base URL modal cycles GLM Z.AI / BigModel presets on Tab and persists on Enter.
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        ui.base_url_input.as_ref().map(|m| m.buffer.as_str()),
+        Some("https://api.z.ai/api/paas/v4")
+    );
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        ui.base_url_input.as_ref().map(|m| m.buffer.as_str()),
+        Some("https://api.z.ai/api/coding/paas/v4")
+    );
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        ui.base_url_input.as_ref().map(|m| m.buffer.as_str()),
+        Some("https://open.bigmodel.cn/api/paas/v4")
+    );
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        ui.base_url_input.as_ref().map(|m| m.buffer.as_str()),
+        Some("https://api.z.ai/api/paas/v4")
+    );
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        ui.base_url_input.as_ref().map(|m| m.buffer.as_str()),
+        Some("https://api.z.ai/api/coding/paas/v4")
+    );
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert!(ui.base_url_input.is_none());
+    assert_eq!(
+        ui.config
+            .provider("glm")
+            .expect("glm profile after url save")
+            .base_url
+            .as_deref(),
+        Some("https://api.z.ai/api/coding/paas/v4")
+    );
+    let saved_cfg = fs::read_to_string(&tmp_cfg).expect("read saved providers.toml");
+    assert!(
+        saved_cfg.contains("https://api.z.ai/api/coding/paas/v4"),
+        "expected updated base_url persisted in providers.toml"
+    );
+    assert!(
+        !saved_cfg.contains(&sample_val),
+        "raw secret leaked into persisted providers.toml"
+    );
+
+    // 3. `[SUBSCRIPTIONS]` -> `[a]` queues PendingTerminalAuth on ready CLI (`agy`),
+    //    and shows install hint cleanly on unset CLI (`claude`).
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.models_nav, ModelsNav::Folders);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+    ));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert_eq!(
+        ui.models_nav,
+        ModelsNav::Providers(ProviderCategory::SubscriptionCli)
+    );
+
+    for st in &mut ui.providers {
+        if st.profile.id == "agy" {
+            st.ready = true;
+        } else if st.profile.id == "claude" {
+            st.ready = false;
+        }
+    }
+
+    let sub_ids: Vec<String> = ui
+        .providers
+        .iter()
+        .filter(|p| p.profile.category == ProviderCategory::SubscriptionCli)
+        .map(|p| p.profile.id.clone())
+        .collect();
+    let agy_pos = sub_ids.iter().position(|id| id == "agy").expect("agy");
+    let claude_pos = sub_ids
+        .iter()
+        .position(|id| id == "claude")
+        .expect("claude");
+    for _ in 0..agy_pos {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        ));
+    }
+    assert_eq!(ui.models_cursor, agy_pos);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
+    ));
+    let auth = ui
+        .pending_terminal_auth
+        .take()
+        .expect("expected PendingTerminalAuth for ready agy CLI");
+    assert_eq!(auth.provider_id, "agy");
+    assert_eq!(auth.args, vec!["login".to_string()]);
+
+    for _ in agy_pos..claude_pos {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        ));
+    }
+    assert_eq!(ui.models_cursor, claude_pos);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
+    ));
+    assert!(ui.pending_terminal_auth.is_none());
+    assert!(
+        ui.status_msg.contains("claude-code"),
+        "expected install hint containing 'claude-code', got: {}",
+        ui.status_msg
+    );
+}

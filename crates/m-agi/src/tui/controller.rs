@@ -23,9 +23,9 @@ use crate::{
 
 use super::shortcuts::{ChatAction, MatchOutcome, RecordStep, ShortcutBinding, ShortcutRecorder};
 use super::state::{
-    ActiveScreen, ApplyModalState, ApplySource, CoreFolder, ExpHarnessTab, ModelsNav,
-    PathPickerState, SessionAttention, SessionBarHit, SessionSlot, SettingsTab, UiModel,
-    MAX_CHAT_SESSIONS,
+    ActiveScreen, ApiKeyInputModal, ApplyModalState, ApplySource, BaseUrlInputModal, CoreFolder,
+    ExpHarnessTab, ModelsNav, PathPickerState, PendingTerminalAuth, SessionAttention,
+    SessionBarHit, SessionSlot, SettingsTab, UiModel, MAX_CHAT_SESSIONS,
 };
 use super::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN};
 use super::{ParkedSessionRuntime, RuntimeBgEvent, RuntimeState, TurnAccum};
@@ -152,9 +152,11 @@ pub fn handle_key_event(
         return false;
     }
     let in_non_chat_modal = (model.screen == ActiveScreen::Settings
-        && model.settings_tab == SettingsTab::Models
-        && model.models_assign_role.is_some()
-        && (model.models_search.is_some() || model.custom_model_input.is_some()))
+        && (model.api_key_input.is_some()
+            || model.base_url_input.is_some()
+            || (model.settings_tab == SettingsTab::Models
+                && model.models_assign_role.is_some()
+                && (model.models_search.is_some() || model.custom_model_input.is_some()))))
         || (model.screen == ActiveScreen::ExpHarness && model.path_picker.is_some())
         || (model.screen == ActiveScreen::Evolve
             && (model.evolve_input.is_some()
@@ -173,6 +175,10 @@ pub fn handle_key_event(
         && model.screen == ActiveScreen::Evolve
     {
         model.exit_evolve_folder();
+    }
+    if matches!(key.code, KeyCode::F(1..=6) | KeyCode::BackTab) {
+        model.api_key_input = None;
+        model.base_url_input = None;
     }
     match key.code {
         KeyCode::F(1) => {
@@ -896,6 +902,11 @@ fn handle_slash(
                 }
             }
         }
+        "/auth" => {
+            open_head_model_picker(model);
+            model.status_msg =
+                "AUTH // Выберите [SUBSCRIPTIONS] или [API] -> [a] Логин/Ключ · [u] URL".into();
+        }
         "/model" => open_session_model_picker(model),
         "/models" => {
             model.screen = ActiveScreen::Settings;
@@ -904,6 +915,8 @@ fn handle_slash(
             model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
+            model.api_key_input = None;
+            model.base_url_input = None;
             model.status_msg = "SETTINGS // 4:MODELS (БАЗОВАЯ МОДЕЛЬ И РОЛИ)".into();
         }
         "/model refresh" => {
@@ -1055,6 +1068,11 @@ fn handle_slash(
 
 fn paste_from_os_clipboard(model: &mut UiModel) {
     match read_clipboard_any() {
+        Ok(ClipboardContent::Image(_))
+            if model.api_key_input.is_some() || model.base_url_input.is_some() =>
+        {
+            model.status_msg = "В буфере изображение — вставьте текстовый ключ/URL.".into();
+        }
         Ok(ClipboardContent::Image(att)) => {
             let fname = att.filename.clone();
             let tok = model.attach_image_chip(att);
@@ -1163,20 +1181,27 @@ pub fn handle_paste_event(model: &mut UiModel, pasted: &str) {
         }
         return;
     }
-    if model.screen == ActiveScreen::Settings
-        && model.settings_tab == SettingsTab::Models
-        && model.models_assign_role.is_some()
-    {
-        if let Some(q) = model.models_search.as_mut() {
-            q.push_str(pasted.trim());
-            model.models_cursor = 0;
+    if model.screen == ActiveScreen::Settings && model.settings_tab == SettingsTab::Models {
+        if let Some(m) = model.api_key_input.as_mut() {
+            m.buffer.push_str(&pasted.trim().replace(['\r', '\n'], ""));
             return;
         }
-        if let Some(buf) = model.custom_model_input.as_mut() {
-            buf.push_str(pasted.trim());
-            model.models_cursor = 0;
+        if let Some(m) = model.base_url_input.as_mut() {
+            m.buffer.push_str(&pasted.trim().replace(['\r', '\n'], ""));
+            return;
         }
-        return;
+        if model.models_assign_role.is_some() {
+            if let Some(q) = model.models_search.as_mut() {
+                q.push_str(pasted.trim());
+                model.models_cursor = 0;
+                return;
+            }
+            if let Some(buf) = model.custom_model_input.as_mut() {
+                buf.push_str(pasted.trim());
+                model.models_cursor = 0;
+            }
+            return;
+        }
     }
     if model.screen == ActiveScreen::Evolve {
         if let Some(mode) = model.evolve_input.as_mut() {
@@ -2282,6 +2307,14 @@ fn handle_settings_key(
     rt: &RuntimeState,
     key: KeyEvent,
 ) -> bool {
+    if model.api_key_input.is_some() {
+        handle_api_key_modal_key(model, rt, key);
+        return false;
+    }
+    if model.base_url_input.is_some() {
+        handle_base_url_modal_key(model, rt, key);
+        return false;
+    }
     if model.settings_tab == SettingsTab::Models && model.models_assign_role.is_some() {
         if model.models_search.is_some() {
             handle_models_search_key(model, rt, key);
@@ -2307,6 +2340,8 @@ fn handle_settings_key(
             model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
+            model.api_key_input = None;
+            model.base_url_input = None;
         }
         KeyCode::Char(c @ '1'..='4') => {
             (
@@ -2318,6 +2353,8 @@ fn handle_settings_key(
             model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
+            model.api_key_input = None;
+            model.base_url_input = None;
         }
         _ if model.settings_tab == SettingsTab::Models => {
             if model.models_assign_role.is_some() {
@@ -2554,6 +2591,8 @@ fn open_session_model_picker(model: &mut UiModel) {
     model.models_cursor = 0;
     model.models_search = None;
     model.custom_model_input = None;
+    model.api_key_input = None;
+    model.base_url_input = None;
     model.status_msg = format!(
         "MODELS // ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #{}",
         model.active_session_idx + 1
@@ -2570,6 +2609,8 @@ fn open_head_model_picker(model: &mut UiModel) {
     model.models_cursor = 0;
     model.models_search = None;
     model.custom_model_input = None;
+    model.api_key_input = None;
+    model.base_url_input = None;
     model.status_msg = "MODELS // ВЫБОР МОДЕЛИ ДЛЯ HEAD".into();
 }
 
@@ -2645,6 +2686,8 @@ fn exit_models_picker_to_roles(model: &mut UiModel) {
         model.models_assign_role = None;
         model.models_search = None;
         model.custom_model_input = None;
+        model.api_key_input = None;
+        model.base_url_input = None;
         model.models_cursor = 0;
         model.screen = ActiveScreen::Chat;
         return;
@@ -2657,6 +2700,8 @@ fn exit_models_picker_to_roles(model: &mut UiModel) {
     model.models_assign_role = None;
     model.models_search = None;
     model.custom_model_input = None;
+    model.api_key_input = None;
+    model.base_url_input = None;
     model.models_cursor = 0;
 }
 
@@ -2843,6 +2888,212 @@ fn handle_custom_model_key(model: &mut UiModel, key: KeyEvent) {
     }
 }
 
+fn is_paste_chord(key: KeyEvent) -> bool {
+    (key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('v' | 'V' | 'м' | 'М')))
+        || (key.modifiers == KeyModifiers::ALT && matches!(key.code, KeyCode::Char('v' | 'V')))
+        || (key.modifiers.contains(KeyModifiers::SHIFT) && key.code == KeyCode::Insert)
+}
+
+/// Applies common line-editing keys (`Backspace`, `Delete`/`Ctrl+U`, printable chars) to a modal buffer.
+fn apply_modal_text_key(buf: &mut String, key: KeyEvent) -> bool {
+    match (key.code, key.modifiers) {
+        (KeyCode::Backspace, _) => {
+            buf.pop();
+            true
+        }
+        (KeyCode::Delete, _) => {
+            buf.clear();
+            true
+        }
+        (KeyCode::Char('u' | 'U' | 'г' | 'Г'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+            buf.clear();
+            true
+        }
+        (KeyCode::Char(c), mods) if !mods.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            buf.push(c);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Handles keyboard input while the API-key entry modal is active in `4:MODELS`.
+fn handle_api_key_modal_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) {
+    if key.code == KeyCode::Esc {
+        model.api_key_input = None;
+        model.status_msg = "API KEY CANCELLED".into();
+        return;
+    }
+    if key.code == KeyCode::Enter {
+        let Some(m) = model.api_key_input.take() else {
+            return;
+        };
+        match crate::config::save_api_key(&m.env_var, &m.buffer) {
+            Ok(()) => {
+                model.providers = discover_providers(&model.config);
+                super::spawn_live_model_sync(model.config.clone(), rt.bg_tx.clone());
+                if m.buffer.trim().is_empty() {
+                    model.status_msg =
+                        format!("CLEARED API KEY FOR {} ({})", m.provider_id, m.env_var);
+                    model.chat_log.push((
+                        "AUTH".into(),
+                        format!("Удалён API ключ для {} ({})", m.provider_id, m.env_var),
+                        GOLD,
+                    ));
+                } else {
+                    let masked = crate::config::mask_api_key(&m.buffer);
+                    model.status_msg = format!(
+                        "SAVED API KEY FOR {} ({}) -> {masked}",
+                        m.provider_id, m.env_var
+                    );
+                    model.chat_log.push((
+                        "AUTH".into(),
+                        format!(
+                            "Сохранён API ключ для {} ({}) -> {masked}",
+                            m.provider_id, m.env_var
+                        ),
+                        NEON_GREEN,
+                    ));
+                }
+            }
+            Err(e) => {
+                model.status_msg = format!("API KEY SAVE ERROR: {e}");
+            }
+        }
+        return;
+    }
+    if is_paste_chord(key) {
+        paste_from_os_clipboard(model);
+        return;
+    }
+    if let Some(m) = model.api_key_input.as_mut() {
+        apply_modal_text_key(&mut m.buffer, key);
+    }
+}
+
+/// Handles keyboard input while the Base-URL editor modal is active in `4:MODELS`.
+fn handle_base_url_modal_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) {
+    const GLM_BASE_URL_PRESETS: [&str; 3] = [
+        "https://api.z.ai/api/paas/v4",
+        "https://api.z.ai/api/coding/paas/v4",
+        "https://open.bigmodel.cn/api/paas/v4",
+    ];
+    if key.code == KeyCode::Esc {
+        model.base_url_input = None;
+        model.status_msg = "BASE URL CANCELLED".into();
+        return;
+    }
+    if key.code == KeyCode::Enter {
+        let Some(m) = model.base_url_input.take() else {
+            return;
+        };
+        if model
+            .config
+            .set_provider_base_url(&m.provider_id, &m.buffer)
+        {
+            save_cfg(&model.config);
+            model.providers = discover_providers(&model.config);
+            super::spawn_live_model_sync(model.config.clone(), rt.bg_tx.clone());
+            model.status_msg = format!("BASE URL {} -> {}", m.provider_id, m.buffer.trim());
+        } else {
+            model.status_msg = "BASE URL CANNOT BE EMPTY".into();
+        }
+        return;
+    }
+    if is_paste_chord(key) {
+        paste_from_os_clipboard(model);
+        return;
+    }
+    if let Some(m) = model.base_url_input.as_mut() {
+        if key.code == KeyCode::Tab && m.provider_id == "glm" {
+            let cur = m.buffer.trim().trim_end_matches('/');
+            let next_idx = GLM_BASE_URL_PRESETS
+                .iter()
+                .position(|p| *p == cur)
+                .map_or(0, |i| (i + 1) % GLM_BASE_URL_PRESETS.len());
+            m.buffer = GLM_BASE_URL_PRESETS[next_idx].to_string();
+            return;
+        }
+        apply_modal_text_key(&mut m.buffer, key);
+    }
+}
+
+/// Triggers API-key input, subscription CLI login, or Base-URL setup for `provider_id`.
+fn trigger_provider_auth_action(model: &mut UiModel, provider_id: &str) {
+    let Some(profile) = model.config.provider(provider_id).cloned() else {
+        return;
+    };
+    match profile.category {
+        ProviderCategory::ApiToken => {
+            let env_var = profile
+                .api_key_env
+                .clone()
+                .unwrap_or_else(|| format!("{}_API_KEY", profile.id.to_uppercase()));
+            model.api_key_input = Some(ApiKeyInputModal {
+                provider_id: profile.id,
+                provider_label: profile.label,
+                env_var,
+                buffer: String::new(),
+            });
+        }
+        ProviderCategory::SubscriptionCli => {
+            let bin_name = profile
+                .cli_binary
+                .clone()
+                .unwrap_or_else(|| profile.id.clone());
+            let (login_args, install_hint) = crate::config::subscription_auth_spec(&profile.id);
+            let ready = model
+                .providers
+                .iter()
+                .find(|st| st.profile.id == profile.id)
+                .is_some_and(|st| st.ready);
+            if ready {
+                let args: Vec<String> = login_args.iter().map(|s| (*s).to_string()).collect();
+                let display_cmd = if args.is_empty() {
+                    bin_name.clone()
+                } else {
+                    format!("{bin_name} {}", args.join(" "))
+                };
+                model.status_msg = format!("LAUNCHING AUTH: {display_cmd}");
+                model.pending_terminal_auth = Some(PendingTerminalAuth {
+                    provider_id: profile.id,
+                    binary: bin_name,
+                    args,
+                    display_cmd,
+                });
+            } else {
+                model.status_msg = format!("CLI '{bin_name}' не найден: {install_hint}");
+                model.chat_log.push((
+                    "AUTH".into(),
+                    format!("CLI `{bin_name}` не найден в PATH. Установка: {install_hint}"),
+                    GOLD,
+                ));
+            }
+        }
+        ProviderCategory::LocalModel => {
+            trigger_provider_url_action(model, provider_id);
+        }
+    }
+}
+
+/// Opens the Base-URL editor modal for API or local providers.
+fn trigger_provider_url_action(model: &mut UiModel, provider_id: &str) {
+    let Some(profile) = model.config.provider(provider_id).cloned() else {
+        return;
+    };
+    if matches!(
+        profile.category,
+        ProviderCategory::ApiToken | ProviderCategory::LocalModel
+    ) {
+        model.base_url_input = Some(BaseUrlInputModal {
+            provider_id: profile.id,
+            provider_label: profile.label,
+            buffer: profile.base_url.unwrap_or_default(),
+        });
+    }
+}
+
 fn handle_models_picker_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) -> bool {
     let role = model.models_assign_role.unwrap_or(OrchestrationRole::Head);
     if matches!(key.code, KeyCode::Char('/'))
@@ -2909,6 +3160,16 @@ fn handle_models_picker_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEven
                     };
                     model.models_cursor = 0;
                 }
+                KeyCode::Char('a' | 'A' | 'ф' | 'Ф') if !indices.is_empty() => {
+                    let idx = indices[model.models_cursor.min(indices.len() - 1)];
+                    let provider_id = model.providers[idx].profile.id.clone();
+                    trigger_provider_auth_action(model, &provider_id);
+                }
+                KeyCode::Char('u' | 'U' | 'г' | 'Г') if !indices.is_empty() => {
+                    let idx = indices[model.models_cursor.min(indices.len() - 1)];
+                    let provider_id = model.providers[idx].profile.id.clone();
+                    trigger_provider_url_action(model, &provider_id);
+                }
                 _ => {}
             }
         }
@@ -2939,6 +3200,12 @@ fn handle_models_picker_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEven
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
                     model.models_cursor = (model.models_cursor + 1).min(total_rows - 1);
+                }
+                KeyCode::Char('a' | 'A' | 'ф' | 'Ф') => {
+                    trigger_provider_auth_action(model, &provider_id);
+                }
+                KeyCode::Char('u' | 'U' | 'г' | 'Г') => {
+                    trigger_provider_url_action(model, &provider_id);
                 }
                 KeyCode::Char('i' | 'ш' | 'Ш') => {
                     model.custom_model_input = Some(String::new());
@@ -2984,4 +3251,289 @@ fn handle_guide_key(model: &mut UiModel, key: KeyEvent) -> bool {
         _ => {}
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AppConfig;
+    use crate::knowledge::KnowledgeSnapshot;
+    use std::sync::atomic::AtomicBool;
+
+    fn test_fixture(
+        tag: &str,
+    ) -> (
+        UiModel,
+        LoadoutBridge,
+        Arc<MemoryStore>,
+        ContextEngine,
+        RuntimeState,
+    ) {
+        let ws = std::env::temp_dir().join(format!("m_agi_ctrl_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ws);
+        std::fs::create_dir_all(&ws).expect("create temp ws");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("repo root");
+        let bridge = LoadoutBridge::new(root.clone(), root.clone());
+        let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+        let cfg = AppConfig::default_with_presets();
+        let providers = discover_providers(&cfg);
+        let model = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+        let memory = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open temp memory"));
+        let ctx = ContextEngine::new(
+            "test-session",
+            KnowledgeSnapshot {
+                immutable_prefix: String::new(),
+                prefix_tokens: 0,
+                loaded_sources: Vec::new(),
+            },
+        );
+        let (bg_tx, _bg_rx) = mpsc::channel(16);
+        let rt = RuntimeState {
+            bg_tx,
+            workspace: ws,
+            kit_root: root,
+            evolve_cancel: Arc::new(AtomicBool::new(false)),
+            turn_seq: 1,
+            chat_abort: None,
+            accum: TurnAccum::default(),
+        };
+        (model, bridge, memory, ctx, rt)
+    }
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn ctrl_key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::CONTROL)
+    }
+
+    #[test]
+    fn slash_auth_opens_models_folders_with_auth_hint() {
+        let (mut model, _bridge, memory, mut ctx, mut rt) = test_fixture("slash_auth");
+        let handled = handle_slash("/auth", &mut model, &memory, &mut ctx, &mut rt);
+        assert_eq!(handled, Some(false));
+        assert_eq!(model.screen, ActiveScreen::Settings);
+        assert_eq!(model.settings_tab, SettingsTab::Models);
+        assert_eq!(model.models_nav, ModelsNav::Folders);
+        assert!(!model.models_assign_session);
+        assert_eq!(
+            model.status_msg,
+            "AUTH // Выберите [SUBSCRIPTIONS] или [API] -> [a] Логин/Ключ · [u] URL"
+        );
+    }
+
+    #[test]
+    fn api_key_modal_captures_typing_paste_and_clears_on_screen_switch() {
+        let (mut model, mut bridge, memory, mut ctx, mut rt) = test_fixture("api_modal");
+        model.screen = ActiveScreen::Settings;
+        model.settings_tab = SettingsTab::Models;
+        model.models_assign_role = Some(OrchestrationRole::Head);
+        model.models_nav = ModelsNav::Providers(ProviderCategory::ApiToken);
+
+        let api_idx = model
+            .providers
+            .iter()
+            .filter(|p| p.profile.category == ProviderCategory::ApiToken)
+            .position(|p| p.profile.id == "glm")
+            .expect("glm in ApiToken providers");
+        model.models_cursor = api_idx;
+
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char('a'))
+        ));
+        let modal = model.api_key_input.as_ref().expect("api key modal opened");
+        assert_eq!(modal.provider_id, "glm");
+
+        // Typing 'q', '1', and paste should edit buffer without quitting or switching tabs.
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char('q'))
+        ));
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char('1'))
+        ));
+        assert_eq!(model.screen, ActiveScreen::Settings);
+        assert_eq!(model.settings_tab, SettingsTab::Models);
+        handle_paste_event(&mut model, "  tok_abc\r\n ");
+        assert_eq!(
+            model.api_key_input.as_ref().expect("modal").buffer,
+            "q1tok_abc"
+        );
+
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Backspace)
+        ));
+        assert_eq!(
+            model.api_key_input.as_ref().expect("modal").buffer,
+            "q1tok_ab"
+        );
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            ctrl_key(KeyCode::Char('u'))
+        ));
+        assert!(model
+            .api_key_input
+            .as_ref()
+            .expect("modal")
+            .buffer
+            .is_empty());
+
+        // Switching screen via F1 clears the modal.
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::F(1))
+        ));
+        assert!(model.api_key_input.is_none());
+        assert_eq!(model.screen, ActiveScreen::Chat);
+    }
+
+    #[test]
+    fn base_url_modal_cycles_glm_presets_and_rejects_empty_enter() {
+        let (mut model, mut bridge, memory, mut ctx, mut rt) = test_fixture("base_url");
+        model.screen = ActiveScreen::Settings;
+        model.settings_tab = SettingsTab::Models;
+        model.models_assign_role = Some(OrchestrationRole::Head);
+        model.models_nav = ModelsNav::ProviderModels {
+            category: ProviderCategory::ApiToken,
+            provider_id: "glm".to_string(),
+        };
+
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char('u'))
+        ));
+        assert!(model.base_url_input.is_some());
+
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Tab)
+        ));
+        let first = model.base_url_input.as_ref().expect("modal").buffer.clone();
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Tab)
+        ));
+        let second = model.base_url_input.as_ref().expect("modal").buffer.clone();
+        assert_ne!(first, second);
+        assert!(
+            second.starts_with("https://api.z.ai/")
+                || second.starts_with("https://open.bigmodel.cn/")
+        );
+
+        handle_paste_event(&mut model, "\n");
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Delete)
+        ));
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Enter)
+        ));
+        assert!(model.base_url_input.is_none());
+        assert_eq!(model.status_msg, "BASE URL CANNOT BE EMPTY");
+    }
+
+    #[test]
+    fn subscription_auth_queues_terminal_auth_when_ready_or_logs_hint_when_missing() {
+        let (mut model, mut bridge, memory, mut ctx, mut rt) = test_fixture("sub_auth");
+        model.screen = ActiveScreen::Settings;
+        model.settings_tab = SettingsTab::Models;
+        model.models_assign_role = Some(OrchestrationRole::Head);
+        model.models_nav = ModelsNav::ProviderModels {
+            category: ProviderCategory::SubscriptionCli,
+            provider_id: "claude".to_string(),
+        };
+
+        if let Some(st) = model
+            .providers
+            .iter_mut()
+            .find(|p| p.profile.id == "claude")
+        {
+            st.ready = false;
+        }
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char('a'))
+        ));
+        assert!(model.pending_terminal_auth.is_none());
+        assert!(model.status_msg.contains("не найден"));
+        assert!(model.chat_log.iter().any(|(tag, _, _)| tag == "AUTH"));
+
+        if let Some(st) = model
+            .providers
+            .iter_mut()
+            .find(|p| p.profile.id == "claude")
+        {
+            st.ready = true;
+        }
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char('a'))
+        ));
+        let auth = model
+            .pending_terminal_auth
+            .take()
+            .expect("pending terminal auth queued");
+        assert_eq!(auth.provider_id, "claude");
+        assert_eq!(auth.display_cmd, "claude login");
+    }
 }

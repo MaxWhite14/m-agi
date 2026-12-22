@@ -77,7 +77,8 @@ fn parse_update(u: &Value) -> Vec<StreamEvent> {
         "agent_message_chunk" => text
             .map(|t| vec![StreamEvent::TextDelta(t.into())])
             .unwrap_or_default(),
-        "agent_thought_chunk" => text
+        "agent_thought_chunk" | "thought_chunk" | "reasoning_chunk" => text
+            .or_else(|| u["delta"].as_str().filter(|s| !s.is_empty()))
             .map(|t| vec![StreamEvent::ThinkingDelta(t.into())])
             .unwrap_or_default(),
         "plan" => {
@@ -329,6 +330,16 @@ mod tests {
         assert_eq!(
             parse_acp_message(t),
             AcpMessage::Events(vec![StreamEvent::ThinkingDelta("think".into())])
+        );
+        let tc_chunk = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"thought_chunk","delta":"t2"}}}"#;
+        let rc_chunk = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"reasoning_chunk","text":"r1"}}}"#;
+        assert_eq!(
+            parse_acp_message(tc_chunk),
+            AcpMessage::Events(vec![StreamEvent::ThinkingDelta("t2".into())])
+        );
+        assert_eq!(
+            parse_acp_message(rc_chunk),
+            AcpMessage::Events(vec![StreamEvent::ThinkingDelta("r1".into())])
         );
         assert!(
             matches!(parse_acp_message(p), AcpMessage::PermissionRequest(id, detail) if id == json!(9) && is_dangerous_shell_command(&detail))

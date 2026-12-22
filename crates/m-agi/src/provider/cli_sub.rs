@@ -28,6 +28,11 @@ fn emit_str(ev: &mut Vec<StreamEvent>, v: &Value, f: fn(String) -> StreamEvent) 
     }
 }
 
+fn first_non_empty<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|k| v[*k].as_str().filter(|s| !s.is_empty()))
+}
+
 fn push_usage(ev: &mut Vec<StreamEvent>, obj: &Value, allow_zero: bool) {
     if let Some(u) = obj.as_object() {
         let i = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
@@ -245,9 +250,29 @@ pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<Strea
             let su = &val["step_update"];
             match su["step_type"].as_str().unwrap_or("") {
                 "agent_response" => {
+                    if let Some(thought) = first_non_empty(su, &["thought_delta", "thinking_delta"])
+                    {
+                        ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+                    }
                     if let Some(delta) = su["text_delta"].as_str().filter(|s| !s.is_empty()) {
                         *saw_text_delta = true;
                         ev.push(StreamEvent::TextDelta(delta.to_string()));
+                    }
+                }
+                "thought" | "thinking" | "reasoning" => {
+                    if let Some(thought) = first_non_empty(
+                        su,
+                        &[
+                            "thought_delta",
+                            "thinking_delta",
+                            "reasoning_delta",
+                            "text_delta",
+                            "thought",
+                            "thinking",
+                            "text",
+                        ],
+                    ) {
+                        ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
                     }
                 }
                 "tool" => {
@@ -600,8 +625,14 @@ pub fn parse_codex_json_line(line: &str) -> Vec<StreamEvent> {
     let mut ev = Vec::new();
     match val["type"].as_str().unwrap_or("") {
         "item.started" | "item.updated" => {
-            codex_plan_and_subagent(&mut ev, &val["item"], false);
-            if let Some(act) = codex_item_activity(&val["item"], false) {
+            let item = &val["item"];
+            if item["type"].as_str() == Some("reasoning") {
+                if let Some(thought) = first_non_empty(item, &["delta", "text"]) {
+                    ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+                }
+            }
+            codex_plan_and_subagent(&mut ev, item, false);
+            if let Some(act) = codex_item_activity(item, false) {
                 ev.push(StreamEvent::Activity(act));
             }
         }
@@ -620,6 +651,11 @@ pub fn parse_codex_json_line(line: &str) -> Vec<StreamEvent> {
         }
         "agent_message" => emit_str(&mut ev, &val["text"], StreamEvent::TextDelta),
         "reasoning" => emit_str(&mut ev, &val["text"], StreamEvent::ThinkingDelta),
+        "reasoning.delta" | "reasoning_delta" | "response.reasoning_summary_text.delta" => {
+            if let Some(thought) = first_non_empty(&val, &["delta", "text"]) {
+                ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+            }
+        }
         "turn.completed" => push_usage(&mut ev, &val["usage"], true),
         "error" | "turn.failed" => {
             let msg = val["message"]
@@ -627,6 +663,151 @@ pub fn parse_codex_json_line(line: &str) -> Vec<StreamEvent> {
                 .or_else(|| val["error"]["message"].as_str());
             ev.push(StreamEvent::Error(msg.unwrap_or("codex error").into()));
         }
+        _ => {}
+    }
+    ev
+}
+
+fn map_zcode_tool_kind(name: &str) -> ActivityKind {
+    let low = name.to_ascii_lowercase();
+    if low.contains("skill") {
+        ActivityKind::Skill
+    } else if low.contains("edit")
+        || low.contains("write")
+        || low.contains("patch")
+        || low.contains("apply")
+    {
+        ActivityKind::Write
+    } else if low.contains("bash")
+        || low.contains("exec")
+        || low.contains("shell")
+        || low.contains("run")
+        || low.contains("command")
+    {
+        ActivityKind::Exec
+    } else if low.contains("read")
+        || low.contains("view")
+        || low.contains("glob")
+        || low.contains("grep")
+        || low.contains("search")
+        || low == "ls"
+        || low.starts_with("ls_")
+        || low.ends_with("_ls")
+    {
+        ActivityKind::Read
+    } else if low.contains("task") || low.contains("agent") || low.contains("subagent") {
+        ActivityKind::Subagent
+    } else {
+        ActivityKind::Tool
+    }
+}
+
+fn zcode_tool_target(p: &Value, name: &str) -> String {
+    let keys = ["target", "path", "filePath", "command"];
+    let input_keys = ["file_path", "command"];
+    let raw = keys
+        .iter()
+        .find_map(|k| p[*k].as_str().filter(|s| !s.trim().is_empty()))
+        .or_else(|| {
+            input_keys
+                .iter()
+                .find_map(|k| p["input"][*k].as_str().filter(|s| !s.trim().is_empty()))
+        })
+        .unwrap_or(name);
+    shorten_target(raw)
+}
+
+/// Parses a single ZCode CLI (`zcode --output-format stream-json`) NDJSON line.
+pub fn parse_zcode_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<StreamEvent> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('{') {
+        return Vec::new();
+    }
+    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+        return Vec::new();
+    };
+    let mut ev = Vec::new();
+    let p = &val["payload"];
+    match val["type"].as_str().unwrap_or("") {
+        "model.streaming" => match p["kind"].as_str().unwrap_or("") {
+            "reasoning_delta" | "thinking_delta" => {
+                if let Some(thought) = first_non_empty(p, &["delta", "text"]) {
+                    ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+                }
+            }
+            "text_delta" => {
+                if let Some(delta) = first_non_empty(p, &["delta", "text"]) {
+                    *saw_text_delta = true;
+                    ev.push(StreamEvent::TextDelta(delta.to_string()));
+                }
+            }
+            "tool_call" | "tool_input_start" => {
+                if let Some(name) = first_non_empty(p, &["name", "toolName"]) {
+                    ev.push(StreamEvent::Activity(ActivityEvent {
+                        kind: map_zcode_tool_kind(name),
+                        target: zcode_tool_target(p, name),
+                        detail: String::new(),
+                        finished: false,
+                    }));
+                }
+            }
+            _ => {}
+        },
+        "tool.updated" => {
+            let kind_str = p["kind"].as_str().unwrap_or("");
+            let finished = matches!(kind_str, "result" | "error" | "completed" | "batch");
+            let name = first_non_empty(p, &["toolName", "name"]).unwrap_or("tool");
+            ev.push(StreamEvent::Activity(ActivityEvent {
+                kind: map_zcode_tool_kind(name),
+                target: zcode_tool_target(p, name),
+                detail: kind_str.to_string(),
+                finished,
+            }));
+        }
+        "turn.completed" | "result" => {
+            let is_err =
+                val["is_error"].as_bool() == Some(true) || first_non_empty(p, &["error"]).is_some();
+            if is_err {
+                let msg = first_non_empty(p, &["error", "message"])
+                    .or_else(|| first_non_empty(&val, &["error", "result", "message"]))
+                    .unwrap_or("zcode error");
+                ev.push(StreamEvent::Error(msg.to_string()));
+            } else if !*saw_text_delta {
+                if let Some(text) = first_non_empty(p, &["response"])
+                    .or_else(|| first_non_empty(&val, &["result"]))
+                    .or_else(|| first_non_empty(p, &["text"]))
+                {
+                    ev.push(StreamEvent::TextDelta(text.to_string()));
+                }
+            }
+            if p["usage"].is_object() {
+                push_usage(&mut ev, &p["usage"], false);
+            } else {
+                push_usage(&mut ev, &val["usage"], false);
+            }
+        }
+        "turn.failed" | "error" => {
+            let msg = first_non_empty(p, &["error", "message"])
+                .or_else(|| first_non_empty(&val, &["error", "message"]))
+                .unwrap_or("zcode error");
+            ev.push(StreamEvent::Error(msg.to_string()));
+        }
+        "content_block_delta" => match val["delta"]["type"].as_str().unwrap_or("") {
+            "thinking_delta" => {
+                if let Some(thought) =
+                    first_non_empty(&val["delta"], &["thinking", "text", "delta"])
+                {
+                    ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+                }
+            }
+            "text_delta" => {
+                if let Some(delta) = first_non_empty(&val["delta"], &["text", "delta"]) {
+                    *saw_text_delta = true;
+                    ev.push(StreamEvent::TextDelta(delta.to_string()));
+                }
+            }
+            _ => {}
+        },
         _ => {}
     }
     ev
@@ -729,6 +910,7 @@ async fn stream_cli_with_idle(
             CliProtocol::AgyStreamJson => parse_agy_stream_line(&line, &mut saw_text_delta),
             CliProtocol::ClaudeStreamJson => parse_claude_stream_line(&line),
             CliProtocol::CodexJson => parse_codex_json_line(&line),
+            CliProtocol::ZcodeStreamJson => parse_zcode_stream_line(&line, &mut saw_text_delta),
             CliProtocol::PlainCli | CliProtocol::AcpStdio => {
                 vec![StreamEvent::TextDelta(format!("{line}\n"))]
             }
@@ -1101,6 +1283,123 @@ mod tests {
         assert!(
             err.contains("timed out after 1s idle"),
             "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn parses_zcode_stream_lines_thinking_text_tools_and_errors() {
+        let mut saw = false;
+        assert!(parse_zcode_stream_line("Starting zcode...", &mut saw).is_empty());
+
+        let thinking = parse_zcode_stream_line(
+            r#"{"type":"model.streaming","payload":{"kind":"reasoning_delta","delta":"check "}}"#,
+            &mut saw,
+        );
+        assert_eq!(thinking, [StreamEvent::ThinkingDelta("check ".into())]);
+        assert!(!saw);
+
+        let text = parse_zcode_stream_line(
+            r#"{"type":"model.streaming","payload":{"kind":"text_delta","delta":"OK"}}"#,
+            &mut saw,
+        );
+        assert_eq!(text, [StreamEvent::TextDelta("OK".into())]);
+        assert!(saw);
+
+        let tool_started = parse_zcode_stream_line(
+            r#"{"type":"tool.updated","payload":{"kind":"started","toolName":"read_file","target":"src/main.rs"}}"#,
+            &mut saw,
+        );
+        assert_eq!(
+            tool_started,
+            [StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Read,
+                target: "src/main.rs".into(),
+                detail: "started".into(),
+                finished: false,
+            })]
+        );
+
+        let tool_result = parse_zcode_stream_line(
+            r#"{"type":"tool.updated","payload":{"kind":"result","toolName":"edit_file","path":"src/lib.rs"}}"#,
+            &mut saw,
+        );
+        assert_eq!(
+            tool_result,
+            [StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Write,
+                target: "src/lib.rs".into(),
+                detail: "result".into(),
+                finished: true,
+            })]
+        );
+
+        let completed_no_dup = parse_zcode_stream_line(
+            r#"{"type":"turn.completed","payload":{"response":"OK","usage":{"input_tokens":5,"output_tokens":2}}}"#,
+            &mut saw,
+        );
+        assert_eq!(
+            completed_no_dup,
+            [StreamEvent::Usage {
+                input_tokens: 5,
+                output_tokens: 2,
+            }]
+        );
+
+        let mut saw_none = false;
+        let completed_fallback = parse_zcode_stream_line(
+            r#"{"type":"turn.completed","payload":{"response":"Fallback"}}"#,
+            &mut saw_none,
+        );
+        assert_eq!(
+            completed_fallback,
+            [StreamEvent::TextDelta("Fallback".into())]
+        );
+
+        let failed = parse_zcode_stream_line(
+            r#"{"type":"turn.failed","payload":{"error":"rate limit"}}"#,
+            &mut saw_none,
+        );
+        assert_eq!(failed, [StreamEvent::Error("rate limit".into())]);
+    }
+
+    #[test]
+    fn parses_agy_and_codex_live_thinking_events() {
+        let mut saw = false;
+        let agy_thought = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"thought","thought_delta":"plan "}}"#,
+            &mut saw,
+        );
+        let agy_thinking = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"thinking","thinking":"step 2"}}"#,
+            &mut saw,
+        );
+        let agy_inline = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"agent_response","thought_delta":"pre ","text_delta":"ans"}}"#,
+            &mut saw,
+        );
+        assert_eq!(agy_thought, [StreamEvent::ThinkingDelta("plan ".into())]);
+        assert_eq!(agy_thinking, [StreamEvent::ThinkingDelta("step 2".into())]);
+        assert_eq!(
+            agy_inline,
+            [
+                StreamEvent::ThinkingDelta("pre ".into()),
+                StreamEvent::TextDelta("ans".into()),
+            ]
+        );
+        assert!(saw);
+
+        let codex_delta =
+            parse_codex_json_line(r#"{"type":"reasoning.delta","delta":"pondering "}"#);
+        let codex_item = parse_codex_json_line(
+            r#"{"type":"item.updated","item":{"type":"reasoning","text":"more thought"}}"#,
+        );
+        assert_eq!(
+            codex_delta,
+            [StreamEvent::ThinkingDelta("pondering ".into())]
+        );
+        assert_eq!(
+            codex_item,
+            [StreamEvent::ThinkingDelta("more thought".into())]
         );
     }
 }

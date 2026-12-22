@@ -108,6 +108,8 @@ pub struct SseAccum {
     oa: BTreeMap<usize, (String, String, String)>,
     ant: Option<(String, String, String)>,
     saw_done: bool,
+    pub in_think_tag: bool,
+    pub think_carry: String,
 }
 
 fn tc(cid: String, vid: Option<String>, name: String, args: String) -> StreamEvent {
@@ -140,17 +142,73 @@ fn push_usage(ev: &mut Vec<StreamEvent>, obj: &Value, ik: &str, ok: &str) {
 }
 
 fn flush_oa(st: &mut SseAccum) -> Vec<StreamEvent> {
-    std::mem::take(&mut st.oa)
-        .into_iter()
-        .map(|(i, (id, n, a))| {
-            let cid = if id.is_empty() {
-                format!("call_{i}")
-            } else {
-                id
-            };
-            tc(cid.clone(), Some(cid), n, a)
-        })
-        .collect()
+    let mut out = Vec::new();
+    let carry = std::mem::take(&mut st.think_carry);
+    if !carry.is_empty() {
+        out.push(if st.in_think_tag {
+            StreamEvent::ThinkingDelta(carry)
+        } else {
+            StreamEvent::TextDelta(carry)
+        });
+    }
+    out.extend(
+        std::mem::take(&mut st.oa)
+            .into_iter()
+            .map(|(i, (id, n, a))| {
+                let cid = if id.is_empty() {
+                    format!("call_{i}")
+                } else {
+                    id
+                };
+                tc(cid.clone(), Some(cid), n, a)
+            }),
+    );
+    out
+}
+
+fn trailing_tag_prefix_len(s: &str, tag: &str) -> usize {
+    let sb = s.as_bytes();
+    let tb = tag.as_bytes();
+    for len in (1..tb.len()).rev() {
+        if sb.ends_with(&tb[..len]) {
+            return len;
+        }
+    }
+    0
+}
+
+fn split_inline_think_tags(chunk: &str, st: &mut SseAccum, ev: &mut Vec<StreamEvent>) {
+    let combined;
+    let mut rest: &str = if st.think_carry.is_empty() {
+        chunk
+    } else {
+        combined = format!("{}{}", std::mem::take(&mut st.think_carry), chunk);
+        &combined
+    };
+    while !rest.is_empty() {
+        let (tag, make_ev): (&str, fn(String) -> StreamEvent) = if st.in_think_tag {
+            ("</think>", StreamEvent::ThinkingDelta)
+        } else {
+            ("<think>", StreamEvent::TextDelta)
+        };
+        if let Some(pos) = rest.find(tag) {
+            if pos > 0 {
+                ev.push(make_ev(rest[..pos].to_string()));
+            }
+            rest = &rest[pos + tag.len()..];
+            st.in_think_tag = !st.in_think_tag;
+        } else {
+            let carry_len = trailing_tag_prefix_len(rest, tag);
+            let emit_len = rest.len() - carry_len;
+            if emit_len > 0 {
+                ev.push(make_ev(rest[..emit_len].to_string()));
+            }
+            if carry_len > 0 {
+                st.think_carry.push_str(&rest[emit_len..]);
+            }
+            break;
+        }
+    }
 }
 
 /// Parses one SSE `data:` payload for OpenAI-compatible chat completions.
@@ -168,15 +226,15 @@ pub fn parse_openai_sse_data(data: &str, st: &mut SseAccum) -> Vec<StreamEvent> 
     let mut ev = Vec::new();
     if let Some(c) = val["choices"].as_array().and_then(|c| c.first()) {
         let d = &c["delta"];
-        if d["reasoning_content"]
-            .as_str()
-            .is_some_and(|s| !s.is_empty())
-        {
-            emit(&mut ev, &d["reasoning_content"], StreamEvent::ThinkingDelta);
-        } else {
-            emit(&mut ev, &d["reasoning"], StreamEvent::ThinkingDelta);
+        for key in ["reasoning_content", "reasoning", "thinking"] {
+            if d[key].as_str().is_some_and(|s| !s.is_empty()) {
+                emit(&mut ev, &d[key], StreamEvent::ThinkingDelta);
+                break;
+            }
         }
-        emit(&mut ev, &d["content"], StreamEvent::TextDelta);
+        if let Some(content) = d["content"].as_str().filter(|s| !s.is_empty()) {
+            split_inline_think_tags(content, st, &mut ev);
+        }
         for call in d["tool_calls"].as_array().into_iter().flatten() {
             let idx = call["index"].as_u64().unwrap_or(0) as usize;
             let e = st.oa.entry(idx).or_default();
@@ -190,7 +248,7 @@ pub fn parse_openai_sse_data(data: &str, st: &mut SseAccum) -> Vec<StreamEvent> 
                 e.2.push_str(a);
             }
         }
-        if c["finish_reason"].as_str() == Some("tool_calls") {
+        if c["finish_reason"].as_str().is_some_and(|r| !r.is_empty()) {
             ev.extend(flush_oa(st));
         }
     }
@@ -289,6 +347,37 @@ fn json_obj(s: &str) -> Value {
     serde_json::from_str(s).unwrap_or_else(|_| json!({}))
 }
 
+fn should_enable_glm_thinking(profile: &ProviderProfile) -> bool {
+    let m = profile.model.trim().to_ascii_lowercase();
+    if profile.id != "glm" && !m.starts_with("glm-") {
+        return false;
+    }
+    if m.starts_with("glm-4-plus") || m.starts_with("glm-4-32b") {
+        return false;
+    }
+    m.starts_with("glm-4.5")
+        || m.starts_with("glm-4.6")
+        || m.starts_with("glm-4.7")
+        || m.starts_with("glm-5")
+        || m.starts_with("glm-z1")
+}
+
+fn should_enable_gemini_thoughts(model: &str) -> bool {
+    let m = model.trim().to_ascii_lowercase();
+    if ["image", "live", "lyria", "embedding", "tts", "translate"]
+        .iter()
+        .any(|kw| m.contains(kw))
+    {
+        return false;
+    }
+    m.starts_with("gemini-2.5")
+        || m.starts_with("gemini-3")
+        || m.starts_with("gemini-4")
+        || m.starts_with("gemini-helium")
+        || m.starts_with("gemini-pro-latest")
+        || m.starts_with("gemini-flash-latest")
+}
+
 fn build_body(
     wire: HttpWireFormat,
     p: &ProviderProfile,
@@ -340,6 +429,9 @@ fn build_body(
             }
         }
         let mut b = json!({"model": p.model, "messages": msgs, "stream": true});
+        if should_enable_glm_thinking(p) {
+            b["thinking"] = json!({"type": "enabled"});
+        }
         if tools {
             b["tools"] = openai_tool_schemas();
         }
@@ -426,6 +518,9 @@ fn build_body(
         }
     }
     let mut b = json!({"contents": contents});
+    if should_enable_gemini_thoughts(&p.model) {
+        b["generationConfig"] = json!({"thinkingConfig": {"includeThoughts": true}});
+    }
     if !sys_txt.is_empty() {
         b["systemInstruction"] = json!({"parts": [{"text": sys_txt}]});
     }
@@ -693,5 +788,123 @@ mod tests {
             .expect("triton models");
         srv.abort();
         assert_eq!(got, ["ensemble", "embedder"]);
+    }
+
+    #[test]
+    fn build_body_enables_glm_and_gemini_thinking_appropriately() {
+        let cfg = AppConfig::default_with_presets();
+        let mut glm = cfg.provider("glm").expect("glm").clone();
+        glm.model = "glm-4.5".into();
+        let b45 = build_body(HttpWireFormat::OpenAiCompat, &glm, "sys", None, &[], false);
+        assert_eq!(b45["thinking"], json!({"type": "enabled"}));
+
+        glm.model = "glm-5.3".into();
+        let b53 = build_body(HttpWireFormat::OpenAiCompat, &glm, "sys", None, &[], false);
+        assert_eq!(b53["thinking"], json!({"type": "enabled"}));
+
+        glm.model = "glm-4-plus".into();
+        let bplus = build_body(HttpWireFormat::OpenAiCompat, &glm, "sys", None, &[], false);
+        assert!(bplus.get("thinking").is_none());
+
+        let mut openai = cfg.provider("openai").expect("openai").clone();
+        openai.model = "gpt-4.1".into();
+        let boai = build_body(
+            HttpWireFormat::OpenAiCompat,
+            &openai,
+            "sys",
+            None,
+            &[],
+            false,
+        );
+        assert!(boai.get("thinking").is_none());
+
+        let mut gem = cfg.provider("gemini").expect("gemini").clone();
+        gem.model = "gemini-2.5-pro".into();
+        let bg25 = build_body(
+            HttpWireFormat::GeminiGenerateContent,
+            &gem,
+            "sys",
+            None,
+            &[],
+            false,
+        );
+        assert_eq!(
+            bg25["generationConfig"]["thinkingConfig"]["includeThoughts"],
+            json!(true)
+        );
+
+        gem.model = "gemini-helium".into();
+        let bghel = build_body(
+            HttpWireFormat::GeminiGenerateContent,
+            &gem,
+            "sys",
+            None,
+            &[],
+            false,
+        );
+        assert_eq!(
+            bghel["generationConfig"]["thinkingConfig"]["includeThoughts"],
+            json!(true)
+        );
+
+        gem.model = "gemini-3-pro-image".into();
+        let bgimg = build_body(
+            HttpWireFormat::GeminiGenerateContent,
+            &gem,
+            "sys",
+            None,
+            &[],
+            false,
+        );
+        assert!(bgimg.get("generationConfig").is_none());
+    }
+
+    #[test]
+    fn parses_delta_thinking_fallback_and_split_inline_think_tags() {
+        let mut st = SseAccum::default();
+        let ev = parse_openai_sse_data(
+            r#"{"choices":[{"delta":{"thinking":"via thinking","content":"out"}}]}"#,
+            &mut st,
+        );
+        assert_eq!(
+            ev,
+            [
+                StreamEvent::ThinkingDelta("via thinking".into()),
+                StreamEvent::TextDelta("out".into()),
+            ]
+        );
+
+        let mut split = SseAccum::default();
+        let mut all = Vec::new();
+        for payload in [
+            r#"{"choices":[{"delta":{"content":"<thi"}}]}"#,
+            r#"{"choices":[{"delta":{"content":"nk>step 1</th"}}]}"#,
+            r#"{"choices":[{"delta":{"content":"ink>final"}}]}"#,
+            "[DONE]",
+        ] {
+            all.extend(parse_openai_sse_data(payload, &mut split));
+        }
+        assert_eq!(
+            all,
+            [
+                StreamEvent::ThinkingDelta("step 1".into()),
+                StreamEvent::TextDelta("final".into()),
+                StreamEvent::Done,
+            ]
+        );
+
+        let mut trail = SseAccum::default();
+        let mut trail_ev =
+            parse_openai_sse_data(r#"{"choices":[{"delta":{"content":"x <"}}]}"#, &mut trail);
+        assert_eq!(trail_ev, [StreamEvent::TextDelta("x ".into())]);
+        trail_ev.extend(parse_openai_sse_data("[DONE]", &mut trail));
+        assert_eq!(
+            trail_ev,
+            [
+                StreamEvent::TextDelta("x ".into()),
+                StreamEvent::TextDelta("<".into()),
+                StreamEvent::Done,
+            ]
+        );
     }
 }

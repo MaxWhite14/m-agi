@@ -72,15 +72,8 @@ fn restore_terminal() {
 pub struct TerminalGuard;
 
 impl TerminalGuard {
-    /// Enters raw mode, alternate screen, mouse capture, and bracketed paste with panic-safe cleanup.
-    pub fn enter() -> Result<Self, String> {
-        PANIC_HOOK_ONCE.call_once(|| {
-            let prev = std::panic::take_hook();
-            std::panic::set_hook(Box::new(move |info| {
-                restore_terminal();
-                prev(info);
-            }));
-        });
+    /// Re-enters raw mode, alternate screen, mouse capture, and bracketed paste without resetting the panic hook.
+    pub fn reenter() -> Result<(), String> {
         enable_raw_mode().map_err(|e| format!("enable raw mode: {e}"))?;
         if let Err(e) = execute!(
             io::stdout(),
@@ -93,8 +86,54 @@ impl TerminalGuard {
             let _ = disable_raw_mode();
             return Err(format!("enter alternate screen: {e}"));
         }
+        Ok(())
+    }
+
+    /// Enters raw mode, alternate screen, mouse capture, and bracketed paste with panic-safe cleanup.
+    pub fn enter() -> Result<Self, String> {
+        PANIC_HOOK_ONCE.call_once(|| {
+            let prev = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                restore_terminal();
+                prev(info);
+            }));
+        });
+        Self::reenter()?;
         Ok(Self)
     }
+}
+
+/// Suspends the TUI, runs an interactive CLI login command with inherited stdio, and resumes the TUI.
+fn run_suspended_terminal_auth(auth: &state::PendingTerminalAuth) -> Result<i32, String> {
+    use std::io::Write;
+    restore_terminal();
+    println!(
+        "\n=== M-AGI // AUTH: {} ({}) ===\n",
+        auth.provider_id, auth.display_cmd
+    );
+    let _ = io::stdout().flush();
+    let status_res = std::process::Command::new(&auth.binary)
+        .args(&auth.args)
+        .status();
+    let result = match status_res {
+        Ok(status) => {
+            let code = status
+                .code()
+                .unwrap_or(if status.success() { 0 } else { 1 });
+            println!("\n[auth exited with code {code}]");
+            Ok(code)
+        }
+        Err(e) => {
+            println!("\n[auth failed to launch: {e}]");
+            Err(format!("failed to launch `{}`: {e}", auth.display_cmd))
+        }
+    };
+    print!("Нажмите Enter, чтобы вернуться в m-agi...");
+    let _ = io::stdout().flush();
+    let mut line = String::new();
+    let _ = io::stdin().read_line(&mut line);
+    let _ = TerminalGuard::reenter();
+    result
 }
 
 impl Drop for TerminalGuard {
@@ -1357,6 +1396,19 @@ pub async fn run_tui(
                         key,
                     ) {
                         return Ok(());
+                    }
+                    if let Some(auth) = model.pending_terminal_auth.take() {
+                        let res = run_suspended_terminal_auth(&auth);
+                        let _ = terminal.clear();
+                        model.providers = crate::provider::discover_providers(&model.config);
+                        spawn_live_model_sync(model.config.clone(), rt.bg_tx.clone());
+                        model.status_msg = match res {
+                            Ok(0) => format!("AUTH COMPLETE: {}", auth.provider_id),
+                            Ok(code) => {
+                                format!("AUTH EXITED ({}) WITH CODE {code}", auth.provider_id)
+                            }
+                            Err(e) => format!("AUTH ERROR ({}): {e}", auth.provider_id),
+                        };
                     }
                     if !was_modal && model.apply_modal.is_some() {
                         modal_tick = Instant::now();

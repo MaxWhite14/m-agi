@@ -1,4 +1,4 @@
-# Code map — built against 1b267831b71e884ae75db06bc374f9fd7583674c
+# Code map — built against 703009d6568cdf8c64ea2196e33afb2628353ee6
 
 ## Module boundaries
 - `crates/m-agi/` — native Rust Knowledge-First model aggregator, 3-tier SQLite FTS5 context compressor, parallel 3-node MAGI Council, and 60 FPS `ratatui` TUI (`Cargo.toml:1`)
