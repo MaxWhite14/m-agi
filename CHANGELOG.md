@@ -1,4 +1,4 @@
-# Changelog — AI Dev Workflow Kit
+# Changelog — m-agi
 
 Versioned with [SemVer](https://semver.org/). This tracks the kit itself, not projects that install it.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tactical RPG Loadout TUI for configuring my_workflow in any target project."""
+"""Tactical RPG Loadout TUI for configuring m-agi in any target project."""
 import argparse
 import curses
 import importlib.util
@@ -107,7 +107,7 @@ class TuiState:
 
         checks = [
             {"name": "Context", "state": ctx_state, "style": ctx_style,
-             "detail": f"{budget['total_startup_tokens'] / 1000:.1f}k tok ({int(round(budget['fill_ratio'] * 100))}%)"},
+             "detail": f"{budget['total_startup_tokens'] / 1000:.1f}k tok ({int(round(budget['fill_ratio'] * 100))} %)"},
             {"name": "Memory", "state": mem_state, "style": mem_style,
              "detail": f"working-context.md {wc_lines}/{wc_cap} lines"},
             {"name": "Guards", "state": grd_state, "style": grd_style,
@@ -1157,7 +1157,7 @@ def render_styled_frame(state, width=100, height=30):
     _checks, (overall_lbl, overall_style) = state.health_checks()
     mana_style = "good" if budget["status"] == "green" else ("warn" if budget["status"] == "yellow" else "error")
 
-    title_left = f" MY_WORKFLOW // LOADOUT v{state.version}"
+    title_left = f" M-AGI // LOADOUT v{state.version}"
     right_tag = f"[{overall_lbl}] "
     max_t = max(10, inner - len(title_left) - len(right_tag) - 11)
     target_str = str(state.target)
@@ -1172,7 +1172,7 @@ def render_styled_frame(state, width=100, height=30):
     bar = _mana_bar(budget["fill_ratio"], width=12 if width >= 92 else 8)
     dirty_tag = "*" if state.dirty else ""
     hud2_left = f" ADAPTER:[{state.loadout['adapter']}]{dirty_tag}  BUILD:<{state.loadout['preset']}>  "
-    hud2_ctx = f"CONTEXT:{bar} {pct}% ({mana_tok} tok)"
+    hud2_ctx = f"CONTEXT:{bar} {pct} % ({mana_tok} tok)"
     hud2 = _fit_segments([(hud2_left, "title"), (hud2_ctx, mana_style)], inner)
 
     tab_segs = _build_tab_segments(state, compact=False)

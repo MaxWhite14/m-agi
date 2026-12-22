@@ -22,7 +22,7 @@ BUILT_AGAINST = re.compile(r"built against ([0-9a-f]{7,40})", re.IGNORECASE)
 URL_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://\S+")
 PATH_REF = re.compile(
     r"(?<![A-Za-z0-9_./:-])("
-    r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:py|md|json|ya?ml|sh|mdc|toml|tsx?|jsx?|txt|cfg|ini)"
+    r"(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:py|md|json|ya?ml|sh|mdc|toml|tsx?|jsx?|rs|go|txt|cfg|ini)"
     r"|[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+"
     r"):(\d+)"
 )

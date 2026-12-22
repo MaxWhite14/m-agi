@@ -235,7 +235,7 @@ class PackInstall(unittest.TestCase):
         self.kit = Path(kit_tmp.name)
         self.target = Path(target_tmp.name)
 
-        for name in ("shared", "codex_workflow", "opencode_workflow"):
+        for name in ("shared", "adapters/codex", "adapters/opencode"):
             shutil.copytree(KIT_ROOT / name, self.kit / name,
                             ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
         shutil.copy(KIT_ROOT / "VERSION", self.kit / "VERSION")
@@ -383,7 +383,7 @@ class PackInstall(unittest.TestCase):
         self.assertFalse((self.target / ".agent-workflow/profiles/alpha-guide.md").exists())
         self.assertEqual(
             (self.target / ".agent-workflow/SKILL_ROUTING.md").read_text(),
-            (self.kit / "codex_workflow/common/SKILL_ROUTING.md").read_text(),
+            (self.kit / "adapters/codex/common/SKILL_ROUTING.md").read_text(),
         )
 
     def test_opencode_with_pack_installs_profiles_and_routing(self):

@@ -11,8 +11,8 @@ from pathlib import Path
 
 from helpers import KIT_ROOT, load_module
 
-vk = load_module(KIT_ROOT / "validate_kit.py", "validate_kit")
-syncer = load_module(KIT_ROOT / "sync_kit.py", "validate_sync")
+vk = load_module(KIT_ROOT / "scripts" / "validate_kit.py", "validate_kit")
+syncer = load_module(KIT_ROOT / "scripts" / "sync_kit.py", "validate_sync")
 
 
 def run_validator():
@@ -34,22 +34,23 @@ class MutatedKit(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        for name in ("claude_code_workflow", "cursor_workflow", "codex_workflow", "glm_workflow",
-                     "antigravity_workflow", "opencode_workflow", "shared"):
+        for name in ("adapters/claude_code", "adapters/cursor", "adapters/codex", "adapters/glm",
+                     "adapters/antigravity", "adapters/opencode", "shared", "scripts/security", "docs"):
             shutil.copytree(KIT_ROOT / name, self.root / name,
                             ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
-        for name in ("VERSION", "CHANGELOG.md", "LICENSE", "README.md", "HOW_IT_WORKS.md",
-                     "INSTALL.md", "sync_kit.py", "SCENARIOS.md"):
+        for name in ("VERSION", "CHANGELOG.md", "LICENSE", "README.md",
+                     "scripts/sync_kit.py", "scripts/validate_kit.py"):
             if (KIT_ROOT / name).exists():
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(KIT_ROOT / name, self.root / name)
         # Provide minimal fallbacks if parallel changes haven't written these files yet.
-        verify_diff = self.root / "claude_code_workflow/scripts_folder/verify_diff.py"
+        verify_diff = self.root / "scripts/security/verify_diff.py"
         if not verify_diff.is_file():
             verify_diff.write_text(
                 '#!/usr/bin/env python3\n"""Minimal fallback verify_diff."""\n',
                 encoding="utf-8",
             )
-        hooks_dir = self.root / "antigravity_workflow/hooks_folder"
+        hooks_dir = self.root / "adapters/antigravity/hooks_folder"
         hooks_dir.mkdir(parents=True, exist_ok=True)
         hooks_json = hooks_dir / "hooks.example.json"
         if not hooks_json.is_file():
@@ -82,11 +83,11 @@ class MutatedKit(unittest.TestCase):
         self._saved = (vk.ROOT, vk.SETS)
         vk.ROOT = self.root
         vk.SETS = {
-            "claude": self.root / "claude_code_workflow",
-            "cursor": self.root / "cursor_workflow",
-            "codex": self.root / "codex_workflow",
-            "zcode": self.root / "glm_workflow",
-            "antigravity": self.root / "antigravity_workflow",
+            "claude": self.root / "adapters/claude_code",
+            "cursor": self.root / "adapters/cursor",
+            "codex": self.root / "adapters/codex",
+            "zcode": self.root / "adapters/glm",
+            "antigravity": self.root / "adapters/antigravity",
         }
 
     def tearDown(self):
@@ -253,8 +254,8 @@ class MutatedKit(unittest.TestCase):
         agents.write_text(agents.read_text() + "local change\n")
         code, out = run_validator()
         self.assertEqual(code, 1)
-        self.assertIn("missing kit file: glm_workflow/agents_folder/developer.md", out)
-        self.assertIn("generated content drift: glm_workflow/AGENTS.md", out)
+        self.assertIn("missing kit file: adapters/glm/agents_folder/developer.md", out)
+        self.assertIn("generated content drift: adapters/glm/AGENTS.md", out)
 
     def test_rejects_folded_description(self):
         path = self.skill_file()
@@ -344,7 +345,7 @@ class MutatedKit(unittest.TestCase):
         (vk.SETS["codex"] / "common" / "stale.md").write_text("old\n")
         code, out = run_validator()
         self.assertEqual(code, 1)
-        self.assertIn("codex_workflow/common/stale.md (orphan)", out)
+        self.assertIn("adapters/codex/common/stale.md (orphan)", out)
 
     def test_detects_antigravity_coordinator_with_edit_tools_and_missing_role(self):
         coord = vk.SETS["antigravity"] / "agents_folder" / "coordinator.md"
@@ -362,7 +363,7 @@ class MutatedKit(unittest.TestCase):
         self.assertIn("missing scout.md", out)
 
     def test_detects_missing_opencode_gemini_planner_and_writable_checker(self):
-        run_py = self.root / "opencode_workflow/run.py"
+        run_py = self.root / "adapters/opencode/run.py"
         original = run_py.read_text()
         run_py.write_text(original.replace('"gemini-planner"', '"other-planner"'))
         code, out = run_validator()
@@ -378,7 +379,7 @@ class MutatedKit(unittest.TestCase):
         self.assertIn("flash-checker must be configured with read_only=True", out)
 
     def test_detects_missing_verify_diff_script(self):
-        self.assertIn("claude_code_workflow/scripts_folder/verify_diff.py", vk.REQUIRED_FILES)
+        self.assertIn("scripts/security/verify_diff.py", vk.REQUIRED_FILES)
         (vk.SETS["cursor"] / "scripts_folder/verify_diff.py").unlink()
         code, out = run_validator()
         self.assertEqual(code, 1)
@@ -387,8 +388,12 @@ class MutatedKit(unittest.TestCase):
         (vk.SETS["claude"] / "scripts_folder/verify_diff.py").unlink()
         code, out = run_validator()
         self.assertEqual(code, 1)
-        self.assertIn("missing kit file: claude_code_workflow/scripts_folder/verify_diff.py", out)
         self.assertIn("claude: missing verify_diff.py", out)
+
+        (self.root / "scripts/security/verify_diff.py").unlink()
+        code, out = run_validator()
+        self.assertEqual(code, 1)
+        self.assertIn("missing kit file: scripts/security/verify_diff.py", out)
 
     def test_detects_bad_antigravity_hook_config_or_forbidden_import(self):
         hooks_json = vk.SETS["antigravity"] / "hooks_folder/hooks.example.json"
@@ -413,14 +418,14 @@ class MutatedKit(unittest.TestCase):
             guard_py.write_text(original_guard + "\nimport urllib.request\n")
             code, out = run_validator()
             self.assertEqual(code, 1)
-            self.assertIn("antigravity_workflow/hooks_folder/precommit_guard.py contains urllib", out)
+            self.assertIn("adapters/antigravity/hooks_folder/precommit_guard.py contains urllib", out)
             guard_py.write_text(original_guard)
 
         with self.subTest(case="missing required hook file"):
             guard_py.unlink()
             code, out = run_validator()
             self.assertEqual(code, 1)
-            self.assertIn("missing kit file: antigravity_workflow/hooks_folder/precommit_guard.py", out)
+            self.assertIn("missing kit file: adapters/antigravity/hooks_folder/precommit_guard.py", out)
 
     def _create_sample_pack(self, name="sample", skill_name="sample-skill",
                             description="Sample domain procedure", profile_name="sample.md"):

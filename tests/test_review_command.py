@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from helpers import KIT_ROOT, load_module
 
-HOOK_DIR = KIT_ROOT / "glm_workflow" / "hooks_folder"
+HOOK_DIR = KIT_ROOT / "adapters" / "glm" / "hooks_folder"
 SCRIPT = HOOK_DIR / "review_command.py"
 hook = load_module(SCRIPT, "review_command_under_test")
 POLICY = json.loads((HOOK_DIR / "policy.json").read_text(encoding="utf-8"))

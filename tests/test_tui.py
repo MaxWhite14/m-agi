@@ -270,7 +270,7 @@ class TuiStateAndRenderTests(unittest.TestCase):
                 self.assertTrue(plain[0].startswith("┏"))
                 self.assertTrue(plain[-1].startswith("┗"))
                 joined = "\n".join(plain)
-                self.assertIn("MY_WORKFLOW // LOADOUT", joined)
+                self.assertIn("M-AGI // LOADOUT", joined)
                 self.assertIn("CONTEXT:", joined)
                 self.assertNotIn("MELCHIOR", joined)
                 self.assertIn("CODE", joined)
@@ -291,7 +291,7 @@ class TuiStateAndRenderTests(unittest.TestCase):
              "--snapshot", "--width", "104", "--height", "28"],
             capture_output=True, text=True, check=True, timeout=30,
         )
-        self.assertIn("MY_WORKFLOW // LOADOUT", snap.stdout)
+        self.assertIn("M-AGI // LOADOUT", snap.stdout)
         self.assertIn("<go-systems>", snap.stdout)
         self.assertIn("┗━", snap.stdout)
 
@@ -325,7 +325,7 @@ class TuiStateAndRenderTests(unittest.TestCase):
                     if not data:
                         break
                     chunks.append(data)
-                    if not sent_quit and b"MY_WORKFLOW" in b"".join(chunks):
+                    if not sent_quit and b"M-AGI // LOADOUT" in b"".join(chunks):
                         os.write(master, b"\rq")
                         sent_quit = True
                 if proc.poll() is not None:
@@ -336,7 +336,7 @@ class TuiStateAndRenderTests(unittest.TestCase):
         finally:
             os.close(master)
         self.assertEqual(code, 0)
-        self.assertIn(b"MY_WORKFLOW", b"".join(chunks))
+        self.assertIn(b"M-AGI // LOADOUT", b"".join(chunks))
 
 
 if __name__ == "__main__":

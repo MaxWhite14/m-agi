@@ -1,0 +1,1065 @@
+//! Screens 3 & 6: `3:SETTINGS` (current project `1:CORE`, `2:CTX`, `3:SHORTCUTS` + key recorder, `4:MODELS`)
+//! and `6:EXP.HARNESS` (external harness exporter `1:CORE`, `2:TARGET`, `3:SHOW`, path picker, MAGI modal).
+
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Color;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::Frame;
+
+use crate::loadout_bridge::{BridgeState, ContextDef, SkillEntry};
+
+use super::shortcuts::{ChatAction, ShortcutMap, ShortcutRecorder};
+use super::state::{
+    ApplyModalState, CoreFolder, ExpHarnessTab, PathPickerState, SettingsTab, UiModel,
+};
+use super::theme::{self, AMBER, CRIMSON, CYAN, GOLD, NEON_GREEN, PURPLE, STEEL};
+
+type ForgePane = (Vec<(String, Color)>, Vec<Line<'static>>);
+
+fn ln(s: impl Into<String>, c: Color) -> Line<'static> {
+    Line::styled(s.into(), theme::fg(theme::remap_color(c)))
+}
+
+fn bld(s: impl Into<String>, c: Color) -> Line<'static> {
+    Line::styled(s.into(), theme::bold(theme::remap_color(c)))
+}
+
+fn pick<T>(xs: &[T], cur: usize) -> Option<&T> {
+    xs.get(cur.min(xs.len().saturating_sub(1)))
+}
+
+fn fmt_unit(val: usize, unit: &str) -> String {
+    if unit.is_empty() {
+        val.to_string()
+    } else {
+        format!("{val} {unit}")
+    }
+}
+
+/// Shortens a filesystem path so HUD headers and left-pane rows never clip on 100-col terminals.
+pub fn shorten_path_display(raw: &str, max_chars: usize) -> String {
+    let pretty = std::env::var("HOME")
+        .ok()
+        .filter(|h| !h.is_empty())
+        .and_then(|h| raw.strip_prefix(&h).map(|rest| format!("~{rest}")))
+        .unwrap_or_else(|| raw.to_string());
+    let n = pretty.chars().count();
+    if n <= max_chars {
+        pretty
+    } else {
+        let tail: String = pretty
+            .chars()
+            .skip(n.saturating_sub(max_chars - 1))
+            .collect();
+        format!("…{tail}")
+    }
+}
+
+/// Ordered top-level folder list inside `1:CORE`.
+pub fn core_folders(bs: &BridgeState) -> Vec<CoreFolder> {
+    let mut out: Vec<CoreFolder> = (0..bs.core_groups.len())
+        .map(CoreFolder::CoreGroup)
+        .collect();
+    for pk in ["golang", "ml", "office"] {
+        if bs.packs.contains_key(pk) {
+            out.push(CoreFolder::Pack(pk));
+        }
+    }
+    out.push(CoreFolder::Rules);
+    out.push(CoreFolder::Builds);
+    out
+}
+
+fn pack_badge(pk: &str) -> &'static str {
+    match pk {
+        "golang" => "GO★",
+        "ml" => "ML★",
+        "office" => "OFFICE★",
+        _ => "PACK★",
+    }
+}
+
+fn core_left_title(bs: &BridgeState, drilled: Option<CoreFolder>, root_title: &str) -> String {
+    match drilled {
+        Some(CoreFolder::CoreGroup(i)) => bs
+            .core_groups
+            .get(i)
+            .map_or(" 1:CORE ".into(), |g| format!(" 1:CORE / {} ", g.title)),
+        Some(CoreFolder::Pack(pk)) => format!(" 1:CORE / PACK {} ", pack_badge(pk)),
+        Some(CoreFolder::Rules) => " 1:CORE / RULES ".into(),
+        Some(CoreFolder::Builds) => " 1:CORE / BUILDS ".into(),
+        None => root_title.to_string(),
+    }
+}
+
+fn render_split_pane(
+    frame: &mut Frame,
+    area: Rect,
+    left_title: String,
+    right_title: &str,
+    cursor: usize,
+    pane: ForgePane,
+) {
+    let pal = theme::palette();
+    let cols =
+        Layout::horizontal([Constraint::Percentage(44), Constraint::Percentage(56)]).split(area);
+    let (items, detail) = pane;
+    let sel = (!items.is_empty()).then(|| cursor.min(items.len() - 1));
+    let mut state = ListState::default().with_selected(sel);
+    let li: Vec<ListItem<'static>> = items
+        .into_iter()
+        .map(|(t, c)| ListItem::new(ln(t, c)))
+        .collect();
+    frame.render_stateful_widget(
+        List::new(li)
+            .block(theme::thick_block(left_title, pal.amber))
+            .highlight_style(theme::badge(pal.amber)),
+        cols[0],
+        &mut state,
+    );
+    frame.render_widget(
+        Paragraph::new(detail)
+            .block(theme::thick_block(right_title, pal.cyan))
+            .wrap(Wrap { trim: false }),
+        cols[1],
+    );
+}
+
+/// Draws `F3 3:SETTINGS` for the current project (`1:CORE`, `2:CTX`, `3:SHORTCUTS` + recorder, `4:MODELS`).
+pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
+    let pal = theme::palette();
+    let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
+    let mut tabs: Vec<Span<'static>> = SettingsTab::all()
+        .iter()
+        .flat_map(|t| {
+            let st = if *t == model.settings_tab {
+                theme::badge(pal.cyan)
+            } else {
+                theme::fg(pal.steel)
+            };
+            [Span::styled(format!("[{}]", t.label()), st), Span::raw(" ")]
+        })
+        .collect();
+    tabs.push(Span::styled(
+        format!(
+            "| PROJECT: {} | THEME: {} ",
+            shorten_path_display(&model.bridge_state.target, 26),
+            theme::resolve_theme(&model.config.theme).id
+        ),
+        theme::fg(pal.gold),
+    ));
+    tabs.push(Span::styled("[a] Apply", theme::bold(pal.neon_green)));
+    frame.render_widget(Paragraph::new(Line::from(tabs)), rows[0]);
+
+    if model.settings_tab == SettingsTab::Models {
+        super::models_view::draw_settings_models(frame, rows[1], model);
+    } else {
+        let (left_title, right_title, pane) = match model.settings_tab {
+            SettingsTab::Core => (
+                core_left_title(
+                    &model.bridge_state,
+                    model.settings_drilled,
+                    " 1:CORE // ТЕКУЩИЙ ПРОЕКТ (SKILLS · PACKS · RULES · BUILDS) ",
+                ),
+                " INSPECTOR ",
+                build_core_pane_for(
+                    &model.bridge_state,
+                    model.settings_cursor,
+                    model.settings_drilled,
+                ),
+            ),
+            SettingsTab::Ctx => (
+                " 2:CTX // ТЕМА И КОНТЕКСТ ТЕКУЩЕГО ПРОЕКТА ".into(),
+                " INSPECTOR ",
+                build_settings_ctx_pane(model),
+            ),
+            SettingsTab::Shortcuts => {
+                let actions = ChatAction::all();
+                (
+                    format!(
+                        " 3:SHORTCUTS ({}/{}) // ENTER: EDIT ДО 3 КНОПОК ",
+                        model.settings_cursor.saturating_add(1).min(actions.len()),
+                        actions.len()
+                    ),
+                    " SHORTCUTS // НАСТРОЙКА И ЗАПИСЬ КЛАВИШ ",
+                    build_shortcuts_pane(model),
+                )
+            }
+            SettingsTab::Models => unreachable!(),
+        };
+        render_split_pane(
+            frame,
+            rows[1],
+            left_title,
+            right_title,
+            model.settings_cursor,
+            pane,
+        );
+    }
+
+    if let Some(rec) = &model.shortcut_recorder {
+        draw_shortcut_recorder_modal(frame, area, rec, &model.shortcuts);
+    }
+    if let Some(anim) = &model.apply_modal {
+        draw_apply_modal(frame, area, anim);
+    }
+}
+
+/// Draws `F6 6:EXP.HARNESS` for exporting a harness to an external project (`1:CORE`, `2:TARGET`, `3:SHOW`).
+pub fn draw_exp_harness(frame: &mut Frame, area: Rect, model: &UiModel) {
+    let pal = theme::palette();
+    let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
+    let mut tabs: Vec<Span<'static>> = ExpHarnessTab::all()
+        .iter()
+        .flat_map(|t| {
+            let st = if *t == model.exp_tab {
+                theme::badge(pal.cyan)
+            } else {
+                theme::fg(pal.steel)
+            };
+            [Span::styled(format!("[{}]", t.label()), st), Span::raw(" ")]
+        })
+        .collect();
+    tabs.push(Span::styled(
+        format!(
+            "| PATH: {} | CLI: {} ",
+            shorten_path_display(&model.target_path, 24),
+            model.exp_state.loadout.adapter,
+        ),
+        theme::fg(pal.gold),
+    ));
+    tabs.push(Span::styled("[a] Export", theme::bold(pal.neon_green)));
+    frame.render_widget(Paragraph::new(Line::from(tabs)), rows[0]);
+
+    let (left_title, right_title, pane) = match model.exp_tab {
+        ExpHarnessTab::Core => (
+            core_left_title(
+                &model.exp_state,
+                model.exp_drilled,
+                " 1:CORE // ЭКСПОРТ ХАРНЕССА (SKILLS · PACKS · RULES · BUILDS) ",
+            ),
+            " INSPECTOR ",
+            build_core_pane_for(&model.exp_state, model.exp_cursor, model.exp_drilled),
+        ),
+        ExpHarnessTab::Target => (
+            " 2:TARGET // ПАПКА ПРОЕКТА (PATH) · TARGET CLI · CTX ".into(),
+            " INSPECTOR ",
+            build_exp_target_pane(model),
+        ),
+        ExpHarnessTab::Show => (
+            " 3:SHOW // SUMMARY & APPLY ".into(),
+            " HARNESS OVERVIEW // ИТОГОВАЯ СВОДКА ",
+            build_show_pane(model),
+        ),
+    };
+    render_split_pane(
+        frame,
+        rows[1],
+        left_title,
+        right_title,
+        model.exp_cursor,
+        pane,
+    );
+
+    if let Some(picker) = &model.path_picker {
+        draw_path_picker_modal(frame, area, picker);
+    }
+    if let Some(anim) = &model.apply_modal {
+        draw_apply_modal(frame, area, anim);
+    }
+}
+
+fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>) -> ForgePane {
+    if let Some(folder) = drilled {
+        return match folder {
+            CoreFolder::CoreGroup(i) => bs.core_groups.get(i).map_or_else(
+                || (Vec::new(), vec![Line::raw("Group unavailable.")]),
+                |g| skill_pane(bs, &g.skills, cur),
+            ),
+            CoreFolder::Pack(pk) => bs.packs.get(pk).map_or_else(
+                || (Vec::new(), vec![Line::raw("Pack unavailable.")]),
+                |p| skill_pane(bs, &p.skills, cur),
+            ),
+            CoreFolder::Rules => rules_pane(bs, cur),
+            CoreFolder::Builds => builds_pane(bs, cur),
+        };
+    }
+
+    let folders = core_folders(bs);
+    let rows = folders
+        .iter()
+        .map(|f| match *f {
+            CoreFolder::CoreGroup(i) => {
+                let g = &bs.core_groups[i];
+                let on = g
+                    .skills
+                    .iter()
+                    .filter(|s| bs.is_skill_enabled(&s.name, &s.branch))
+                    .count();
+                (
+                    format!("[{}] {} ({on}/{})", g.id, g.title, g.skills.len()),
+                    if on > 0 { CYAN } else { STEEL },
+                )
+            }
+            CoreFolder::Pack(pk) => {
+                let p = &bs.packs[pk];
+                let on = p
+                    .skills
+                    .iter()
+                    .filter(|s| bs.is_skill_enabled(&s.name, &s.branch))
+                    .count();
+                let active = bs.loadout.packs.iter().any(|x| x == pk) && on > 0;
+                (
+                    format!(
+                        "[PACK: {}] {} ({on}/{})",
+                        pack_badge(pk),
+                        p.meta.name,
+                        p.skills.len()
+                    ),
+                    if active { NEON_GREEN } else { STEEL },
+                )
+            }
+            CoreFolder::Rules => {
+                let on = bs
+                    .rule_defs
+                    .iter()
+                    .filter(|r| bs.loadout.rules.get(&r.key).copied().unwrap_or(r.default))
+                    .count();
+                (
+                    format!("[RULES] Workflow Guardrails ({on}/{})", bs.rule_defs.len()),
+                    if on > 0 { GOLD } else { STEEL },
+                )
+            }
+            CoreFolder::Builds => (format!("[BUILDS] Presets <{}>", bs.loadout.preset), AMBER),
+        })
+        .collect();
+
+    let det = pick(&folders, cur)
+        .map(|folder| match *folder {
+            CoreFolder::CoreGroup(i) => {
+                let g = &bs.core_groups[i];
+                let mut out = vec![
+                    Line::styled(format!("{} [{}]", g.title, g.id), theme::bold(AMBER)),
+                    Line::raw(g.description.clone()),
+                    Line::raw(""),
+                ];
+                for s in g.skills.iter().take(8) {
+                    let on = bs.is_skill_enabled(&s.name, &s.branch);
+                    out.push(ln(
+                        format!("  {} {}", if on { "[ON] " } else { "[OFF]" }, s.name),
+                        if on { NEON_GREEN } else { STEEL },
+                    ));
+                }
+                out.push(Line::raw(""));
+                out.push(ln(
+                    "[Space] Вкл/выкл группу  [Enter/→] Скиллы  [1-3/Tab] Вкладки",
+                    GOLD,
+                ));
+                out
+            }
+            CoreFolder::Pack(pk) => {
+                let p = &bs.packs[pk];
+                let mut out = vec![
+                    Line::styled(
+                        format!("{} [PACK {}]", p.meta.name, pack_badge(pk)),
+                        theme::bold(AMBER),
+                    ),
+                    Line::raw(p.meta.description.clone()),
+                    Line::raw(""),
+                ];
+                for s in &p.skills {
+                    let on = bs.is_skill_enabled(&s.name, &s.branch);
+                    out.push(ln(
+                        format!(
+                            "  {} {} ({} tok)",
+                            if on { "[ON] " } else { "[OFF]" },
+                            s.name,
+                            s.catalog_tokens
+                        ),
+                        if on { NEON_GREEN } else { STEEL },
+                    ));
+                }
+                out.push(Line::raw(""));
+                out.push(ln(
+                    "[Space] Вкл/выкл весь пак  [Enter/→] Выбрать скиллы",
+                    GOLD,
+                ));
+                out
+            }
+            CoreFolder::Rules => {
+                let mut out = vec![
+                    Line::styled("Workflow Guardrails [RULES]", theme::bold(AMBER)),
+                    Line::raw("Политики планирования, проверок, безопасности и делегирования."),
+                    Line::raw(""),
+                ];
+                for r in &bs.rule_defs {
+                    let on = bs.loadout.rules.get(&r.key).copied().unwrap_or(r.default);
+                    out.push(ln(
+                        format!("  {} {}", if on { "[ON] " } else { "[OFF]" }, r.label),
+                        if on { NEON_GREEN } else { CRIMSON },
+                    ));
+                }
+                out.push(Line::raw(""));
+                out.push(ln("[Enter/→] Открыть и переключить правила", GOLD));
+                out
+            }
+            CoreFolder::Builds => {
+                let mut out = vec![
+                    Line::styled(
+                        format!("Готовые сборки [BUILDS] — активна <{}>", bs.loadout.preset),
+                        theme::bold(AMBER),
+                    ),
+                    Line::raw("Быстрый выбор сбалансированного профиля скиллов и паков."),
+                    Line::raw(""),
+                ];
+                for p in &bs.presets {
+                    let mk = if p.id == bs.loadout.preset {
+                        "▸"
+                    } else {
+                        " "
+                    };
+                    out.push(ln(
+                        format!(
+                            "  {mk} {} ({} tok) — {}",
+                            p.name, p.startup_tokens, p.tagline
+                        ),
+                        if p.id == bs.loadout.preset {
+                            NEON_GREEN
+                        } else {
+                            CYAN
+                        },
+                    ));
+                }
+                out.push(Line::raw(""));
+                out.push(ln("[Enter/→] Открыть список сборок", GOLD));
+                out
+            }
+        })
+        .unwrap_or_default();
+    (rows, det)
+}
+
+fn skill_pane(bs: &BridgeState, skills: &[SkillEntry], cur: usize) -> ForgePane {
+    let rows = skills
+        .iter()
+        .map(|s| {
+            let on = bs.is_skill_enabled(&s.name, &s.branch);
+            (
+                format!("{} {}", if on { "[ON] " } else { "[OFF]" }, s.name),
+                if on { NEON_GREEN } else { STEEL },
+            )
+        })
+        .collect();
+    let detail = pick(skills, cur)
+        .map(|s| {
+            let mut out = vec![
+                Line::styled(format!("{} [{}]", s.name, s.branch), theme::bold(AMBER)),
+                Line::raw(s.description.clone()),
+                ln(
+                    format!(
+                        "Tokens: catalog={} body={}",
+                        s.catalog_tokens, s.body_tokens
+                    ),
+                    CYAN,
+                ),
+            ];
+            out.extend(
+                s.procedure_steps
+                    .iter()
+                    .take(6)
+                    .enumerate()
+                    .map(|(i, st)| ln(format!("  {}. {st}", i + 1), STEEL)),
+            );
+            out.push(ln(
+                "[Space/Enter] Вкл/выкл скилл  [←/Esc] Назад в 1:CORE",
+                NEON_GREEN,
+            ));
+            out
+        })
+        .unwrap_or_default();
+    (rows, detail)
+}
+
+fn rules_pane(bs: &BridgeState, cur: usize) -> ForgePane {
+    let rows = bs
+        .rule_defs
+        .iter()
+        .map(|r| {
+            let on = bs.loadout.rules.get(&r.key).copied().unwrap_or(r.default);
+            (
+                format!("{} {}", if on { "[ON] " } else { "[OFF]" }, r.label),
+                if on { NEON_GREEN } else { CRIMSON },
+            )
+        })
+        .collect();
+    let detail = pick(&bs.rule_defs, cur)
+        .map(|r| {
+            vec![
+                Line::styled(r.label.clone(), theme::bold(AMBER)),
+                Line::raw(r.description.clone()),
+                Line::raw(""),
+                ln(
+                    "[Space/Enter] Переключить правило  [←/Esc] Назад в 1:CORE",
+                    GOLD,
+                ),
+            ]
+        })
+        .unwrap_or_default();
+    (rows, detail)
+}
+
+fn builds_pane(bs: &BridgeState, cur: usize) -> ForgePane {
+    let rows = bs
+        .presets
+        .iter()
+        .map(|p| {
+            let mk = if p.id == bs.loadout.preset { "*" } else { " " };
+            (
+                format!("{mk} {} ({} tok)", p.name, p.startup_tokens),
+                if mk == "*" { NEON_GREEN } else { CYAN },
+            )
+        })
+        .collect();
+    let detail = pick(&bs.presets, cur)
+        .map(|p| {
+            vec![
+                Line::styled(format!("{} <{}>", p.name, p.id), theme::bold(AMBER)),
+                Line::raw(p.tagline.clone()),
+                ln(
+                    format!("Packs: {:?} | Startup: {} tok", p.packs, p.startup_tokens),
+                    CYAN,
+                ),
+                Line::raw(""),
+                ln(
+                    "[Enter/Space] Загрузить сборку  [←/Esc] Назад в 1:CORE",
+                    GOLD,
+                ),
+            ]
+        })
+        .unwrap_or_default();
+    (rows, detail)
+}
+
+fn build_ctx_inspector(c: &ContextDef, val: usize, hint: &str) -> Vec<Line<'static>> {
+    vec![
+        bld(format!("CTX · {}", c.label), AMBER),
+        Line::raw(c.description.clone()),
+        Line::raw(""),
+        ln(
+            format!("Текущее значение: {}", fmt_unit(val, &c.unit)),
+            NEON_GREEN,
+        ),
+        ln(
+            format!("Доступные шаги: {:?} ({})", c.choices, c.unit),
+            CYAN,
+        ),
+        Line::raw(""),
+        ln(hint, GOLD),
+    ]
+}
+
+fn build_settings_ctx_pane(model: &UiModel) -> ForgePane {
+    let bs = &model.bridge_state;
+    let cur_theme = theme::resolve_theme(&model.config.theme);
+    let mut rows = vec![(
+        format!("THEME: {} ({})", cur_theme.id, cur_theme.name),
+        PURPLE,
+    )];
+    for c in &bs.context_defs {
+        let val = bs.loadout.context.get(&c.key).copied().unwrap_or(c.default);
+        rows.push((
+            format!("CTX · {}: {}", c.label, fmt_unit(val, &c.unit)),
+            GOLD,
+        ));
+    }
+
+    let cur = model.settings_cursor;
+    let detail = if cur == 0 {
+        let mut out = vec![
+            bld(
+                format!("THEME — {} ({})", cur_theme.name, cur_theme.id),
+                AMBER,
+            ),
+            Line::raw(cur_theme.description_ru),
+            Line::raw(""),
+        ];
+        for t in theme::all_themes() {
+            let mk = if t.id == cur_theme.id { "▸" } else { " " };
+            let tp = t.palette;
+            out.push(Line::from(vec![
+                Span::styled(
+                    format!("  {mk} {:<12} {:<18} ", t.id, t.name),
+                    if t.id == cur_theme.id {
+                        theme::bold(theme::remap_color(NEON_GREEN))
+                    } else {
+                        theme::fg(theme::remap_color(CYAN))
+                    },
+                ),
+                Span::styled("██", theme::fg(tp.amber)),
+                Span::styled("██", theme::fg(tp.neon_green)),
+                Span::styled("██", theme::fg(tp.cyan)),
+                Span::styled("██", theme::fg(tp.gold)),
+            ]));
+        }
+        out.push(Line::raw(""));
+        out.push(ln(
+            "[← / → / Space] Сменить тему  [Enter] Интерактивный выбор (/themes)",
+            GOLD,
+        ));
+        out
+    } else if let Some(c) = bs.context_defs.get(cur - 1) {
+        let val = bs.loadout.context.get(&c.key).copied().unwrap_or(c.default);
+        build_ctx_inspector(
+            c,
+            val,
+            "[← / → / Space / Enter] Изменить параметр  [a] Применить к проекту",
+        )
+    } else {
+        Vec::new()
+    };
+    (rows, detail)
+}
+
+fn build_shortcuts_pane(model: &UiModel) -> ForgePane {
+    let actions = ChatAction::all();
+    let rows = actions
+        .iter()
+        .map(|&action| {
+            if let Some(rec) = model
+                .shortcut_recorder
+                .as_ref()
+                .filter(|r| r.action == action)
+            {
+                (
+                    format!("● [EDIT: {}] {}", rec.preview_label(), action.label_ru()),
+                    AMBER,
+                )
+            } else {
+                let bind = model.shortcuts.binding_for(action);
+                let col = if *bind != action.default_binding() {
+                    NEON_GREEN
+                } else {
+                    CYAN
+                };
+                (
+                    format!("[{:<15}] {}", bind.display(), action.label_ru()),
+                    col,
+                )
+            }
+        })
+        .collect();
+
+    let detail = pick(&actions, model.settings_cursor)
+        .map(|&action| {
+            let bind = model.shortcuts.binding_for(action);
+            let def = action.default_binding();
+            vec![
+                bld(action.label_ru(), AMBER),
+                ln(format!("[{}]", action.category_ru()), PURPLE),
+                Line::raw(action.description_ru()),
+                Line::raw(""),
+                ln(
+                    format!(
+                        "Текущий шорткат : {} ({} / 3 кнопок)",
+                        bind.display(),
+                        bind.total_buttons()
+                    ),
+                    NEON_GREEN,
+                ),
+                ln(format!("По умолчанию    : {}", def.display()), CYAN),
+                Line::raw(""),
+                ln(
+                    "[Enter] Режим EDIT — записать свой шорткат с клавиатуры (до 3 кнопок)",
+                    GOLD,
+                ),
+                ln("[r]     Сбросить выбранный шорткат по умолчанию", GOLD),
+                ln("[R]     Сбросить все шорткаты чата по умолчанию", GOLD),
+            ]
+        })
+        .unwrap_or_default();
+    (rows, detail)
+}
+
+fn build_exp_target_pane(model: &UiModel) -> ForgePane {
+    let bs = &model.exp_state;
+    let mut rows = vec![
+        (
+            format!("PATH: {}", shorten_path_display(&model.target_path, 30)),
+            NEON_GREEN,
+        ),
+        (format!("TARGET CLI: {}", bs.loadout.adapter), CYAN),
+    ];
+    for c in &bs.context_defs {
+        let val = bs.loadout.context.get(&c.key).copied().unwrap_or(c.default);
+        rows.push((
+            format!("CTX · {}: {}", c.label, fmt_unit(val, &c.unit)),
+            GOLD,
+        ));
+    }
+
+    let cur = model.exp_cursor;
+    let detail = if cur == 0 {
+        vec![
+            bld("PATH — Целевая папка проекта для экспорта харнесса", AMBER),
+            Line::raw(""),
+            ln(format!("Текущий путь: {}", model.target_path), NEON_GREEN),
+            Line::raw(""),
+            Line::raw("Укажи любой существующий или новый каталог проекта (поддерживается ~/...)."),
+            Line::raw("После настройки перейди на вкладку [3:SHOW] и нажми APPLY TO PROJECT."),
+            Line::raw(""),
+            ln("[Enter / Space] Выбрать или ввести путь к проекту", GOLD),
+        ]
+    } else if cur == 1 {
+        let (files_hint, cli_cmd) = BridgeState::adapter_destination_hint(&bs.loadout.adapter);
+        vec![
+            bld(
+                "TARGET CLI — Для какого агента/провайдера генерировать файлы",
+                AMBER,
+            ),
+            Line::raw(""),
+            ln(
+                format!(
+                    "Выбран адаптер: {}  (все: {})",
+                    bs.loadout.adapter,
+                    bs.adapters.join(" · ")
+                ),
+                CYAN,
+            ),
+            ln(format!("Файлы в проекте: {files_hint}"), NEON_GREEN),
+            ln(
+                format!(
+                    "Как работать дальше в своём CLI: cd {} && {cli_cmd}",
+                    shorten_path_display(&model.target_path, 34)
+                ),
+                GOLD,
+            ),
+            Line::raw(""),
+            ln("[← / → / Space / Enter] Сменить целевой CLI адаптер", GOLD),
+        ]
+    } else if let Some(c) = bs.context_defs.get(cur - 2) {
+        let val = bs.loadout.context.get(&c.key).copied().unwrap_or(c.default);
+        build_ctx_inspector(
+            c,
+            val,
+            "[← / → / Space / Enter] Изменить параметр контекста",
+        )
+    } else {
+        Vec::new()
+    };
+    (rows, detail)
+}
+
+fn build_show_pane(model: &UiModel) -> ForgePane {
+    let bs = &model.exp_state;
+    let (core_on, core_total, pack_on) = bs.live_skill_counts();
+    let live_tok = bs.live_startup_tokens();
+    let rules_on = bs
+        .rule_defs
+        .iter()
+        .filter(|r| bs.loadout.rules.get(&r.key).copied().unwrap_or(r.default))
+        .count();
+    let packs_str = if bs.loadout.packs.is_empty() {
+        "нет (только базовый CORE)".to_string()
+    } else {
+        bs.loadout.packs.join(", ")
+    };
+    let preview_row = match &model.show_preview {
+        Some(rep) => format!(
+            "Dry-Run: +{} ~{} -{} (conflicts: {})",
+            rep.created.len(),
+            rep.updated.len(),
+            rep.removed.len(),
+            rep.conflicts.len()
+        ),
+        None => "Dry-Run: нажми [r] для предпросмотра файлов".into(),
+    };
+
+    let rows = vec![
+        ("[ ▶ APPLY TO PROJECT (Enter / a) ]".into(), NEON_GREEN),
+        (
+            format!("Path: {}", shorten_path_display(&model.target_path, 30)),
+            CYAN,
+        ),
+        (format!("Target CLI: {}", bs.loadout.adapter), CYAN),
+        (format!("Preset: {}", bs.loadout.preset), AMBER),
+        (
+            format!("Tokens: {live_tok}/{} tok", bs.budget.soft_ceiling),
+            GOLD,
+        ),
+        (
+            format!("Core Skills: {core_on}/{core_total} ON"),
+            NEON_GREEN,
+        ),
+        (format!("Packs: {packs_str} ({pack_on} ON)"), GOLD),
+        (format!("Rules: {rules_on}/{} ON", bs.rule_defs.len()), CYAN),
+        (preview_row, STEEL),
+    ];
+
+    let (files_hint, cli_cmd) = BridgeState::adapter_destination_hint(&bs.loadout.adapter);
+    let group_summary: Vec<String> = bs
+        .core_groups
+        .iter()
+        .map(|g| {
+            let on = g
+                .skills
+                .iter()
+                .filter(|s| bs.is_skill_enabled(&s.name, &s.branch))
+                .count();
+            format!("{} {on}/{}", g.id, g.skills.len())
+        })
+        .collect();
+    let active_rules: Vec<&str> = bs
+        .rule_defs
+        .iter()
+        .filter(|r| bs.loadout.rules.get(&r.key).copied().unwrap_or(r.default))
+        .map(|r| r.label.as_str())
+        .collect();
+
+    let mut det = vec![
+        Line::styled("КУДА БУДЕТ УСТАНОВЛЕН ХАРНЕСС", theme::bold(AMBER)),
+        ln(
+            format!("  Папка проекта : {}", model.target_path),
+            NEON_GREEN,
+        ),
+        ln(
+            format!("  Целевой CLI   : {} -> {files_hint}", bs.loadout.adapter),
+            CYAN,
+        ),
+        ln(
+            format!(
+                "  Сборка и бюджет: <{}> · {live_tok}/{} tok · Risk: {} % · Auto-compact: {} % · Idle: {} sec",
+                bs.loadout.preset,
+                bs.budget.soft_ceiling,
+                bs.risk_threshold(),
+                bs.auto_compact_pct(),
+                bs.idle_timeout_secs()
+            ),
+            GOLD,
+        ),
+        Line::raw(""),
+        Line::styled("СВОДКА СКИЛЛОВ И ПРАВИЛ", theme::bold(AMBER)),
+        ln(
+            format!(
+                "  CORE ({core_on}/{core_total}): {}",
+                group_summary.join(" · ")
+            ),
+            CYAN,
+        ),
+        ln(
+            format!("  Доп. паки    : {packs_str} ({pack_on} скиллов)"),
+            GOLD,
+        ),
+        ln(
+            format!(
+                "  Правила ({rules_on}/{}): {}",
+                bs.rule_defs.len(),
+                if active_rules.is_empty() {
+                    "все выключены".into()
+                } else {
+                    active_rules.join(", ")
+                }
+            ),
+            NEON_GREEN,
+        ),
+        Line::raw(""),
+    ];
+
+    if let Some(rep) = &model.show_preview {
+        det.push(Line::styled(
+            format!(
+                "ПРЕДПРОСМОТР ФАЙЛОВ (+{} создано · ~{} обновлено · -{} удалено · !{} конфликтов)",
+                rep.created.len(),
+                rep.updated.len(),
+                rep.removed.len(),
+                rep.conflicts.len()
+            ),
+            theme::bold(AMBER),
+        ));
+        for f in rep.created.iter().take(3) {
+            det.push(ln(format!("  + {f}"), NEON_GREEN));
+        }
+        for f in rep.updated.iter().take(3) {
+            det.push(ln(format!("  ~ {f}"), CYAN));
+        }
+        for f in rep.conflicts.iter().take(2) {
+            det.push(ln(format!("  ! conflict: {f}"), CRIMSON));
+        }
+        det.push(Line::raw(""));
+    }
+
+    det.push(Line::styled("ГОТОВО К УСТАНОВКЕ", theme::bold(NEON_GREEN)));
+    det.push(ln(
+        format!(
+            "  Нажми [Enter] на APPLY TO PROJECT (или [a]), затем запускай `{cli_cmd}` в выбранной папке."
+        ),
+        GOLD,
+    ));
+    (rows, det)
+}
+
+fn draw_shortcut_recorder_modal(
+    frame: &mut Frame,
+    area: Rect,
+    rec: &ShortcutRecorder,
+    shortcuts: &ShortcutMap,
+) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(8).clamp(36, 78);
+    let h = area.height.saturating_sub(4).clamp(9, 13);
+    let popup = Rect::new(
+        area.x + (area.width.saturating_sub(w)) / 2,
+        area.y + (area.height.saturating_sub(h)) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let mut lines = vec![
+        ln(format!("Действие: {}", rec.action.label_ru()), CYAN),
+        ln(
+            format!("Текущий : {}", shortcuts.binding_for(rec.action).display()),
+            STEEL,
+        ),
+        Line::raw(""),
+        bld(
+            format!(
+                "Запись ({}/3 кнопок): [ {} ]",
+                rec.recorded_buttons(),
+                rec.preview_label()
+            ),
+            AMBER,
+        ),
+    ];
+    if let Some(notice) = &rec.notice {
+        lines.push(ln(format!("!! {notice}"), CRIMSON));
+    } else {
+        lines.push(Line::raw(""));
+    }
+    lines.push(ln(
+        "[Клавиши] Нажмите до 3 кнопок · [Enter] Сохранить · [Backspace] Стереть · [Esc] Отмена",
+        GOLD,
+    ));
+
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(theme::thick_block(
+                " EDIT SHORTCUT // ЗАПИСЬ ШОРТКАТА (ДО 3 КНОПОК) ",
+                pal.amber,
+            ))
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
+}
+
+fn draw_path_picker_modal(frame: &mut Frame, area: Rect, picker: &PathPickerState) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(8).clamp(32, 78);
+    let h = area.height.saturating_sub(4).clamp(10, 18);
+    let popup = Rect::new(
+        area.x + (area.width.saturating_sub(w)) / 2,
+        area.y + (area.height.saturating_sub(h)) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let mut lines = vec![bld(format!("> {}_", picker.input), AMBER)];
+    if let Some(err) = &picker.error {
+        lines.push(ln(format!("!! {err}"), CRIMSON));
+    } else {
+        lines.push(ln("Введи путь (~/...) или выбери подпапку ниже:", STEEL));
+    }
+    let max_rows = (h.saturating_sub(5) as usize).max(1);
+    let cur = picker
+        .dir_cursor
+        .min(picker.subdirs.len().saturating_sub(1));
+    let start = cur.saturating_sub(max_rows.saturating_sub(1));
+    for (idx, dir_name) in picker.subdirs.iter().enumerate().skip(start).take(max_rows) {
+        let label = if dir_name == ".." {
+            "📁 .. (родительская папка)".to_string()
+        } else {
+            format!("📁 {dir_name}/")
+        };
+        if idx == cur {
+            lines.push(Line::styled(format!("▸ {label}"), theme::badge(pal.amber)));
+        } else {
+            lines.push(ln(format!("  {label}"), CYAN));
+        }
+    }
+    lines.push(ln(
+        "[↑/↓] Папка  [Tab/→] Войти  [Enter] Выбрать путь  [Esc] Отмена",
+        GOLD,
+    ));
+
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(theme::thick_block(
+                " SELECT TARGET PATH // ВЫБОР ПАПКИ ПРОЕКТА ",
+                pal.cyan,
+            ))
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
+}
+
+fn draw_apply_modal(frame: &mut Frame, area: Rect, anim: &ApplyModalState) {
+    let pal = theme::palette();
+    let (w, h) = (area.width.clamp(20, 66), area.height.clamp(8, 12));
+    let popup = Rect::new(
+        area.x + (area.width - w) / 2,
+        area.y + (area.height - h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+    let conflict = anim.conflict_count > 0;
+    let m = if anim.stage == 0 {
+        "ANALYZING"
+    } else {
+        "ACCEPT"
+    };
+    let b = if anim.stage < 2 {
+        "ANALYZING"
+    } else if conflict {
+        "CONFLICT"
+    } else {
+        "ACCEPT"
+    };
+    let c = if anim.stage < 3 {
+        "STANDBY"
+    } else if conflict {
+        "REVIEW"
+    } else {
+        "ACCEPT"
+    };
+    let hdr = match (anim.stage >= 3, conflict) {
+        (true, true) => " MAGI // CONFLICT DETECTED ",
+        (true, false) => " MAGI // 3/3 ACCEPTED ",
+        _ => " MAGI // APPLY CONSENSUS ",
+    };
+    let text = vec![
+        ln(format!("MELCHIOR-1  [{m}]"), NEON_GREEN),
+        ln(
+            format!("BALTHASAR-2 [{b}]"),
+            if conflict { CRIMSON } else { NEON_GREEN },
+        ),
+        ln(
+            format!("CASPER-3    [{c}]"),
+            if conflict { GOLD } else { NEON_GREEN },
+        ),
+        Line::raw(anim.summary.clone()),
+        ln("[Enter/Esc] Close", CYAN),
+    ];
+    let border = if conflict {
+        pal.crimson
+    } else {
+        pal.neon_green
+    };
+    frame.render_widget(
+        Paragraph::new(text)
+            .block(theme::thick_block(hdr, border))
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
+}

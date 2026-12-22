@@ -44,6 +44,12 @@ CONTEXT_DEFS = (
     {"key": "m_agi_risk_threshold", "label": "M-AGI Risk Threshold", "default": 60,
      "choices": (30, 40, 50, 60, 70, 80, 90), "unit": "%",
      "description": "Risk score percentage threshold at which the m-agi 3-node consensus auto-triggers."},
+    {"key": "auto_compact_pct", "label": "Auto-Compact Trigger", "default": 75,
+     "choices": (50, 60, 70, 75, 80, 90), "unit": "%",
+     "description": "Context window fill percentage at which Tier-3 auto-compaction triggers."},
+    {"key": "m_agi_idle_timeout_secs", "label": "M-AGI Idle Timeout", "default": 1800,
+     "choices": (180, 300, 600, 1200, 1800, 3600, 0), "unit": "sec",
+     "description": "Max seconds of stream silence before timeout (0 = unlimited; env M_AGI_IDLE_TIMEOUT_SECS)."},
 )
 
 CORE_GROUPS = (
@@ -668,3 +674,85 @@ def apply_loadout(target, loadout, kit=KIT, working_context_text=None):
         wc_changed = True
     report["working_context_changed"] = wc_changed
     return report
+
+
+def export_bridge_state(target, adapter=None, kit=KIT):
+    """Export full catalog, active loadout, working context and token budget as JSON-ready dict."""
+    target = Path(target).expanduser().resolve()
+    catalog = load_catalog(kit=kit)
+    loadout = load_project_loadout(target, kit=kit, default_adapter=adapter)
+    if adapter:
+        loadout = normalize_loadout({**loadout, "adapter": adapter}, kit=kit, default_adapter=adapter)
+    wc = read_working_context(target)
+    budget = compute_budget(loadout, catalog, wc, kit=kit)
+    preset_rows = []
+    for preset in PRESETS:
+        cand = apply_preset(loadout, preset["id"], catalog, kit=kit)
+        cand_budget = compute_budget(cand, catalog, wc, kit=kit)
+        preset_rows.append({
+            "id": preset["id"],
+            "name": preset["name"],
+            "tagline": preset["tagline"],
+            "packs": cand["packs"],
+            "startup_tokens": cand_budget["total_startup_tokens"],
+        })
+    inst = _install_module()
+    return {
+        "target": str(target),
+        "adapters": sorted(inst.ADAPTERS.keys()),
+        "loadout": loadout,
+        "working_context": wc,
+        "budget": budget,
+        "core_groups": core_groups_for_catalog(catalog),
+        "packs": catalog["packs"],
+        "rule_defs": list(RULE_DEFS),
+        "context_defs": [
+            {**d, "choices": list(d["choices"])} for d in CONTEXT_DEFS
+        ],
+        "presets": preset_rows,
+    }
+
+
+def main(argv=None):
+    """JSON CLI bridge used by the native Rust m-agi runtime."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_state = sub.add_parser("state")
+    p_state.add_argument("--target", type=Path, default=Path.cwd())
+    p_state.add_argument("--adapter", default=None)
+    p_state.add_argument("--preset", default=None)
+
+    p_apply = sub.add_parser("apply")
+    p_apply.add_argument("--target", type=Path, default=Path.cwd())
+
+    p_preview = sub.add_parser("preview")
+    p_preview.add_argument("--target", type=Path, default=Path.cwd())
+
+    args = parser.parse_args(argv)
+    target = args.target.expanduser().resolve()
+    if args.cmd == "state":
+        data = export_bridge_state(target, adapter=args.adapter, kit=KIT)
+        if args.preset:
+            catalog = load_catalog(kit=KIT)
+            data["loadout"] = apply_preset(data["loadout"], args.preset, catalog, kit=KIT)
+            data["budget"] = compute_budget(data["loadout"], catalog, data["working_context"], kit=KIT)
+        print(json.dumps(data, ensure_ascii=False))
+        return 0
+
+    payload = json.loads(sys.stdin.read() or "{}")
+    loadout = payload.get("loadout") or load_project_loadout(target, kit=KIT)
+    wc = payload.get("working_context")
+    if args.cmd == "preview":
+        report = preview_loadout(target, loadout, kit=KIT, working_context_text=wc)
+        print(json.dumps(report, ensure_ascii=False))
+        return 0
+    report = apply_loadout(target, loadout, kit=KIT, working_context_text=wc)
+    print(json.dumps(report, ensure_ascii=False))
+    return 1 if report.get("conflicts") else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

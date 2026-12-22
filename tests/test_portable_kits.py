@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from helpers import KIT_ROOT, load_module
 
-syncer = load_module(KIT_ROOT / "sync_kit.py", "portable_sync")
+syncer = load_module(KIT_ROOT / "scripts" / "sync_kit.py", "portable_sync")
 
 
 class PortableKits(unittest.TestCase):
@@ -45,12 +45,12 @@ class PortableKits(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copytree(KIT_ROOT / "shared", root / "shared")
-            shutil.copytree(KIT_ROOT / "claude_code_workflow/scripts_folder",
-                            root / "claude_code_workflow/scripts_folder")
+            shutil.copytree(KIT_ROOT / "scripts/security",
+                            root / "scripts/security")
             syncer.sync(root, check=False)
-            target = root / "codex_workflow/AGENTS.md"
+            target = root / "adapters/codex/AGENTS.md"
             target.write_text("local change\n")
-            self.assertIn("codex_workflow/AGENTS.md", syncer.sync(root, check=True))
+            self.assertIn("adapters/codex/AGENTS.md", syncer.sync(root, check=True))
             self.assertEqual(target.read_text(), "local change\n")
             syncer.sync(root, check=False)
             self.assertEqual(syncer.sync(root, check=True), [])
@@ -64,8 +64,8 @@ class SyncGeneration(unittest.TestCase):
         self.root = Path(self.tmp.name)
         shutil.copytree(KIT_ROOT / "shared", self.root / "shared",
                         ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-        shutil.copytree(KIT_ROOT / "claude_code_workflow/scripts_folder",
-                        self.root / "claude_code_workflow/scripts_folder",
+        shutil.copytree(KIT_ROOT / "scripts/security",
+                        self.root / "scripts/security",
                         ignore=shutil.ignore_patterns("__pycache__"))
         self.skill = sorted(p.name for p in (self.root / "shared/skills_folder").iterdir() if p.is_dir())[0]
 
@@ -74,16 +74,16 @@ class SyncGeneration(unittest.TestCase):
 
     def test_check_mode_creates_nothing(self):
         before = sorted(self.root.rglob("*"))
-        self.assertIn("INSTALL.md", syncer.sync(self.root, check=True))
+        self.assertIn("docs/INSTALL.md", syncer.sync(self.root, check=True))
         self.assertEqual(sorted(self.root.rglob("*")), before)
 
     def test_generates_root_install_and_codex_openai_yaml(self):
         syncer.sync(self.root, check=False)
-        self.assertEqual((self.root / "INSTALL.md").read_bytes(),
+        self.assertEqual((self.root / "docs/INSTALL.md").read_bytes(),
                          (self.root / "shared/INSTALL.md").read_bytes())
-        yaml = self.root / "codex_workflow/skills_folder" / self.skill / "agents/openai.yaml"
+        yaml = self.root / "adapters/codex/skills_folder" / self.skill / "agents/openai.yaml"
         self.assertIn("allow_implicit_invocation: true", yaml.read_text())
-        self.assertFalse((self.root / "claude_code_workflow/skills_folder" / self.skill / "agents").exists())
+        self.assertFalse((self.root / "adapters/claude_code/skills_folder" / self.skill / "agents").exists())
 
     def test_codex_openai_yaml_respects_disable_model_invocation(self):
         disabled = self.root / "shared/skills_folder/explicit-only"
@@ -108,18 +108,18 @@ class SyncGeneration(unittest.TestCase):
             encoding="utf-8",
         )
         syncer.sync(self.root, check=False)
-        disabled_yaml = (self.root / "codex_workflow/skills_folder/explicit-only/agents/openai.yaml").read_text()
-        implicit_yaml = (self.root / "codex_workflow/skills_folder/auto-skill/agents/openai.yaml").read_text()
+        disabled_yaml = (self.root / "adapters/codex/skills_folder/explicit-only/agents/openai.yaml").read_text()
+        implicit_yaml = (self.root / "adapters/codex/skills_folder/auto-skill/agents/openai.yaml").read_text()
         self.assertEqual(disabled_yaml, "policy:\n  allow_implicit_invocation: false\n")
         self.assertEqual(implicit_yaml, "policy:\n  allow_implicit_invocation: true\n")
-        grill_yaml = (self.root / "codex_workflow/skills_folder/grill-me/agents/openai.yaml").read_text()
-        handoff_yaml = (self.root / "codex_workflow/skills_folder/handoff/agents/openai.yaml").read_text()
+        grill_yaml = (self.root / "adapters/codex/skills_folder/grill-me/agents/openai.yaml").read_text()
+        handoff_yaml = (self.root / "adapters/codex/skills_folder/handoff/agents/openai.yaml").read_text()
         self.assertEqual(grill_yaml, "policy:\n  allow_implicit_invocation: true\n")
         self.assertEqual(handoff_yaml, "policy:\n  allow_implicit_invocation: true\n")
 
     def test_generates_zcode_instruction_readme_and_scripts(self):
         syncer.sync(self.root, check=False)
-        base = self.root / "glm_workflow"
+        base = self.root / "adapters/glm"
         agents = (base / "AGENTS.md").read_text()
         self.assertIn("## Delegation in ZCode", agents)
         self.assertIn("`.zcode/agents/`", agents)
@@ -130,7 +130,7 @@ class SyncGeneration(unittest.TestCase):
         self.assertIn("`agents_folder/*.md` (not its `README.md`) into\n`.zcode/agents/`", readme)
         self.assertIn("confirm it with one worker start.\nEvery role is pinned", readme)
         self.assertNotIn("confirm it with one worker start. The\nEvery role", readme)
-        antigravity_readme = (self.root / "antigravity_workflow/readme.md").read_text()
+        antigravity_readme = (self.root / "adapters/antigravity/readme.md").read_text()
         self.assertIn("agents_folder/*.md", antigravity_readme)
         self.assertIn(".agents/agents/<name>/agent.md", antigravity_readme)
         self.assertIn("invoke_subagent", antigravity_readme)
@@ -143,7 +143,7 @@ class SyncGeneration(unittest.TestCase):
         self.assertTrue((base / "scripts_folder/secret_scan.py").is_file())
         self.assertTrue((base / "common/WORKFLOW.md").is_file())
         # The other adapters keep their own instruction text.
-        codex_agents = (self.root / "codex_workflow/AGENTS.md").read_text()
+        codex_agents = (self.root / "adapters/codex/AGENTS.md").read_text()
         self.assertIn("## Делегирование в GLM", codex_agents)
         self.assertIn("## Delegation by default", codex_agents)
         self.assertNotIn("## Автоматическая делегация в GLM-5.4 из Codex", codex_agents)
@@ -151,10 +151,10 @@ class SyncGeneration(unittest.TestCase):
 
     def test_instructions_carry_plan_first_and_agreement_has_checkpoints(self):
         syncer.sync(self.root, check=False)
-        entries = (("codex_workflow", "AGENTS.md"), ("glm_workflow", "AGENTS.md"),
-                   ("antigravity_workflow", "AGENTS.md"),
-                   ("claude_code_workflow", "CLAUDE.md"),
-                   ("cursor_workflow", "rules_folder/00-global.mdc"))
+        entries = (("adapters/codex", "AGENTS.md"), ("adapters/glm", "AGENTS.md"),
+                   ("adapters/antigravity", "AGENTS.md"),
+                   ("adapters/claude_code", "CLAUDE.md"),
+                   ("adapters/cursor", "rules_folder/00-global.mdc"))
         for tool, entry in entries:
             with self.subTest(tool=tool, entry=entry):
                 text = (self.root / tool / entry).read_text()
@@ -164,45 +164,45 @@ class SyncGeneration(unittest.TestCase):
                 self.assertIn("execute all stages end-to-end without pausing", text)
                 self.assertIn("stop editing\nonce checks pass", text)
                 self.assertNotIn("do not act on findings", text)
-        workflow_text = (self.root / "glm_workflow/common/WORKFLOW.md").read_text()
+        workflow_text = (self.root / "adapters/glm/common/WORKFLOW.md").read_text()
         self.assertIn("## Plan, approval and autonomous execution", workflow_text)
         self.assertNotIn("3. Stage summary.", workflow_text)
         self.assertNotIn("without a plan approval round",
-                         (self.root / "glm_workflow/skills_folder/task-loop/SKILL.md").read_text())
+                         (self.root / "adapters/glm/skills_folder/task-loop/SKILL.md").read_text())
 
     def test_skips_editor_and_scratch_files(self):
         scratch = ("x.md.swp", "x.md~", ".#x.md", "x.md.orig", "x.md.rej", ".DS_Store", "x.pyc")
         for name in scratch:
             (self.root / "shared" / name).write_text("junk\n")
-        cache = self.root / "claude_code_workflow/scripts_folder/__pycache__"
+        cache = self.root / "scripts/security/__pycache__"
         cache.mkdir(exist_ok=True)
         (cache / "m.pyc").write_bytes(b"\0")
         syncer.sync(self.root, check=False)
         for name in scratch:
-            self.assertFalse((self.root / "codex_workflow/common" / name).exists(), name)
-        self.assertFalse((self.root / "codex_workflow/scripts_folder/__pycache__").exists())
+            self.assertFalse((self.root / "adapters/codex/common" / name).exists(), name)
+        self.assertFalse((self.root / "adapters/codex/scripts_folder/__pycache__").exists())
         # scratch files inside generated trees are neither reported nor deleted
-        (self.root / "cursor_workflow/common/y.md.swp").write_text("junk\n")
+        (self.root / "adapters/cursor/common/y.md.swp").write_text("junk\n")
         self.assertEqual(syncer.sync(self.root, check=True), [])
-        self.assertTrue((self.root / "cursor_workflow/common/y.md.swp").exists())
+        self.assertTrue((self.root / "adapters/cursor/common/y.md.swp").exists())
 
     def test_orphans_reported_in_check_and_pruned_in_write(self):
         syncer.sync(self.root, check=False)
         shutil.rmtree(self.root / "shared/skills_folder" / self.skill)
-        stale_script = self.root / "codex_workflow/scripts_folder/old_tool.py"
+        stale_script = self.root / "adapters/codex/scripts_folder/old_tool.py"
         stale_script.write_text("pass\n")
-        keep = [self.root / "claude_code_workflow/scripts_folder/local_tool.py",
-                self.root / "claude_code_workflow/agents_folder/role.md",
-                self.root / "claude_code_workflow/settings_folder/settings.json",
-                self.root / "cursor_workflow/rules_folder/10-old.mdc"]
+        keep = [self.root / "scripts/security/local_tool.py",
+                self.root / "adapters/claude_code/agents_folder/role.md",
+                self.root / "adapters/claude_code/settings_folder/settings.json",
+                self.root / "adapters/cursor/rules_folder/10-old.mdc"]
         for path in keep:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("keep\n")
         report = syncer.sync(self.root, check=True)
         for tool in syncer.ADAPTERS.values():
             self.assertIn(f"{tool}/skills_folder/{self.skill}/SKILL.md (orphan)", report)
-        self.assertIn(f"codex_workflow/skills_folder/{self.skill}/agents/openai.yaml (orphan)", report)
-        self.assertIn("codex_workflow/scripts_folder/old_tool.py (orphan)", report)
+        self.assertIn(f"adapters/codex/skills_folder/{self.skill}/agents/openai.yaml (orphan)", report)
+        self.assertIn("adapters/codex/scripts_folder/old_tool.py (orphan)", report)
         self.assertTrue(stale_script.exists())
         syncer.sync(self.root, check=False)
         self.assertEqual(syncer.sync(self.root, check=True), [])
@@ -214,13 +214,13 @@ class SyncGeneration(unittest.TestCase):
 
     def test_stray_adapter_root_files_pruned_while_plan_md_preserved(self):
         syncer.sync(self.root, check=False)
-        stray = self.root / "antigravity_workflow/GEMINI.md"
+        stray = self.root / "adapters/antigravity/GEMINI.md"
         stray.write_text("stale gemini adapter\n")
-        plan = self.root / "claude_code_workflow/plan.md"
+        plan = self.root / "adapters/claude_code/plan.md"
         plan.write_text("# Historical plan\n")
         report = syncer.sync(self.root, check=True)
-        self.assertIn("antigravity_workflow/GEMINI.md (orphan)", report)
-        self.assertNotIn("claude_code_workflow/plan.md (orphan)", report)
+        self.assertIn("adapters/antigravity/GEMINI.md (orphan)", report)
+        self.assertNotIn("adapters/claude_code/plan.md (orphan)", report)
         self.assertTrue(stray.exists())
         syncer.sync(self.root, check=False)
         self.assertFalse(stray.exists())
@@ -257,11 +257,12 @@ class SelfInstalledCopy(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        for name in ("codex_workflow", "claude_code_workflow", "cursor_workflow",
-                     "glm_workflow", "antigravity_workflow", "shared"):
+        for name in ("adapters/codex", "adapters/claude_code", "adapters/cursor",
+                     "adapters/glm", "adapters/antigravity", "shared", "scripts/security"):
             shutil.copytree(KIT_ROOT / name, root / name,
                             ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-        for name in ("VERSION", "README.md", "sync_kit.py"):
+        for name in ("VERSION", "README.md", "scripts/sync_kit.py"):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(KIT_ROOT / name, root / name)
         syncer.sync(root, check=False)
         return root
@@ -269,13 +270,13 @@ class SelfInstalledCopy(unittest.TestCase):
     def install_self(self, root):
         (root / ".agent-workflow").mkdir()
         (root / ".agents").mkdir()
-        for source in (root / "codex_workflow/common").rglob("*"):
+        for source in (root / "adapters/codex/common").rglob("*"):
             if source.is_file():
-                target = root / ".agent-workflow" / source.relative_to(root / "codex_workflow/common")
+                target = root / ".agent-workflow" / source.relative_to(root / "adapters/codex/common")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(source, target)
-        shutil.copytree(root / "codex_workflow/skills_folder", root / ".agents/skills")
-        shutil.copy(root / "codex_workflow/AGENTS.md", root / "AGENTS.md")
+        shutil.copytree(root / "adapters/codex/skills_folder", root / ".agents/skills")
+        shutil.copy(root / "adapters/codex/AGENTS.md", root / "AGENTS.md")
         with (root / "AGENTS.md").open("a") as handle:
             handle.write("\n## This repository\n\nproject notes\n")
 
@@ -297,7 +298,7 @@ class SelfInstalledCopy(unittest.TestCase):
         self.assertIn("## This repository", text)
         self.assertIn("project notes", text)
         # and the generated part is still on top of it
-        self.assertTrue(text.startswith((root / "codex_workflow/AGENTS.md").read_text()[:200]))
+        self.assertTrue(text.startswith((root / "adapters/codex/AGENTS.md").read_text()[:200]))
 
     def test_a_copy_without_an_installation_is_left_alone(self):
         root = self.make_root()
@@ -309,7 +310,7 @@ class SelfInstalledCopy(unittest.TestCase):
         root = self.make_root()
         self.install_self(root)
         old_header = "OLD HEADER\n"
-        (root / "codex_workflow/AGENTS.md").write_text(old_header)
+        (root / "adapters/codex/AGENTS.md").write_text(old_header)
         (root / "AGENTS.md").write_text(old_header + "\n## This repository\n\nproject notes\n")
         (root / "shared/MEMORY.md").write_text("# Memory\n\nupdated content\n")
         report = syncer.sync(root, check=True)
@@ -319,7 +320,7 @@ class SelfInstalledCopy(unittest.TestCase):
         self.assertEqual(syncer.sync(root, check=True), [])
         self.assertIn("updated content", (root / ".agent-workflow/MEMORY.md").read_text())
         agents_text = (root / "AGENTS.md").read_text()
-        self.assertTrue(agents_text.startswith((root / "codex_workflow/AGENTS.md").read_text()))
+        self.assertTrue(agents_text.startswith((root / "adapters/codex/AGENTS.md").read_text()))
         self.assertIn("## This repository\n\nproject notes\n", agents_text)
 
 

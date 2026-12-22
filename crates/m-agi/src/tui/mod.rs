@@ -1,0 +1,1376 @@
+//! TUI rendering entrypoints, panic-safe terminal guard, background events, and 60 FPS loop.
+
+pub mod chat_view;
+pub mod controller;
+pub mod council_view;
+pub mod evolve_ctrl;
+pub mod evolve_view;
+pub mod forge_view;
+pub mod guide_view;
+pub mod input_edit;
+pub mod markdown;
+pub mod models_view;
+pub mod progress;
+pub mod shell_exec;
+pub mod shortcuts;
+pub mod slash;
+pub mod state;
+pub mod theme;
+
+use std::io;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Once};
+use std::time::{Duration, Instant};
+
+use crossterm::cursor::{Hide, Show};
+use crossterm::event::{
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event, KeyEventKind, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
+};
+use crossterm::execute;
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use ratatui::backend::{CrosstermBackend, TestBackend};
+use ratatui::style::Color;
+use ratatui::{Frame, Terminal};
+use tokio::sync::mpsc;
+
+use crate::context::ContextEngine;
+use crate::loadout_bridge::LoadoutBridge;
+use crate::memory::MemoryStore;
+use crate::tools::ToolExecutor;
+use crate::{
+    detect_skill_name, ActivityEvent, ActivityKind, CanonicalToolCall, CanonicalToolResult,
+    CouncilEvent, EvolveEvent, IrTurn, MessageRole, NodeDecision, PlanStep, PlanStepStatus,
+    ProviderCategory, StreamEvent, SubagentStatus, SubagentTrace,
+};
+
+use self::state::{ActiveScreen, SessionAttention, SessionSlot, UiModel};
+use self::theme::{CRIMSON, GOLD, NEON_GREEN, STEEL};
+
+static PANIC_HOOK_ONCE: Once = Once::new();
+
+fn restore_terminal() {
+    let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+    let _ = execute!(
+        io::stdout(),
+        DisableBracketedPaste,
+        DisableMouseCapture,
+        LeaveAlternateScreen,
+        Show
+    );
+    let _ = disable_raw_mode();
+}
+
+/// RAII terminal guard restoring raw mode, mouse/paste capture, alternate screen, and cursor on drop.
+pub struct TerminalGuard;
+
+impl TerminalGuard {
+    /// Enters raw mode, alternate screen, mouse capture, and bracketed paste with panic-safe cleanup.
+    pub fn enter() -> Result<Self, String> {
+        PANIC_HOOK_ONCE.call_once(|| {
+            let prev = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                restore_terminal();
+                prev(info);
+            }));
+        });
+        enable_raw_mode().map_err(|e| format!("enable raw mode: {e}"))?;
+        if let Err(e) = execute!(
+            io::stdout(),
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            EnableBracketedPaste,
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES),
+            Hide
+        ) {
+            let _ = disable_raw_mode();
+            return Err(format!("enter alternate screen: {e}"));
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        restore_terminal();
+    }
+}
+
+/// Background async events drained by the 60 FPS TUI loop (`turn_seq` isolates per-turn streams).
+pub enum RuntimeBgEvent {
+    ChatStream(u64, StreamEvent),
+    ChatStreamSession {
+        session_uid: u64,
+        turn_seq: u64,
+        event: StreamEvent,
+    },
+    ToolFinished {
+        session_uid: u64,
+        turn_seq: u64,
+        canonical_id: String,
+        name: String,
+        result: Result<String, String>,
+    },
+    Shell {
+        session_uid: u64,
+        event: shell_exec::ShellBgEvent,
+    },
+    Council(CouncilEvent),
+    Evolve(EvolveEvent),
+    ModelsRefreshed(std::collections::BTreeMap<String, Vec<String>>),
+}
+
+/// Spawns a non-blocking background task that queries live provider model catalogs and notifies the TUI.
+pub fn spawn_live_model_sync(cfg: crate::config::AppConfig, bg_tx: mpsc::Sender<RuntimeBgEvent>) {
+    tokio::spawn(async move {
+        let catalogs = crate::provider::catalog::fetch_live_model_catalogs(&cfg).await;
+        let _ = bg_tx.send(RuntimeBgEvent::ModelsRefreshed(catalogs)).await;
+    });
+}
+
+#[derive(Default)]
+pub struct TurnAccum {
+    pub chat_log_idx: Option<usize>,
+    pub active_model: Option<String>,
+    pub text: String,
+    pub thinking: String,
+    pub sig: Option<String>,
+    pub tools: Vec<CanonicalToolCall>,
+    pub pending_tool_results: Vec<CanonicalToolResult>,
+    pub shell_cmd: String,
+    pub shell_raw_output: String,
+}
+
+/// Runtime state preserved for an inactive chat session while another session is active.
+pub struct ParkedSessionRuntime {
+    pub ctx: ContextEngine,
+    pub turn_seq: u64,
+    pub chat_abort: Option<tokio::task::AbortHandle>,
+    pub accum: TurnAccum,
+}
+
+/// Mutable runtime state for active streams, tool calls, and background channels.
+pub struct RuntimeState {
+    pub bg_tx: mpsc::Sender<RuntimeBgEvent>,
+    pub workspace: PathBuf,
+    pub kit_root: PathBuf,
+    pub evolve_cancel: Arc<AtomicBool>,
+    pub turn_seq: u64,
+    pub chat_abort: Option<tokio::task::AbortHandle>,
+    pub accum: TurnAccum,
+}
+
+/// Resets all live per-turn activity, plan-step, and subagent progress indicators on `UiModel`.
+pub fn clear_live_turn_progress(model: &mut UiModel) {
+    model.live_activities.clear();
+    model.live_thought.clear();
+    model.live_plan_steps.clear();
+    model.live_subagents.clear();
+    model.live_action_summary.clear();
+    model.turn_completed_ops = 0;
+    model.plan_from_provider = false;
+    model.stream_elapsed_tenths = 0;
+}
+
+/// Aborts the currently running chat stream or `!` shell command (`Esc`), preserving recorded output.
+pub fn cancel_active_stream(model: &mut UiModel, rt: &mut RuntimeState) {
+    if model.shell_running {
+        if let Some(ab) = rt.chat_abort.take() {
+            ab.abort();
+        }
+        rt.turn_seq = rt.turn_seq.wrapping_add(1);
+        let a = std::mem::take(&mut rt.accum);
+        if let Some(slot) = a.chat_log_idx.and_then(|i| model.chat_log.get_mut(i)) {
+            slot.1 = shell_exec::render_shell_card_markdown(
+                &a.shell_cmd,
+                &model.shell_output_lines,
+                model.shell_overflow_lines,
+                Some("⊘ **скрипт остановлен по Esc**"),
+            );
+        }
+        model.shell_running = false;
+        model.streaming = false;
+        clear_live_turn_progress(model);
+        model.status_msg = "SHELL STOPPED (Esc)".into();
+        return;
+    }
+    if let Some(ab) = rt.chat_abort.take() {
+        ab.abort();
+    }
+    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+    let a = std::mem::take(&mut rt.accum);
+    if !model.live_activities.is_empty() {
+        let trail: Vec<String> = model
+            .live_activities
+            .iter()
+            .map(|ev| {
+                let st = if ev.finished {
+                    ev.detail.as_str()
+                } else {
+                    "stopped"
+                };
+                if st.is_empty() {
+                    format!("  {} {}", ev.kind.badge(), ev.target)
+                } else {
+                    format!("  {} {} ({st})", ev.kind.badge(), ev.target)
+                }
+            })
+            .collect();
+        let header = trail.join("\n");
+        if let Some(slot) = a.chat_log_idx.and_then(|i| model.chat_log.get_mut(i)) {
+            if slot.1.trim().is_empty() {
+                slot.1 = format!("{header}\n\n*(ответ остановлен по Esc)*");
+            } else {
+                slot.1 = format!("{header}\n\n{}\n\n*(остановлено по Esc)*", slot.1);
+            }
+        }
+    }
+    clear_live_turn_progress(model);
+    model.streaming = false;
+    model.status_msg = "STREAM CANCELLED (Esc)".into();
+}
+
+fn push_tool_turn(ctx: &mut ContextEngine, tr: CanonicalToolResult) {
+    ctx.push_raw_turn(IrTurn {
+        id: 0,
+        role: MessageRole::Tool,
+        content: tr.content.clone(),
+        attachments: Vec::new(),
+        origin_model: None,
+        thinking: None,
+        opaque_signature: None,
+        tool_calls: Vec::new(),
+        tool_result: Some(tr),
+        approx_tokens: 0,
+    });
+}
+
+fn update_live_thought(live: &mut String, full_thinking: &str) {
+    if let Some(line) = full_thinking
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+    {
+        let count = line.chars().count();
+        *live = if count > 160 {
+            let tail: String = line.chars().skip(count - 160).collect();
+            format!("…{tail}")
+        } else {
+            line.to_string()
+        };
+    }
+}
+
+fn is_generic_tool_placeholder(target: &str) -> bool {
+    matches!(
+        target,
+        "read_file"
+            | "view_file"
+            | "list_dir"
+            | "edit_file"
+            | "write_file"
+            | "write_to_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+            | "run_command"
+            | "run_shell"
+            | "grep_search"
+            | "find_by_name"
+            | "search_text"
+            | "search_web"
+            | "invoke_subagent"
+            | "tool"
+    )
+}
+
+fn upsert_activity(list: &mut Vec<ActivityEvent>, act: ActivityEvent, max_len: usize) {
+    let placeholder_match = |e: &ActivityEvent| {
+        !e.finished
+            && is_generic_tool_placeholder(&e.target)
+            && (e.kind == act.kind
+                || (e.kind == ActivityKind::Read && act.kind == ActivityKind::Skill))
+    };
+    if act.finished {
+        let pos = list
+            .iter()
+            .rposition(|e| !e.finished && e.kind == act.kind && e.target == act.target)
+            .or_else(|| list.iter().rposition(placeholder_match));
+        if let Some(i) = pos {
+            let existing = &mut list[i];
+            existing.finished = true;
+            existing.kind = act.kind;
+            if !is_generic_tool_placeholder(&act.target) {
+                existing.target = act.target;
+            }
+            if !act.detail.is_empty() || existing.detail.is_empty() {
+                existing.detail = act.detail;
+            }
+            return;
+        }
+        if let Some(last_same) = list
+            .last_mut()
+            .filter(|e| e.finished && e.kind == act.kind && e.target == act.target)
+        {
+            if !act.detail.is_empty() {
+                last_same.detail = act.detail;
+            }
+            return;
+        }
+    } else {
+        let pos = list
+            .iter()
+            .rposition(|e| !e.finished && e.kind == act.kind && e.target == act.target)
+            .or_else(|| list.iter().rposition(placeholder_match));
+        if let Some(i) = pos {
+            let existing = &mut list[i];
+            existing.kind = act.kind;
+            if !is_generic_tool_placeholder(&act.target) {
+                existing.target = act.target;
+            }
+            if !act.detail.is_empty() {
+                existing.detail = act.detail;
+            }
+            return;
+        }
+    }
+    list.push(act);
+    if list.len() > max_len {
+        let drop_n = list.len() - max_len;
+        list.drain(0..drop_n);
+    }
+}
+
+fn tool_kind_for_name(name: &str) -> ActivityKind {
+    match name {
+        "read_file" => ActivityKind::Read,
+        "write_file" => ActivityKind::Write,
+        "search_text" => ActivityKind::Search,
+        "run_shell" => ActivityKind::Exec,
+        _ => ActivityKind::Tool,
+    }
+}
+
+fn extract_tool_target(name: &str, arguments_json: &str) -> String {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(arguments_json) {
+        for key in ["path", "file_path", "command", "pattern", "query"] {
+            if let Some(s) = val.get(key).and_then(|v| v.as_str()).map(str::trim) {
+                if !s.is_empty() {
+                    let count = s.chars().count();
+                    return if count > 48 {
+                        let tail: String = s.chars().skip(count - 48).collect();
+                        format!("…{tail}")
+                    } else {
+                        s.to_string()
+                    };
+                }
+            }
+        }
+    }
+    name.to_string()
+}
+
+fn tool_call_activity_key(name: &str, arguments_json: &str) -> (ActivityKind, String) {
+    if let Some(slug) = detect_skill_name(arguments_json) {
+        (ActivityKind::Skill, slug)
+    } else {
+        (
+            tool_kind_for_name(name),
+            extract_tool_target(name, arguments_json),
+        )
+    }
+}
+
+fn build_stream_trail(
+    plan_steps: &[PlanStep],
+    subagents: &[SubagentTrace],
+    activities: &[ActivityEvent],
+) -> Option<String> {
+    let mut trail: Vec<String> = Vec::new();
+    if !plan_steps.is_empty() {
+        let (done, total) = progress::step_counts(plan_steps);
+        trail.push(format!("  ▣ {done}/{total} steps"));
+        for (idx, step) in plan_steps.iter().enumerate() {
+            let mk = match step.status {
+                PlanStepStatus::Done => "✓",
+                PlanStepStatus::InProgress => "◐",
+                PlanStepStatus::Pending => "○",
+            };
+            trail.push(format!("    {}) {mk} {}", idx + 1, step.title));
+        }
+    }
+    if !subagents.is_empty() {
+        let sub_len = subagents.len();
+        for (idx, sub) in subagents.iter().enumerate() {
+            let br = if idx + 1 == sub_len {
+                "└─"
+            } else {
+                "├─"
+            };
+            trail.push(format!("  {br} ❖ [{}] — {}", sub.role, sub.summary));
+        }
+    }
+    for ev in activities {
+        if ev.detail.is_empty() {
+            trail.push(format!("  {} {}", ev.kind.badge(), ev.target));
+        } else {
+            trail.push(format!(
+                "  {} {} ({})",
+                ev.kind.badge(),
+                ev.target,
+                ev.detail
+            ));
+        }
+    }
+    (!trail.is_empty()).then(|| trail.join("\n"))
+}
+
+fn prepend_trail_to_entry(
+    chat_log: &mut [(String, String, Color)],
+    chat_log_idx: Option<usize>,
+    header: Option<String>,
+) {
+    if let (Some(header), Some(slot)) = (header, chat_log_idx.and_then(|i| chat_log.get_mut(i))) {
+        if slot.1.trim().is_empty() {
+            slot.1 = header;
+        } else {
+            slot.1 = format!("{header}\n\n{}", slot.1);
+        }
+    }
+}
+
+fn record_finished_turn(ctx: &mut ContextEngine, a: TurnAccum) {
+    if a.chat_log_idx.is_some() && (!a.text.is_empty() || !a.tools.is_empty()) {
+        let thinking = (!a.thinking.is_empty()).then_some(a.thinking);
+        ctx.push_raw_turn(IrTurn {
+            id: 0,
+            role: MessageRole::Assistant,
+            content: a.text,
+            attachments: Vec::new(),
+            origin_model: a.active_model,
+            thinking,
+            opaque_signature: a.sig,
+            tool_calls: a.tools,
+            tool_result: None,
+            approx_tokens: 0,
+        });
+    }
+    for tr in a.pending_tool_results {
+        push_tool_turn(ctx, tr);
+    }
+}
+
+fn clear_slot_live_progress(slot: &mut SessionSlot) {
+    slot.live_activities.clear();
+    slot.live_thought.clear();
+    slot.live_plan_steps.clear();
+    slot.live_subagents.clear();
+    slot.live_action_summary.clear();
+    slot.turn_completed_ops = 0;
+    slot.plan_from_provider = false;
+}
+
+fn finish_stream(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeState) {
+    rt.chat_abort = None;
+    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+    let a = std::mem::take(&mut rt.accum);
+    if !model.live_plan_steps.is_empty() && !model.plan_from_provider {
+        progress::finish_auto_plan(&mut model.live_plan_steps);
+    }
+    if !model.live_subagents.is_empty() {
+        progress::finalize_running_subagents(&mut model.live_subagents, false);
+    }
+    let header = build_stream_trail(
+        &model.live_plan_steps,
+        &model.live_subagents,
+        &model.live_activities,
+    );
+    prepend_trail_to_entry(&mut model.chat_log, a.chat_log_idx, header);
+    record_finished_turn(ctx, a);
+    clear_live_turn_progress(model);
+    model.streaming = false;
+    model.status_msg = "RESPONSE COMPLETE".into();
+}
+
+struct ShellTargetMut<'a> {
+    chat_log: &'a mut Vec<(String, String, Color)>,
+    shell_running: &'a mut bool,
+    shell_output_lines: &'a mut Vec<String>,
+    shell_overflow_lines: &'a mut usize,
+    context_tokens: &'a mut usize,
+    ctx: &'a mut ContextEngine,
+    turn_seq: &'a mut u64,
+    chat_abort: &'a mut Option<tokio::task::AbortHandle>,
+    accum: &'a mut TurnAccum,
+    attention: Option<&'a mut SessionAttention>,
+    status_msg: Option<&'a mut String>,
+}
+
+fn apply_shell_bg_event(target: ShellTargetMut<'_>, event: shell_exec::ShellBgEvent) {
+    match event {
+        shell_exec::ShellBgEvent::Line { turn_seq, line } => {
+            if turn_seq != *target.turn_seq || !*target.shell_running {
+                return;
+            }
+            target.accum.shell_raw_output.push_str(&line);
+            target.accum.shell_raw_output.push('\n');
+            if target.shell_output_lines.len() < shell_exec::MAX_VISUAL_SHELL_LINES {
+                target.shell_output_lines.push(line);
+            } else {
+                *target.shell_overflow_lines += 1;
+            }
+            if let Some(entry) = target
+                .accum
+                .chat_log_idx
+                .and_then(|i| target.chat_log.get_mut(i))
+            {
+                entry.1 = shell_exec::render_shell_card_markdown(
+                    &target.accum.shell_cmd,
+                    target.shell_output_lines,
+                    *target.shell_overflow_lines,
+                    None,
+                );
+            }
+        }
+        shell_exec::ShellBgEvent::Finished {
+            turn_seq,
+            command,
+            exit_code,
+            duration_ms,
+            error,
+        } => {
+            if turn_seq != *target.turn_seq || !*target.shell_running {
+                return;
+            }
+            *target.turn_seq = target.turn_seq.wrapping_add(1);
+            *target.chat_abort = None;
+            *target.shell_running = false;
+            let secs = duration_ms as f64 / 1000.0;
+            let (footer, ok) = if let Some(err) = error {
+                (format!("✗ **ошибка запуска**: {err}"), false)
+            } else if exit_code == Some(0) {
+                (format!("✓ **exit 0** · {secs:.2}s"), true)
+            } else {
+                (
+                    format!("✗ **exit {}** · {secs:.2}s", exit_code.unwrap_or(-1)),
+                    false,
+                )
+            };
+            let a = std::mem::take(target.accum);
+            if let Some(entry) = a.chat_log_idx.and_then(|i| target.chat_log.get_mut(i)) {
+                entry.1 = shell_exec::render_shell_card_markdown(
+                    &command,
+                    target.shell_output_lines,
+                    *target.shell_overflow_lines,
+                    Some(&footer),
+                );
+            }
+            target.ctx.push_turn_with_attachments(
+                MessageRole::User,
+                shell_exec::format_shell_turn_for_context(&command, &a.shell_raw_output, exit_code),
+                None,
+                Vec::new(),
+            );
+            *target.context_tokens = target.ctx.knowledge.prefix_tokens
+                + target
+                    .ctx
+                    .turns
+                    .iter()
+                    .map(|t| t.approx_tokens)
+                    .sum::<usize>();
+            if let Some(attn) = target.attention {
+                *attn = if ok {
+                    SessionAttention::ShellDone
+                } else {
+                    SessionAttention::Error
+                };
+            }
+            if let Some(status) = target.status_msg {
+                *status = if ok {
+                    "SHELL COMPLETE (exit 0)".into()
+                } else {
+                    format!("SHELL FAILED (exit {})", exit_code.unwrap_or(-1))
+                };
+            }
+        }
+    }
+}
+
+fn handle_active_chat_stream(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    seq: u64,
+    stream_ev: StreamEvent,
+) {
+    if seq != rt.turn_seq || !model.streaming {
+        return;
+    }
+    match stream_ev {
+        StreamEvent::TextDelta(chunk) => {
+            rt.accum.text.push_str(&chunk);
+            if model.live_activities.iter().all(|a| a.finished) {
+                model.live_action_summary = "Composing response...".into();
+            }
+            if let Some(slot) = rt
+                .accum
+                .chat_log_idx
+                .and_then(|i| model.chat_log.get_mut(i))
+            {
+                slot.1.push_str(&chunk);
+            }
+        }
+        StreamEvent::ThinkingDelta(t) => {
+            rt.accum.thinking.push_str(&t);
+            update_live_thought(&mut model.live_thought, &rt.accum.thinking);
+        }
+        StreamEvent::Signature(s) => rt.accum.sig = Some(s),
+        StreamEvent::PlanSteps(steps) => {
+            model.live_plan_steps = steps;
+            model.plan_from_provider = true;
+        }
+        StreamEvent::SubagentUpdate(sub) => {
+            model.live_action_summary = format!("Spawning agent [{}] — {}", sub.role, sub.summary);
+            progress::upsert_subagent(&mut model.live_subagents, sub);
+        }
+        StreamEvent::Activity(act) => {
+            if !act.finished {
+                model.live_action_summary = progress::summarize_activity(&act);
+            }
+            if act.finished && act.kind == ActivityKind::Write {
+                let _ = memory.record_edit_signal("edit:cli", &format!("Правка {}", act.target));
+                evolve_ctrl::refresh_evolve_state(model, memory);
+            }
+            if act.finished && matches!(act.kind, ActivityKind::Write | ActivityKind::Exec) {
+                model.turn_completed_ops += 1;
+                if !model.plan_from_provider {
+                    progress::advance_auto_plan_on_op(
+                        &mut model.live_plan_steps,
+                        model.turn_completed_ops,
+                    );
+                }
+            }
+            upsert_activity(&mut model.live_activities, act, 12);
+        }
+        StreamEvent::ToolCall(call) => {
+            let local_tools = model
+                .config
+                .resolve_provider_spec(&model.config.active_provider)
+                .is_none_or(|p| {
+                    matches!(
+                        p.category,
+                        ProviderCategory::ApiToken | ProviderCategory::LocalModel
+                    )
+                });
+            if !local_tools {
+                return;
+            }
+            let raw_id = call.vendor_id.as_deref().unwrap_or(&call.canonical_id);
+            let canon = ctx.register_vendor_tool_id(&model.config.active_provider, raw_id);
+            let (kind, target) = tool_call_activity_key(&call.name, &call.arguments_json);
+            let act_ev = ActivityEvent {
+                kind,
+                target,
+                detail: String::new(),
+                finished: false,
+            };
+            model.live_action_summary = progress::summarize_activity(&act_ev);
+            upsert_activity(&mut model.live_activities, act_ev, 12);
+            model.chat_log.push((
+                format!("TOOL:{}", call.name),
+                call.arguments_json.clone(),
+                GOLD,
+            ));
+            rt.accum.tools.push(CanonicalToolCall {
+                canonical_id: canon.clone(),
+                vendor_id: call.vendor_id.or(Some(call.canonical_id)),
+                name: call.name.clone(),
+                arguments_json: call.arguments_json.clone(),
+            });
+            let (ws, bg, tname, args, tseq, suid) = (
+                rt.workspace.clone(),
+                rt.bg_tx.clone(),
+                call.name,
+                call.arguments_json,
+                rt.turn_seq,
+                model.active_session_uid,
+            );
+            tokio::spawn(async move {
+                let n = tname.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    ToolExecutor::new(ws, false).execute(&n, &args)
+                })
+                .await
+                .unwrap_or_else(|e| Err(format!("tool join error: {e}")));
+                let _ = bg
+                    .send(RuntimeBgEvent::ToolFinished {
+                        session_uid: suid,
+                        turn_seq: tseq,
+                        canonical_id: canon,
+                        name: tname,
+                        result,
+                    })
+                    .await;
+            });
+        }
+        StreamEvent::Usage {
+            input_tokens,
+            output_tokens,
+        } => model.context_tokens = input_tokens + output_tokens,
+        StreamEvent::Done => finish_stream(model, ctx, rt),
+        StreamEvent::Error(e) => {
+            if let Some(ab) = rt.chat_abort.take() {
+                ab.abort();
+            }
+            rt.turn_seq = rt.turn_seq.wrapping_add(1);
+            let _ = memory.record_failure_signal("stream", &e);
+            evolve_ctrl::refresh_evolve_state(model, memory);
+            let a = std::mem::take(&mut rt.accum);
+            let header = build_stream_trail(&[], &[], &model.live_activities);
+            prepend_trail_to_entry(&mut model.chat_log, a.chat_log_idx, header);
+            clear_live_turn_progress(model);
+            model.streaming = false;
+            let preview: String = e.lines().next().unwrap_or(&e).chars().take(72).collect();
+            model.chat_log.push(("ERROR".into(), e, CRIMSON));
+            model.status_msg = format!("STREAM ERROR: {preview}");
+        }
+    }
+}
+
+fn handle_parked_chat_stream(
+    slot: &mut SessionSlot,
+    prt: &mut ParkedSessionRuntime,
+    turn_seq: u64,
+    event: StreamEvent,
+) {
+    if turn_seq != prt.turn_seq || !slot.streaming {
+        return;
+    }
+    match event {
+        StreamEvent::TextDelta(chunk) => {
+            prt.accum.text.push_str(&chunk);
+            slot.live_action_summary = "Composing response...".into();
+            if let Some(entry) = prt
+                .accum
+                .chat_log_idx
+                .and_then(|i| slot.chat_log.get_mut(i))
+            {
+                entry.1.push_str(&chunk);
+            }
+        }
+        StreamEvent::ThinkingDelta(t) => {
+            prt.accum.thinking.push_str(&t);
+            update_live_thought(&mut slot.live_thought, &prt.accum.thinking);
+        }
+        StreamEvent::Signature(s) => prt.accum.sig = Some(s),
+        StreamEvent::PlanSteps(steps) => {
+            slot.live_plan_steps = steps;
+            slot.plan_from_provider = true;
+        }
+        StreamEvent::SubagentUpdate(sub) => {
+            slot.live_action_summary = format!("Spawning [{}]", sub.role);
+            progress::upsert_subagent(&mut slot.live_subagents, sub);
+        }
+        StreamEvent::Activity(act) => {
+            if !act.finished {
+                slot.live_action_summary = progress::summarize_activity(&act);
+            }
+            upsert_activity(&mut slot.live_activities, act, 12);
+        }
+        StreamEvent::Usage {
+            input_tokens,
+            output_tokens,
+        } => slot.context_tokens = input_tokens + output_tokens,
+        StreamEvent::Error(err) => {
+            if let Some(ab) = prt.chat_abort.take() {
+                ab.abort();
+            }
+            prt.turn_seq = prt.turn_seq.wrapping_add(1);
+            let a = std::mem::take(&mut prt.accum);
+            let header = build_stream_trail(&[], &[], &slot.live_activities);
+            prepend_trail_to_entry(&mut slot.chat_log, a.chat_log_idx, header);
+            clear_slot_live_progress(slot);
+            slot.chat_log.push(("ERROR".into(), err, CRIMSON));
+            slot.streaming = false;
+            slot.attention = SessionAttention::Error;
+        }
+        StreamEvent::Done => {
+            prt.chat_abort = None;
+            prt.turn_seq = prt.turn_seq.wrapping_add(1);
+            let a = std::mem::take(&mut prt.accum);
+            if !slot.live_plan_steps.is_empty() && !slot.plan_from_provider {
+                progress::finish_auto_plan(&mut slot.live_plan_steps);
+            }
+            if !slot.live_subagents.is_empty() {
+                progress::finalize_running_subagents(&mut slot.live_subagents, false);
+            }
+            let header = build_stream_trail(
+                &slot.live_plan_steps,
+                &slot.live_subagents,
+                &slot.live_activities,
+            );
+            prepend_trail_to_entry(&mut slot.chat_log, a.chat_log_idx, header);
+            let prt_text_asks_question = a.text.trim().ends_with('?');
+            record_finished_turn(&mut prt.ctx, a);
+            clear_slot_live_progress(slot);
+            slot.streaming = false;
+            slot.attention = if prt_text_asks_question {
+                SessionAttention::Question
+            } else {
+                SessionAttention::ReplyReady
+            };
+        }
+        StreamEvent::ToolCall(_) => {}
+    }
+}
+
+/// Processes one background stream, tool, shell, council, or evolution event in the TUI state machine.
+pub fn handle_bg_event(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    ev: RuntimeBgEvent,
+) {
+    match ev {
+        RuntimeBgEvent::ChatStream(seq, stream_ev) => {
+            handle_active_chat_stream(model, memory, ctx, rt, seq, stream_ev);
+        }
+        RuntimeBgEvent::ChatStreamSession {
+            session_uid,
+            turn_seq,
+            event,
+        } => {
+            if session_uid == model.active_session_uid {
+                handle_active_chat_stream(model, memory, ctx, rt, turn_seq, event);
+            } else if let (Some(slot), Some(prt)) = (
+                model.sessions.iter_mut().find(|s| s.uid == session_uid),
+                model.parked_runtimes.get_mut(&session_uid),
+            ) {
+                handle_parked_chat_stream(slot, prt, turn_seq, event);
+            }
+        }
+        RuntimeBgEvent::Shell { session_uid, event } => {
+            if session_uid == model.active_session_uid {
+                apply_shell_bg_event(
+                    ShellTargetMut {
+                        chat_log: &mut model.chat_log,
+                        shell_running: &mut model.shell_running,
+                        shell_output_lines: &mut model.shell_output_lines,
+                        shell_overflow_lines: &mut model.shell_overflow_lines,
+                        context_tokens: &mut model.context_tokens,
+                        ctx,
+                        turn_seq: &mut rt.turn_seq,
+                        chat_abort: &mut rt.chat_abort,
+                        accum: &mut rt.accum,
+                        attention: None,
+                        status_msg: Some(&mut model.status_msg),
+                    },
+                    event,
+                );
+            } else if let (Some(slot), Some(prt)) = (
+                model.sessions.iter_mut().find(|s| s.uid == session_uid),
+                model.parked_runtimes.get_mut(&session_uid),
+            ) {
+                apply_shell_bg_event(
+                    ShellTargetMut {
+                        chat_log: &mut slot.chat_log,
+                        shell_running: &mut slot.shell_running,
+                        shell_output_lines: &mut slot.shell_output_lines,
+                        shell_overflow_lines: &mut slot.shell_overflow_lines,
+                        context_tokens: &mut slot.context_tokens,
+                        ctx: &mut prt.ctx,
+                        turn_seq: &mut prt.turn_seq,
+                        chat_abort: &mut prt.chat_abort,
+                        accum: &mut prt.accum,
+                        attention: Some(&mut slot.attention),
+                        status_msg: None,
+                    },
+                    event,
+                );
+            }
+        }
+        RuntimeBgEvent::ToolFinished {
+            session_uid,
+            turn_seq,
+            canonical_id,
+            name,
+            result,
+        } if session_uid != model.active_session_uid => {
+            if let (Some(slot), Some(prt)) = (
+                model.sessions.iter_mut().find(|s| s.uid == session_uid),
+                model.parked_runtimes.get_mut(&session_uid),
+            ) {
+                if turn_seq == prt.turn_seq {
+                    let (content, is_error) = match result {
+                        Ok(o) => (o, false),
+                        Err(e) => (e, true),
+                    };
+                    slot.chat_log.push((
+                        format!("TOOL_OUT:{name}"),
+                        content.chars().take(120).collect(),
+                        if is_error { CRIMSON } else { STEEL },
+                    ));
+                    let tr = CanonicalToolResult {
+                        canonical_id,
+                        name,
+                        content,
+                        is_error,
+                        recall_id: None,
+                    };
+                    if prt.accum.chat_log_idx.is_some() {
+                        prt.accum.pending_tool_results.push(tr);
+                    } else {
+                        push_tool_turn(&mut prt.ctx, tr);
+                    }
+                }
+            }
+        }
+        RuntimeBgEvent::ToolFinished { turn_seq, .. } if turn_seq != rt.turn_seq => {}
+        RuntimeBgEvent::ToolFinished {
+            session_uid: _,
+            turn_seq: _,
+            canonical_id,
+            name,
+            result,
+        } => {
+            let (content, is_error) = match result {
+                Ok(o) => (o, false),
+                Err(e) => (e, true),
+            };
+            if is_error {
+                let _ = memory.record_failure_signal(&format!("tool:{name}"), &content);
+                evolve_ctrl::refresh_evolve_state(model, memory);
+            } else if name == "write_file" {
+                let _ = memory.record_edit_signal("edit:write_file", &content);
+                evolve_ctrl::refresh_evolve_state(model, memory);
+            }
+            let (kind, target) = rt
+                .accum
+                .tools
+                .iter()
+                .find(|t| t.canonical_id == canonical_id)
+                .map(|t| tool_call_activity_key(&t.name, &t.arguments_json))
+                .unwrap_or_else(|| (tool_kind_for_name(&name), name.clone()));
+            if model.streaming {
+                if !is_error && matches!(kind, ActivityKind::Write | ActivityKind::Exec) {
+                    model.turn_completed_ops += 1;
+                    if !model.plan_from_provider {
+                        progress::advance_auto_plan_on_op(
+                            &mut model.live_plan_steps,
+                            model.turn_completed_ops,
+                        );
+                    }
+                }
+                upsert_activity(
+                    &mut model.live_activities,
+                    ActivityEvent {
+                        kind,
+                        target,
+                        detail: if is_error {
+                            "error".into()
+                        } else {
+                            "ok".into()
+                        },
+                        finished: true,
+                    },
+                    12,
+                );
+            }
+            model.chat_log.push((
+                format!("TOOL_OUT:{name}"),
+                content.chars().take(120).collect(),
+                if is_error { CRIMSON } else { STEEL },
+            ));
+            let tr = CanonicalToolResult {
+                canonical_id,
+                name,
+                content,
+                is_error,
+                recall_id: None,
+            };
+            if rt.accum.chat_log_idx.is_some() {
+                rt.accum.pending_tool_results.push(tr);
+            } else {
+                push_tool_turn(ctx, tr);
+            }
+        }
+        RuntimeBgEvent::Council(cev) => handle_council_event(model, cev),
+        RuntimeBgEvent::Evolve(eev) => handle_evolve_event(model, memory, eev),
+        RuntimeBgEvent::ModelsRefreshed(catalogs) => {
+            let updated = model.config.apply_live_models(&catalogs);
+            model.providers = crate::provider::discover_providers(&model.config);
+            if updated > 0 {
+                let total: usize = model
+                    .config
+                    .providers
+                    .iter()
+                    .map(|p| p.available_models.len())
+                    .sum();
+                model.status_msg =
+                    format!("LIVE MODELS SYNCED ({updated} providers · {total} models)");
+            }
+        }
+    }
+}
+
+fn handle_evolve_event(model: &mut UiModel, memory: &MemoryStore, eev: EvolveEvent) {
+    match eev {
+        EvolveEvent::CycleStarted {
+            cycle,
+            total_cycles,
+            goal,
+            ..
+        } => {
+            model.evolve_running = true;
+            model.evolve_phase = format!("ЦИКЛ {cycle}/{total_cycles} · {goal}");
+            model.status_msg = format!("EVOLVE GEN {cycle}/{total_cycles}");
+        }
+        EvolveEvent::Phase { cycle, label } => {
+            model.evolve_phase = format!("ЦИКЛ {cycle} · {label}");
+        }
+        EvolveEvent::CouncilProgress(cev) => match cev {
+            CouncilEvent::NodeDelta { role, text } => {
+                let col = &mut model.council_cols[role as usize];
+                col.decision = NodeDecision::Running;
+                col.output.push_str(&text);
+            }
+            CouncilEvent::NodeThinking { role, text } => {
+                model.council_cols[role as usize].thinking.push_str(&text);
+            }
+            CouncilEvent::NodeActivity { role, event } => {
+                upsert_activity(&mut model.council_cols[role as usize].activities, event, 6);
+            }
+            CouncilEvent::NodeFinished { role, decision } => {
+                model.council_cols[role as usize].decision = decision;
+            }
+            CouncilEvent::Synthesized { summary, .. } => {
+                model.council_verdict = summary;
+            }
+        },
+        EvolveEvent::GenerationRecorded(g) => {
+            evolve_ctrl::refresh_evolve_state(model, memory);
+            if model.evolve_drilled == Some(state::EvolveFolder::for_status(g.status))
+                && !model.evolve_pinned_ids.contains(&g.id)
+            {
+                model.evolve_pinned_ids.push(g.id);
+            }
+            if !model.evolve_generations.is_empty() {
+                model.evolve_cursor = model.evolve_generations.len() - 1;
+            }
+            model.evolve_scroll = 0;
+            model.status_msg = format!("GEN #{:02} -> {}", g.id, g.status.badge());
+        }
+        EvolveEvent::Finished { summary, .. } => {
+            model.evolve_running = false;
+            model.stream_elapsed_tenths = 0;
+            evolve_ctrl::refresh_evolve_state(model, memory);
+            if !model.evolve_generations.is_empty() {
+                model.evolve_cursor = model.evolve_generations.len() - 1;
+            }
+            model.evolve_phase = summary.clone();
+            model.status_msg = summary.clone();
+            model.chat_log.push(("EVOLVE".into(), summary, NEON_GREEN));
+        }
+        EvolveEvent::Error(e) => {
+            model.evolve_running = false;
+            model.stream_elapsed_tenths = 0;
+            model.evolve_phase = format!("ОШИБКА: {e}");
+            model.status_msg = format!("EVOLVE ERROR: {e}");
+            model.chat_log.push(("EVOLVE".into(), e, CRIMSON));
+        }
+    }
+}
+
+fn handle_council_event(model: &mut UiModel, cev: CouncilEvent) {
+    match cev {
+        CouncilEvent::NodeDelta { role, text } => {
+            let col = &mut model.council_cols[role as usize];
+            if col.decision == NodeDecision::Pending {
+                col.decision = NodeDecision::Running;
+            }
+            col.output.push_str(&text);
+        }
+        CouncilEvent::NodeThinking { role, text } => {
+            let col = &mut model.council_cols[role as usize];
+            if col.decision == NodeDecision::Pending {
+                col.decision = NodeDecision::Running;
+            }
+            col.thinking.push_str(&text);
+        }
+        CouncilEvent::NodeActivity { role, event } => {
+            let col = &mut model.council_cols[role as usize];
+            if col.decision == NodeDecision::Pending {
+                col.decision = NodeDecision::Running;
+            }
+            upsert_activity(&mut col.activities, event, 6);
+        }
+        CouncilEvent::NodeFinished { role, decision } => {
+            model.council_cols[role as usize].decision = decision;
+            if let Some(sub) = model
+                .live_subagents
+                .iter_mut()
+                .find(|s| s.id == role.display_name())
+            {
+                sub.status = if decision == NodeDecision::Failed {
+                    SubagentStatus::Failed
+                } else {
+                    SubagentStatus::Done
+                };
+            }
+        }
+        CouncilEvent::Synthesized {
+            summary,
+            accepted_count,
+        } => {
+            model.council_verdict = summary.clone();
+            model.streaming = false;
+            clear_live_turn_progress(model);
+            model.status_msg = format!("M-AGI CONSENSUS: {accepted_count}/3");
+            model.chat_log.push((
+                "M-AGI".into(),
+                summary,
+                if accepted_count >= 2 {
+                    NEON_GREEN
+                } else {
+                    CRIMSON
+                },
+            ));
+        }
+    }
+}
+
+/// Renders the outer Evangelion HUD chrome and dispatches to the active screen view.
+pub fn draw_ui(frame: &mut Frame, model: &UiModel) {
+    let active_theme_id = model
+        .theme_picker
+        .as_ref()
+        .map_or(model.config.theme.as_str(), |p| p.preview_id());
+    let _ = theme::set_active_theme(active_theme_id);
+    let area = state::render_chrome(frame, model);
+    match model.screen {
+        ActiveScreen::Chat => chat_view::draw_chat(frame, area, model),
+        ActiveScreen::Council => council_view::draw_council(frame, area, model),
+        ActiveScreen::Settings => forge_view::draw_settings(frame, area, model),
+        ActiveScreen::ExpHarness => forge_view::draw_exp_harness(frame, area, model),
+        ActiveScreen::Guide => {
+            guide_view::draw_guide(frame, area, model.guide_chapter, model.guide_scroll)
+        }
+        ActiveScreen::Evolve => evolve_view::draw_evolve(frame, area, model),
+    }
+    if let Some(ref picker) = model.theme_picker {
+        theme::draw_theme_picker_modal(frame, area, picker, &model.config.theme);
+    }
+}
+
+/// Renders a headless UI snapshot into a plain text buffer of exact `width` x `height`.
+pub fn render_snapshot(model: &UiModel, width: u16, height: u16) -> Result<String, String> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height))
+        .map_err(|e| format!("snapshot terminal: {e}"))?;
+    terminal
+        .draw(|frame| draw_ui(frame, model))
+        .map_err(|e| format!("snapshot draw: {e}"))?;
+    let buf = terminal.backend().buffer();
+    let lines: Vec<String> = (0..height)
+        .map(|y| {
+            let mut row = String::with_capacity(width as usize);
+            for x in 0..width {
+                row.push_str(buf[(x, y)].symbol());
+            }
+            row.trim_end().to_string()
+        })
+        .collect();
+    Ok(lines.join("\n"))
+}
+
+/// Runs the interactive 60 FPS terminal loop until the user quits.
+pub async fn run_tui(
+    mut model: UiModel,
+    mut bridge: LoadoutBridge,
+    memory: Arc<MemoryStore>,
+    mut ctx_engine: ContextEngine,
+) -> Result<(), String> {
+    let _guard = TerminalGuard::enter()?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
+        .map_err(|e| format!("terminal init: {e}"))?;
+    crate::provider::set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+    evolve_ctrl::refresh_evolve_state(&mut model, &memory);
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(1024);
+    let mut rt = RuntimeState {
+        bg_tx: bg_tx.clone(),
+        workspace: bridge.target_dir().to_path_buf(),
+        kit_root: bridge.kit_root().to_path_buf(),
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    spawn_live_model_sync(model.config.clone(), bg_tx.clone());
+    if model.screen == ActiveScreen::Council && !model.council_task.trim().is_empty() {
+        let task = model.council_task.clone();
+        controller::launch_council(&mut model, &ctx_engine, task, &bg_tx);
+    }
+    let mut modal_tick = Instant::now();
+    let mut evolve_anim_tick = Instant::now();
+    let mut anim_clock = Instant::now();
+    let mut stream_started: Option<Instant> = None;
+    loop {
+        while let Ok(ev) = bg_rx.try_recv() {
+            handle_bg_event(&mut model, &memory, &mut ctx_engine, &mut rt, ev);
+        }
+        if anim_clock.elapsed() >= Duration::from_millis(80) {
+            model.anim_tick = model.anim_tick.wrapping_add(1);
+            anim_clock = Instant::now();
+        }
+        if model.streaming || model.shell_running || model.evolve_running {
+            let started = stream_started.get_or_insert_with(Instant::now);
+            model.stream_elapsed_tenths = (started.elapsed().as_millis() / 100) as u64;
+        } else {
+            stream_started = None;
+        }
+        if let Some(modal) = model.apply_modal.as_mut() {
+            if modal.stage < 3 && modal_tick.elapsed() >= Duration::from_millis(150) {
+                modal.stage += 1;
+                modal_tick = Instant::now();
+            }
+        } else {
+            modal_tick = Instant::now();
+        }
+        if let Some(anim) = model.evolve_anim.as_mut() {
+            if evolve_anim_tick.elapsed() >= Duration::from_millis(110) {
+                evolve_anim_tick = Instant::now();
+                if anim.stage < 3 {
+                    anim.stage += 1;
+                } else if anim.error.is_none() {
+                    anim.hold_ticks = anim.hold_ticks.saturating_add(1);
+                    if anim.hold_ticks >= 5 {
+                        model.evolve_anim = None;
+                    }
+                }
+            }
+        } else {
+            evolve_anim_tick = Instant::now();
+        }
+        terminal
+            .draw(|frame| draw_ui(frame, &model))
+            .map_err(|e| format!("terminal draw: {e}"))?;
+        if event::poll(Duration::from_millis(16)).map_err(|e| format!("event poll: {e}"))? {
+            match event::read().map_err(|e| format!("event read: {e}"))? {
+                Event::Key(key) if key.kind != KeyEventKind::Release => {
+                    let was_modal = model.apply_modal.is_some();
+                    let was_evolve_anim = model.evolve_anim.is_some();
+                    if controller::handle_key_event(
+                        &mut model,
+                        &mut bridge,
+                        &memory,
+                        &mut ctx_engine,
+                        &mut rt,
+                        key,
+                    ) {
+                        return Ok(());
+                    }
+                    if !was_modal && model.apply_modal.is_some() {
+                        modal_tick = Instant::now();
+                    }
+                    if !was_evolve_anim && model.evolve_anim.is_some() {
+                        evolve_anim_tick = Instant::now();
+                    }
+                }
+                Event::Mouse(mouse) => {
+                    controller::handle_mouse_event(&mut model, mouse);
+                    controller::drain_pending_session_action(&mut model, &mut ctx_engine, &mut rt);
+                }
+                Event::Paste(pasted) => controller::handle_paste_event(&mut model, &pasted),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AppConfig;
+    use std::path::Path;
+
+    #[test]
+    fn snapshot_renders_forge_chrome_and_core_groups() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("repo root");
+        let bridge = LoadoutBridge::new(root.clone(), root);
+        let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+        for screen in [ActiveScreen::Settings, ActiveScreen::ExpHarness] {
+            let model = UiModel::new(
+                screen,
+                AppConfig::default_with_presets(),
+                Vec::new(),
+                state.clone(),
+            );
+            let snap = render_snapshot(&model, 104, 28).expect("render snapshot");
+            for needle in [
+                "M-AGI // LOADOUT",
+                "CONTEXT:",
+                "CODE",
+                "ROLES",
+                "TEXT",
+                "┗━",
+            ] {
+                assert!(
+                    snap.contains(needle),
+                    "missing {needle} in {screen:?} snapshot:\n{snap}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn snapshot_renders_settings_models_role_list_and_picker() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("repo root");
+        let bridge = LoadoutBridge::new(root.clone(), root);
+        let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+        let mut cfg = AppConfig::default_with_presets();
+        cfg.set_role_spec(crate::config::OrchestrationRole::Developer, "codex@o3");
+        let mut model = UiModel::new(ActiveScreen::Settings, cfg, Vec::new(), state);
+        model.settings_tab = state::SettingsTab::Models;
+        model.settings_role_cursor = 3;
+
+        let list_snap = render_snapshot(&model, 112, 30).expect("render role list");
+        for needle in [
+            "[4:MODELS]",
+            "HEAD",
+            "DEVELOPER",
+            "(= HEAD)",
+            "codex",
+            "MELCHIOR-1",
+            "ROLE INSPECTOR",
+        ] {
+            assert!(
+                list_snap.contains(needle),
+                "missing {needle} in role list snapshot:\n{list_snap}"
+            );
+        }
+
+        model.models_assign_role = Some(crate::config::OrchestrationRole::Developer);
+        let picker_snap = render_snapshot(&model, 112, 30).expect("render picker");
+        for needle in [
+            "ВЫБОР МОДЕЛИ ДЛЯ DEVELOPER",
+            "FOLDERS",
+            "MAGI COUNCIL ROUTING",
+        ] {
+            assert!(
+                picker_snap.contains(needle),
+                "missing {needle} in picker snapshot:\n{picker_snap}"
+            );
+        }
+    }
+}

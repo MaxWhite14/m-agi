@@ -1,0 +1,1106 @@
+//! Subscription CLI subprocess streaming adapter (Claude, Codex, Plain CLI).
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::mpsc;
+
+use crate::config::ProviderProfile;
+use crate::provider::{effective_idle_timeout, find_binary_in_path, format_prompt_packet};
+use crate::tui::progress::summarize_subagent_brief;
+use crate::{
+    detect_skill_name, ActivityEvent, ActivityKind, CanonicalToolCall, CliProtocol, IrTurn,
+    MessageRole, PlanStep, PlanStepStatus, StreamEvent, SubagentStatus, SubagentTrace,
+};
+
+fn is_recursive_m_agi(bin: &str) -> bool {
+    std::env::var("M_AGI_SUBPROCESS").as_deref() == Ok("1")
+        && Path::new(bin).file_name().and_then(|n| n.to_str()) == Some("m-agi")
+}
+
+fn emit_str(ev: &mut Vec<StreamEvent>, v: &Value, f: fn(String) -> StreamEvent) {
+    if let Some(s) = v.as_str().filter(|s| !s.is_empty()) {
+        ev.push(f(s.to_string()));
+    }
+}
+
+fn push_usage(ev: &mut Vec<StreamEvent>, obj: &Value, allow_zero: bool) {
+    if let Some(u) = obj.as_object() {
+        let i = u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let o = u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        if allow_zero || i > 0 || o > 0 {
+            ev.push(StreamEvent::Usage {
+                input_tokens: i,
+                output_tokens: o,
+            });
+        }
+    }
+}
+
+/// Formats a compact prompt for external CLI agents that already load workspace instructions.
+pub fn format_cli_prompt(
+    system_prefix: &str,
+    anchored_delta: Option<&str>,
+    turns: &[IrTurn],
+) -> String {
+    let sys = if system_prefix.trim().is_empty() || system_prefix.len() > 2400 {
+        ""
+    } else {
+        system_prefix.trim()
+    };
+    let mem = anchored_delta.map(str::trim).filter(|s| !s.is_empty());
+    if sys.is_empty()
+        && mem.is_none()
+        && turns.len() == 1
+        && turns[0].role == MessageRole::User
+        && turns[0].tool_calls.is_empty()
+        && turns[0].tool_result.is_none()
+    {
+        let mut out = turns[0].content.trim().to_string();
+        for (idx, att) in turns[0].attachments.iter().enumerate() {
+            out.push_str(&format!(
+                "\n[Attached image IMAGE_{}: {} ({})]",
+                idx + 1,
+                att.path,
+                att.mime_type
+            ));
+        }
+        return out;
+    }
+    format_prompt_packet(sys, mem, turns)
+}
+
+fn shorten_target(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let rel = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| {
+            let prefix = cwd.to_string_lossy();
+            let rest = trimmed.strip_prefix(prefix.as_ref())?;
+            Some(rest.trim_start_matches('/').to_string())
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| trimmed.to_string());
+    let first_line = rel.lines().next().unwrap_or(&rel).trim();
+    if first_line.chars().count() > 80 {
+        let mut s: String = first_line.chars().take(77).collect();
+        s.push_str("...");
+        s
+    } else {
+        first_line.to_string()
+    }
+}
+
+fn agy_tool_activity(su: &Value) -> Option<ActivityEvent> {
+    let name = su["tool_name"].as_str().filter(|s| !s.is_empty())?;
+    let state = su["state"].as_str().unwrap_or("ACTIVE");
+    let finished = state == "DONE";
+    let params = &su["tool_info"]["parameters"];
+    let path_or_cmd = params["Path"]
+        .as_str()
+        .or_else(|| params["TargetFile"].as_str())
+        .or_else(|| params["CommandLine"].as_str())
+        .or_else(|| params["toolSummary"].as_str())
+        .or_else(|| params["Role"].as_str())
+        .or_else(|| params["query"].as_str())
+        .or_else(|| params["Pattern"].as_str())
+        .or_else(|| params["Query"].as_str())
+        .or_else(|| params["SearchPath"].as_str())
+        .or_else(|| params["DirectoryPath"].as_str())
+        .unwrap_or("");
+
+    if let Some(skill) = detect_skill_name(path_or_cmd) {
+        return Some(ActivityEvent {
+            kind: ActivityKind::Skill,
+            target: skill,
+            detail: "SKILL.md".to_string(),
+            finished,
+        });
+    }
+
+    let kind = match name {
+        "read_file" | "view_file" | "list_dir" => ActivityKind::Read,
+        "edit_file"
+        | "write_file"
+        | "write_to_file"
+        | "replace_file_content"
+        | "multi_replace_file_content" => ActivityKind::Write,
+        "run_command" => ActivityKind::Exec,
+        "grep_search" | "find_by_name" | "search_web" => ActivityKind::Search,
+        "invoke_subagent" => ActivityKind::Subagent,
+        _ => ActivityKind::Tool,
+    };
+
+    let target = if path_or_cmd.trim().is_empty() {
+        name.to_string()
+    } else {
+        shorten_target(path_or_cmd)
+    };
+    let detail = if finished {
+        su["tool_info"]["output"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(shorten_target)
+            .or_else(|| {
+                su["tool_info"]["duration_seconds"]
+                    .as_f64()
+                    .map(|d| format!("{d:.1}s"))
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    Some(ActivityEvent {
+        kind,
+        target,
+        detail,
+        finished,
+    })
+}
+
+fn map_plan_status(raw: &str) -> PlanStepStatus {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "done" | "completed" | "skipped" => PlanStepStatus::Done,
+        "in_progress" | "active" | "running" => PlanStepStatus::InProgress,
+        _ => PlanStepStatus::Pending,
+    }
+}
+
+fn agy_plan_steps(su: &Value) -> Option<Vec<PlanStep>> {
+    if su["tool_name"].as_str()? != "update_steps" {
+        return None;
+    }
+    let arr = su["tool_info"]["parameters"]["steps"].as_array()?;
+    let steps: Vec<PlanStep> = arr
+        .iter()
+        .filter_map(|item| {
+            let title = item["title"].as_str()?.trim();
+            (!title.is_empty()).then(|| PlanStep {
+                title: title.to_string(),
+                status: map_plan_status(item["status"].as_str().unwrap_or("pending")),
+            })
+        })
+        .collect();
+    (!steps.is_empty()).then_some(steps)
+}
+
+fn agy_subagent_trace(su: &Value) -> Option<SubagentTrace> {
+    let name = su["tool_name"].as_str()?;
+    if !matches!(name, "invoke_subagent" | "run_workflow") {
+        return None;
+    }
+    let params = &su["tool_info"]["parameters"];
+    let role = params["Role"]
+        .as_str()
+        .or_else(|| params["Description"].as_str())
+        .or_else(|| params["TypeName"].as_str())
+        .unwrap_or("Subagent")
+        .trim();
+    let brief = params["Prompt"]
+        .as_str()
+        .or_else(|| params["Description"].as_str())
+        .unwrap_or("");
+    let state = su["state"].as_str().unwrap_or("ACTIVE");
+    let out_str = su["tool_info"]["output"].as_str().unwrap_or("");
+    let status = if matches!(state, "ERROR" | "FAILED") {
+        SubagentStatus::Failed
+    } else if state == "DONE" && !out_str.contains("conversationId") {
+        SubagentStatus::Done
+    } else {
+        SubagentStatus::Running
+    };
+    let id = su["step_id"]
+        .as_str()
+        .or_else(|| su["id"].as_str())
+        .unwrap_or(role)
+        .to_string();
+    Some(SubagentTrace {
+        id,
+        role: role.to_string(),
+        summary: summarize_subagent_brief(brief, role),
+        status,
+    })
+}
+
+/// Parses a single Antigravity CLI (`agy --output-format stream-json`) NDJSON line.
+pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<StreamEvent> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('{') {
+        return Vec::new();
+    }
+    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+        return Vec::new();
+    };
+    let mut ev = Vec::new();
+    match val["event"].as_str().unwrap_or("") {
+        "step_update" => {
+            let su = &val["step_update"];
+            match su["step_type"].as_str().unwrap_or("") {
+                "agent_response" => {
+                    if let Some(delta) = su["text_delta"].as_str().filter(|s| !s.is_empty()) {
+                        *saw_text_delta = true;
+                        ev.push(StreamEvent::TextDelta(delta.to_string()));
+                    }
+                }
+                "tool" => {
+                    if let Some(steps) = agy_plan_steps(su) {
+                        ev.push(StreamEvent::PlanSteps(steps));
+                    } else {
+                        if let Some(sub) = agy_subagent_trace(su) {
+                            ev.push(StreamEvent::SubagentUpdate(sub));
+                        }
+                        if let Some(act) = agy_tool_activity(su) {
+                            ev.push(StreamEvent::Activity(act));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        "result" => {
+            let res = &val["result"];
+            let status = res["status"].as_str().unwrap_or("");
+            let err = res["error"].as_str().filter(|s| !s.is_empty());
+            if (!status.is_empty() && status != "SUCCESS") || err.is_some() {
+                let msg = err
+                    .or_else(|| res["response"].as_str().filter(|s| !s.is_empty()))
+                    .unwrap_or(if status.is_empty() {
+                        "agy error"
+                    } else {
+                        status
+                    });
+                ev.push(StreamEvent::Error(msg.to_string()));
+            } else if !*saw_text_delta {
+                emit_str(&mut ev, &res["response"], StreamEvent::TextDelta);
+            }
+            push_usage(&mut ev, &res["usage"], false);
+        }
+        _ => {}
+    }
+    ev
+}
+
+fn claude_tool_activity(name: &str, input: &Value) -> ActivityEvent {
+    if name == "Skill" {
+        let skill = input["skill"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("skill");
+        return ActivityEvent {
+            kind: ActivityKind::Skill,
+            target: skill.to_string(),
+            detail: "SKILL.md".to_string(),
+            finished: false,
+        };
+    }
+    if let Some(skill) = input["file_path"]
+        .as_str()
+        .and_then(detect_skill_name)
+        .or_else(|| input["command"].as_str().and_then(detect_skill_name))
+    {
+        return ActivityEvent {
+            kind: ActivityKind::Skill,
+            target: skill,
+            detail: "SKILL.md".to_string(),
+            finished: false,
+        };
+    }
+    let (kind, raw_target) = match name {
+        "Read" => (
+            ActivityKind::Read,
+            input["file_path"].as_str().unwrap_or(name),
+        ),
+        "Edit" | "Write" | "MultiEdit" => (
+            ActivityKind::Write,
+            input["file_path"].as_str().unwrap_or(name),
+        ),
+        "Bash" => (
+            ActivityKind::Exec,
+            input["description"]
+                .as_str()
+                .or_else(|| input["command"].as_str())
+                .unwrap_or(name),
+        ),
+        "Grep" | "Glob" => (
+            ActivityKind::Search,
+            input["pattern"]
+                .as_str()
+                .or_else(|| input["path"].as_str())
+                .unwrap_or(name),
+        ),
+        "Task" => (
+            ActivityKind::Subagent,
+            input["description"]
+                .as_str()
+                .or_else(|| input["subagent_type"].as_str())
+                .unwrap_or(name),
+        ),
+        _ => (ActivityKind::Tool, name),
+    };
+    ActivityEvent {
+        kind,
+        target: shorten_target(raw_target),
+        detail: String::new(),
+        finished: false,
+    }
+}
+
+/// Parses a single Claude Code `--output-format stream-json` NDJSON line.
+pub fn parse_claude_stream_line(line: &str) -> Vec<StreamEvent> {
+    let Ok(val) = serde_json::from_str::<Value>(line.trim()) else {
+        return Vec::new();
+    };
+    let mut ev = Vec::new();
+    match val["type"].as_str().unwrap_or("") {
+        "assistant" => {
+            if val["is_api_error_message"].as_bool() == Some(true) || val["error"].is_string() {
+                let mut msg = val["message"]["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|b| b["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("");
+                if msg.trim().is_empty() {
+                    msg = val["error"].as_str().unwrap_or("claude error").to_string();
+                }
+                ev.push(StreamEvent::Error(msg));
+                return ev;
+            }
+            for b in val["message"]["content"].as_array().into_iter().flatten() {
+                match b["type"].as_str().unwrap_or("") {
+                    "text" => emit_str(&mut ev, &b["text"], StreamEvent::TextDelta),
+                    "thinking" => {
+                        emit_str(&mut ev, &b["thinking"], StreamEvent::ThinkingDelta);
+                        emit_str(&mut ev, &b["signature"], StreamEvent::Signature);
+                    }
+                    "tool_use" => {
+                        let id = b["id"].as_str().unwrap_or("call_0").to_string();
+                        let name = b["name"].as_str().unwrap_or("unknown").to_string();
+                        if name == "TodoWrite" {
+                            if let Some(todos) = b["input"]["todos"].as_array() {
+                                let steps: Vec<PlanStep> = todos
+                                    .iter()
+                                    .filter_map(|t| {
+                                        let title = t["content"]
+                                            .as_str()
+                                            .or_else(|| t["title"].as_str())?
+                                            .trim();
+                                        (!title.is_empty()).then(|| PlanStep {
+                                            title: title.to_string(),
+                                            status: map_plan_status(
+                                                t["status"].as_str().unwrap_or("pending"),
+                                            ),
+                                        })
+                                    })
+                                    .collect();
+                                if !steps.is_empty() {
+                                    ev.push(StreamEvent::PlanSteps(steps));
+                                }
+                            }
+                        } else if matches!(name.as_str(), "Task" | "Agent") {
+                            let role = b["input"]["description"]
+                                .as_str()
+                                .or_else(|| b["input"]["subagent_type"].as_str())
+                                .unwrap_or("Task Agent")
+                                .trim();
+                            let brief = b["input"]["prompt"]
+                                .as_str()
+                                .or_else(|| b["input"]["description"].as_str())
+                                .unwrap_or("");
+                            ev.push(StreamEvent::SubagentUpdate(SubagentTrace {
+                                id: id.clone(),
+                                role: role.to_string(),
+                                summary: summarize_subagent_brief(brief, role),
+                                status: SubagentStatus::Running,
+                            }));
+                        }
+                        if name != "TodoWrite" {
+                            ev.push(StreamEvent::Activity(claude_tool_activity(
+                                &name,
+                                &b["input"],
+                            )));
+                        }
+                        let call = CanonicalToolCall {
+                            canonical_id: id.clone(),
+                            vendor_id: Some(id),
+                            name,
+                            arguments_json: b["input"].to_string(),
+                        };
+                        ev.push(StreamEvent::ToolCall(call));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        "content_block_delta" => match val["delta"]["type"].as_str().unwrap_or("") {
+            "text_delta" => emit_str(&mut ev, &val["delta"]["text"], StreamEvent::TextDelta),
+            "thinking_delta" => emit_str(
+                &mut ev,
+                &val["delta"]["thinking"],
+                StreamEvent::ThinkingDelta,
+            ),
+            "signature_delta" => {
+                emit_str(&mut ev, &val["delta"]["signature"], StreamEvent::Signature)
+            }
+            _ => {}
+        },
+        "result" => {
+            if val["is_error"].as_bool() == Some(true) {
+                ev.push(StreamEvent::Error(
+                    val["result"].as_str().unwrap_or("claude error").into(),
+                ));
+            }
+            push_usage(&mut ev, &val["usage"], false);
+        }
+        _ => {}
+    }
+    ev
+}
+
+fn codex_item_activity(item: &Value, finished: bool) -> Option<ActivityEvent> {
+    match item["type"].as_str().unwrap_or("") {
+        "command_execution" => {
+            let cmd = item["command"].as_str().unwrap_or("");
+            if let Some(skill) = detect_skill_name(cmd) {
+                return Some(ActivityEvent {
+                    kind: ActivityKind::Skill,
+                    target: skill,
+                    detail: "SKILL.md".to_string(),
+                    finished,
+                });
+            }
+            let detail = if finished {
+                item["exit_code"]
+                    .as_i64()
+                    .map(|c| format!("exit {c}"))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            Some(ActivityEvent {
+                kind: ActivityKind::Exec,
+                target: shorten_target(cmd),
+                detail,
+                finished,
+            })
+        }
+        "file_change" => {
+            let path = item["path"]
+                .as_str()
+                .or_else(|| {
+                    item["changes"]
+                        .as_array()
+                        .and_then(|a| a.first())
+                        .and_then(|c| c["path"].as_str())
+                })
+                .unwrap_or("file_change");
+            Some(ActivityEvent {
+                kind: ActivityKind::Write,
+                target: shorten_target(path),
+                detail: String::new(),
+                finished,
+            })
+        }
+        "mcp_tool_call" => {
+            let server = item["server"].as_str().unwrap_or("");
+            let tool = item["tool"]
+                .as_str()
+                .or_else(|| item["name"].as_str())
+                .unwrap_or("mcp");
+            let target = if server.is_empty() {
+                tool.to_string()
+            } else {
+                format!("{server}/{tool}")
+            };
+            Some(ActivityEvent {
+                kind: ActivityKind::Tool,
+                target,
+                detail: String::new(),
+                finished,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn codex_plan_and_subagent(ev: &mut Vec<StreamEvent>, item: &Value, finished: bool) {
+    match item["type"].as_str().unwrap_or("") {
+        "todo_list" => {
+            if let Some(items) = item["items"].as_array() {
+                let mut seen_in_progress = false;
+                let steps: Vec<PlanStep> = items
+                    .iter()
+                    .filter_map(|it| {
+                        let title = it["text"].as_str().or_else(|| it["title"].as_str())?.trim();
+                        if title.is_empty() {
+                            return None;
+                        }
+                        let done = it["completed"].as_bool().unwrap_or(false);
+                        let status = if done {
+                            PlanStepStatus::Done
+                        } else if !seen_in_progress {
+                            seen_in_progress = true;
+                            PlanStepStatus::InProgress
+                        } else {
+                            PlanStepStatus::Pending
+                        };
+                        Some(PlanStep {
+                            title: title.to_string(),
+                            status,
+                        })
+                    })
+                    .collect();
+                if !steps.is_empty() {
+                    ev.push(StreamEvent::PlanSteps(steps));
+                }
+            }
+        }
+        "subagent" | "collab_tool_call" | "agent_task" => {
+            let role = item["role"]
+                .as_str()
+                .or_else(|| item["agent"].as_str())
+                .or_else(|| item["name"].as_str())
+                .unwrap_or("Codex Worker")
+                .trim();
+            let brief = item["prompt"]
+                .as_str()
+                .or_else(|| item["summary"].as_str())
+                .unwrap_or("");
+            let id = item["id"].as_str().unwrap_or(role).to_string();
+            ev.push(StreamEvent::SubagentUpdate(SubagentTrace {
+                id,
+                role: role.to_string(),
+                summary: summarize_subagent_brief(brief, role),
+                status: if finished {
+                    SubagentStatus::Done
+                } else {
+                    SubagentStatus::Running
+                },
+            }));
+        }
+        _ => {}
+    }
+}
+
+/// Parses a single Codex CLI `--json` NDJSON line.
+pub fn parse_codex_json_line(line: &str) -> Vec<StreamEvent> {
+    let Ok(val) = serde_json::from_str::<Value>(line.trim()) else {
+        return Vec::new();
+    };
+    let mut ev = Vec::new();
+    match val["type"].as_str().unwrap_or("") {
+        "item.started" | "item.updated" => {
+            codex_plan_and_subagent(&mut ev, &val["item"], false);
+            if let Some(act) = codex_item_activity(&val["item"], false) {
+                ev.push(StreamEvent::Activity(act));
+            }
+        }
+        "item.completed" => {
+            let item = &val["item"];
+            codex_plan_and_subagent(&mut ev, item, true);
+            match item["type"].as_str().unwrap_or("") {
+                "agent_message" => emit_str(&mut ev, &item["text"], StreamEvent::TextDelta),
+                "reasoning" => emit_str(&mut ev, &item["text"], StreamEvent::ThinkingDelta),
+                _ => {
+                    if let Some(act) = codex_item_activity(item, true) {
+                        ev.push(StreamEvent::Activity(act));
+                    }
+                }
+            }
+        }
+        "agent_message" => emit_str(&mut ev, &val["text"], StreamEvent::TextDelta),
+        "reasoning" => emit_str(&mut ev, &val["text"], StreamEvent::ThinkingDelta),
+        "turn.completed" => push_usage(&mut ev, &val["usage"], true),
+        "error" | "turn.failed" => {
+            let msg = val["message"]
+                .as_str()
+                .or_else(|| val["error"]["message"].as_str());
+            ev.push(StreamEvent::Error(msg.unwrap_or("codex error").into()));
+        }
+        _ => {}
+    }
+    ev
+}
+
+/// Spawns a subscription CLI subprocess, feeds the prompt via arg or stdin, and streams events.
+pub async fn stream_cli(
+    profile: &ProviderProfile,
+    system_prefix: &str,
+    anchored_delta: Option<&str>,
+    turns: &[IrTurn],
+    tx: mpsc::Sender<StreamEvent>,
+) -> Result<(), String> {
+    stream_cli_with_idle(
+        profile,
+        system_prefix,
+        anchored_delta,
+        turns,
+        effective_idle_timeout(),
+        tx,
+    )
+    .await
+}
+
+async fn stream_cli_with_idle(
+    profile: &ProviderProfile,
+    system_prefix: &str,
+    anchored_delta: Option<&str>,
+    turns: &[IrTurn],
+    idle_timeout: Option<Duration>,
+    tx: mpsc::Sender<StreamEvent>,
+) -> Result<(), String> {
+    let bin = profile
+        .cli_binary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("missing cli_binary")?;
+    if is_recursive_m_agi(bin) {
+        return Err("refusing recursive m-agi subprocess".into());
+    }
+    let exe = find_binary_in_path(bin).unwrap_or_else(|| PathBuf::from(bin));
+    let prompt = format_cli_prompt(system_prefix, anchored_delta, turns);
+    let uses_prompt_arg = profile.cli_args.iter().any(|a| a.contains("{prompt}"));
+    let args: Vec<String> = if uses_prompt_arg {
+        profile
+            .cli_args
+            .iter()
+            .map(|a| a.replace("{prompt}", &prompt))
+            .collect()
+    } else {
+        profile.cli_args.clone()
+    };
+    let proto = profile.cli_protocol.unwrap_or(CliProtocol::PlainCli);
+    let mut cmd = Command::new(&exe);
+    cmd.args(&args)
+        .kill_on_drop(true)
+        .env("M_AGI_SUBPROCESS", "1")
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .stdin(if uses_prompt_arg {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("spawn {bin}: {e}"))?;
+    if !uses_prompt_arg {
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(prompt.as_bytes())
+                .await
+                .map_err(|e| format!("stdin: {e}"))?;
+            let _ = stdin.shutdown().await;
+        }
+    }
+    let err_task = child.stderr.take().map(|err| {
+        tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let _ = err.take(8192).read_to_end(&mut buf).await;
+            String::from_utf8_lossy(&buf).trim().to_string()
+        })
+    });
+    let stdout = child.stdout.take().ok_or("stdout missing")?;
+    let mut lines = BufReader::new(stdout).lines();
+    let mut saw_text_delta = false;
+    let mut last_error: Option<String> = None;
+    loop {
+        let next_res = match idle_timeout {
+            Some(idle) => tokio::time::timeout(idle, lines.next_line())
+                .await
+                .map_err(|_| format!("{bin} timed out after {}s idle", idle.as_secs()))?,
+            None => lines.next_line().await,
+        };
+        let Some(line) = next_res.map_err(|e| format!("stdout: {e}"))? else {
+            break;
+        };
+        let events = match proto {
+            CliProtocol::AgyStreamJson => parse_agy_stream_line(&line, &mut saw_text_delta),
+            CliProtocol::ClaudeStreamJson => parse_claude_stream_line(&line),
+            CliProtocol::CodexJson => parse_codex_json_line(&line),
+            CliProtocol::PlainCli | CliProtocol::AcpStdio => {
+                vec![StreamEvent::TextDelta(format!("{line}\n"))]
+            }
+        };
+        for ev in events {
+            if let StreamEvent::Error(ref msg) = ev {
+                if last_error.as_deref() == Some(msg.as_str()) {
+                    continue;
+                }
+                last_error = Some(msg.clone());
+            }
+            if tx.send(ev).await.is_err() {
+                return Ok(());
+            }
+        }
+    }
+    let status = child.wait().await.map_err(|e| format!("wait: {e}"))?;
+    let stderr = if let Some(h) = err_task {
+        h.await.unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if last_error.is_some() {
+        return Ok(());
+    }
+    if status.success() {
+        let _ = tx.send(StreamEvent::Done).await;
+        return Ok(());
+    }
+    let msg = if stderr.is_empty() {
+        format!("{bin} exited {status}")
+    } else {
+        format!("{bin} exited {status}: {stderr}")
+    };
+    let _ = tx.send(StreamEvent::Error(msg.clone())).await;
+    Err(msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AppConfig;
+
+    #[test]
+    fn parses_claude_and_codex_lines() {
+        let a = parse_claude_stream_line(
+            r#"{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"plan"}}"#,
+        );
+        let b = parse_claude_stream_line(
+            r#"{"type":"result","is_error":false,"usage":{"input_tokens":12,"output_tokens":5}}"#,
+        );
+        let c = parse_codex_json_line(
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"done"}}"#,
+        );
+        let d = parse_codex_json_line(
+            r#"{"type":"turn.completed","usage":{"input_tokens":9,"output_tokens":4}}"#,
+        );
+        assert_eq!(a[0], StreamEvent::ThinkingDelta("plan".into()));
+        assert_eq!(
+            b[0],
+            StreamEvent::Usage {
+                input_tokens: 12,
+                output_tokens: 5
+            }
+        );
+        assert_eq!(c[0], StreamEvent::TextDelta("done".into()));
+        assert_eq!(
+            d[0],
+            StreamEvent::Usage {
+                input_tokens: 9,
+                output_tokens: 4
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn streams_mock_cli_subprocess_end_to_end() {
+        let mut p = AppConfig::default_with_presets()
+            .provider("codex")
+            .expect("codex")
+            .clone();
+        p.cli_binary = Some("/bin/sh".into());
+        p.cli_args = vec!["-c".into(), r#"cat >/dev/null; printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}'; printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":2}}'"#.into()];
+        let turns: Vec<IrTurn> = vec![serde_json::from_str(
+            r#"{"id":1,"role":"user","content":"ping","tool_calls":[],"approx_tokens":1}"#,
+        )
+        .expect("turn")];
+        let (tx, mut rx) = mpsc::channel(16);
+        stream_cli(&p, "sys", None, &turns, tx)
+            .await
+            .expect("mock cli");
+        let mut got = Vec::new();
+        while let Some(ev) = rx.recv().await {
+            got.push(ev);
+        }
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[0], StreamEvent::TextDelta("ok".into()));
+        assert_eq!(got[2], StreamEvent::Done);
+    }
+
+    #[test]
+    fn parses_agy_stream_lines_without_duplication_and_with_fallback() {
+        let mut saw_delta = false;
+        assert!(parse_agy_stream_line("Launching Antigravity...", &mut saw_delta).is_empty());
+        let tool = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"tool","state":"ACTIVE","tool_name":"read_file"}}"#,
+            &mut saw_delta,
+        );
+        assert_eq!(
+            tool,
+            [StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Read,
+                target: "read_file".into(),
+                detail: String::new(),
+                finished: false,
+            })]
+        );
+        let skill_ev = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"tool","state":"ACTIVE","tool_name":"read_file","tool_info":{"parameters":{"Path":".agents/skills/m-agi/SKILL.md"}}}}"#,
+            &mut saw_delta,
+        );
+        assert_eq!(
+            skill_ev,
+            [StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Skill,
+                target: "m-agi".into(),
+                detail: "SKILL.md".into(),
+                finished: false,
+            })]
+        );
+        let read_done = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"tool","state":"DONE","tool_name":"read_file","tool_info":{"parameters":{"Path":"src/lib.rs"},"duration_seconds":0.2}}}"#,
+            &mut saw_delta,
+        );
+        assert_eq!(
+            read_done,
+            [StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Read,
+                target: "src/lib.rs".into(),
+                detail: "0.2s".into(),
+                finished: true,
+            })]
+        );
+        let delta = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"OK"}}"#,
+            &mut saw_delta,
+        );
+        assert!(saw_delta && delta == [StreamEvent::TextDelta("OK".into())]);
+        let res_no_dup = parse_agy_stream_line(
+            r#"{"event":"result","result":{"status":"SUCCESS","response":"OK","usage":{"input_tokens":10,"output_tokens":2}}}"#,
+            &mut saw_delta,
+        );
+        assert_eq!(
+            res_no_dup,
+            [StreamEvent::Usage {
+                input_tokens: 10,
+                output_tokens: 2
+            }]
+        );
+
+        let mut saw_none = false;
+        let res_fallback = parse_agy_stream_line(
+            r#"{"event":"result","result":{"status":"SUCCESS","response":"Fallback OK"}}"#,
+            &mut saw_none,
+        );
+        assert_eq!(res_fallback, [StreamEvent::TextDelta("Fallback OK".into())]);
+
+        let res_err = parse_agy_stream_line(
+            r#"{"event":"result","result":{"status":"ERROR","error":"quota exceeded"}}"#,
+            &mut saw_none,
+        );
+        assert_eq!(res_err, [StreamEvent::Error("quota exceeded".into())]);
+    }
+
+    #[test]
+    fn parses_claude_api_error_message() {
+        let ev = parse_claude_stream_line(
+            r#"{"type":"assistant","error":"authentication_failed","is_api_error_message":true,"message":{"content":[{"type":"text","text":"Failed to authenticate"}]}}"#,
+        );
+        assert_eq!(ev, [StreamEvent::Error("Failed to authenticate".into())]);
+    }
+
+    #[tokio::test]
+    async fn format_cli_prompt_and_arg_substitution_without_stdin_hang() {
+        let turn: IrTurn = serde_json::from_str(
+            r#"{"id":1,"role":"user","content":"Reply OK","tool_calls":[],"approx_tokens":2}"#,
+        )
+        .expect("turn");
+        assert_eq!(
+            format_cli_prompt(&"x".repeat(2500), None, std::slice::from_ref(&turn)),
+            "Reply OK"
+        );
+        assert!(
+            format_cli_prompt("MAGI role", None, std::slice::from_ref(&turn))
+                .contains("[SYSTEM]\nMAGI role")
+        );
+
+        let mut p = AppConfig::default_with_presets()
+            .provider("agy")
+            .expect("agy")
+            .clone();
+        p.cli_protocol = Some(CliProtocol::PlainCli);
+        p.cli_binary = Some("/bin/sh".into());
+        p.cli_args = vec![
+            "-c".into(),
+            r#"printf '%s\n' "$1"; cat"#.into(),
+            "sh".into(),
+            "prompt={prompt}".into(),
+        ];
+        let (tx, mut rx) = mpsc::channel(16);
+        stream_cli(&p, &"y".repeat(3000), None, &[turn], tx)
+            .await
+            .expect("prompt arg cli");
+        let mut got = Vec::new();
+        while let Some(ev) = rx.recv().await {
+            got.push(ev);
+        }
+        assert_eq!(
+            got,
+            [
+                StreamEvent::TextDelta("prompt=Reply OK\n".into()),
+                StreamEvent::Done
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_claude_and_codex_activity_events() {
+        let claude_skill = parse_claude_stream_line(
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu_1","name":"Skill","input":{"skill":"develop"}}]}}"#,
+        );
+        assert!(matches!(
+            &claude_skill[0],
+            StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Skill,
+                target,
+                finished: false,
+                ..
+            }) if target == "develop"
+        ));
+        assert!(matches!(&claude_skill[1], StreamEvent::ToolCall(_)));
+
+        let codex_started = parse_codex_json_line(
+            r#"{"type":"item.started","item":{"type":"command_execution","command":"cat .agents/skills/debug/SKILL.md"}}"#,
+        );
+        assert_eq!(
+            codex_started,
+            [StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Skill,
+                target: "debug".into(),
+                detail: "SKILL.md".into(),
+                finished: false,
+            })]
+        );
+        let codex_done = parse_codex_json_line(
+            r#"{"type":"item.completed","item":{"type":"file_change","path":"src/main.rs"}}"#,
+        );
+        assert_eq!(
+            codex_done,
+            [StreamEvent::Activity(ActivityEvent {
+                kind: ActivityKind::Write,
+                target: "src/main.rs".into(),
+                detail: String::new(),
+                finished: true,
+            })]
+        );
+    }
+
+    #[test]
+    fn parses_plan_steps_and_subagents_across_agy_claude_and_codex() {
+        let mut saw = false;
+        let agy_steps = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"tool","state":"DONE","tool_name":"update_steps","tool_info":{"parameters":{"steps":[{"title":"Redesign HARNESS","status":"in_progress"},{"title":"Verify checks","status":"pending"}]}}}}"#,
+            &mut saw,
+        );
+        assert_eq!(
+            agy_steps,
+            [StreamEvent::PlanSteps(vec![
+                PlanStep {
+                    title: "Redesign HARNESS".into(),
+                    status: PlanStepStatus::InProgress,
+                },
+                PlanStep {
+                    title: "Verify checks".into(),
+                    status: PlanStepStatus::Pending,
+                },
+            ])]
+        );
+
+        let agy_sub = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_id":"s1","step_type":"tool","state":"ACTIVE","tool_name":"invoke_subagent","tool_info":{"parameters":{"Role":"Harness Scout","Prompt":"Inspect forge_view.rs and map 3 sections."}}}}"#,
+            &mut saw,
+        );
+        assert!(matches!(
+            &agy_sub[0],
+            StreamEvent::SubagentUpdate(SubagentTrace {
+                role,
+                summary,
+                status: SubagentStatus::Running,
+                ..
+            }) if role == "Harness Scout" && summary.contains("Inspect forge_view.rs")
+        ));
+
+        let claude_todo = parse_claude_stream_line(
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"TodoWrite","input":{"todos":[{"content":"Step A","status":"completed"},{"content":"Step B","status":"in_progress"}]}}]}}"#,
+        );
+        assert!(matches!(
+            &claude_todo[0],
+            StreamEvent::PlanSteps(steps)
+                if steps.len() == 2
+                    && steps[0].status == PlanStepStatus::Done
+                    && steps[1].status == PlanStepStatus::InProgress
+        ));
+
+        let codex_todo = parse_codex_json_line(
+            r#"{"type":"item.updated","item":{"type":"todo_list","items":[{"text":"Build UI","completed":false},{"text":"Run tests","completed":false}]}}"#,
+        );
+        assert!(matches!(
+            &codex_todo[0],
+            StreamEvent::PlanSteps(steps)
+                if steps.len() == 2
+                    && steps[0].status == PlanStepStatus::InProgress
+                    && steps[1].status == PlanStepStatus::Pending
+        ));
+    }
+
+    #[tokio::test]
+    async fn idle_timeout_resets_per_line_and_aborts_silent_hang() {
+        let idle = Some(Duration::from_secs(1));
+        let turns: Vec<IrTurn> = vec![serde_json::from_str(
+            r#"{"id":1,"role":"user","content":"ping","tool_calls":[],"approx_tokens":1}"#,
+        )
+        .expect("turn")];
+
+        let mut p = AppConfig::default_with_presets()
+            .provider("codex")
+            .expect("codex")
+            .clone();
+        p.cli_protocol = Some(CliProtocol::PlainCli);
+        p.cli_binary = Some("/bin/sh".into());
+        p.cli_args = vec![
+            "-c".into(),
+            "cat >/dev/null; sleep 0.6; printf 'one\\n'; sleep 0.6; printf 'two\\n'; sleep 0.6; printf 'three\\n'"
+                .into(),
+        ];
+
+        let (tx, mut rx) = mpsc::channel(16);
+        stream_cli_with_idle(&p, "sys", None, &turns, idle, tx)
+            .await
+            .expect("periodic output should reset per-line idle timeout");
+        let mut got = Vec::new();
+        while let Some(ev) = rx.recv().await {
+            got.push(ev);
+        }
+        assert_eq!(
+            got,
+            [
+                StreamEvent::TextDelta("one\n".into()),
+                StreamEvent::TextDelta("two\n".into()),
+                StreamEvent::TextDelta("three\n".into()),
+                StreamEvent::Done,
+            ]
+        );
+
+        p.cli_args = vec!["-c".into(), "cat >/dev/null; sleep 2".into()];
+        let (tx2, _rx2) = mpsc::channel(16);
+        let err = stream_cli_with_idle(&p, "sys", None, &turns, idle, tx2)
+            .await
+            .expect_err("silent subprocess should abort on idle timeout");
+        assert!(
+            err.contains("timed out after 1s idle"),
+            "unexpected error: {err}"
+        );
+    }
+}

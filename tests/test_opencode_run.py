@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
-RUN_PY = KIT_ROOT / "opencode_workflow" / "run.py"
+RUN_PY = KIT_ROOT / "adapters" / "opencode" / "run.py"
 EXPECTED_AGENTS = (
     "astra-planner", "sol-planner", "glm-planner", "gemini-planner",
     "glm-coordinator", "flash-scout", "flash-developer", "flash-checker",

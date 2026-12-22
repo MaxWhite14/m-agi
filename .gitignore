@@ -19,3 +19,15 @@ __pycache__/
 
 # Run artifact of evals/run.py (written without --check)
 evals/grading.json
+
+# Personal harness loadout applied to this repo by m-agi (dogfooding artifacts)
+.agent-workflow/loadout.json
+.agent-workflow/LOADOUT.md
+.agent-workflow/kit.json
+.agent-workflow/evals/
+
+# Rust build output & local SQLite runtime databases
+target/
+*.db
+*.db-wal
+*.db-shm

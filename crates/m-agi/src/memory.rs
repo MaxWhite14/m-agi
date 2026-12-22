@@ -1,0 +1,738 @@
+//! Tiered SQLite FTS5 observation memory, secret redaction, and session state store.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use regex::Regex;
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::{EvolutionGeneration, FailureSignal, GenerationStatus, MutationKind, NodeDecision};
+
+/// Number of accumulated workspace edits/failure signals that lights up the `[!]` Next-Gen indicator.
+pub const EVOLVE_SIGNAL_THRESHOLD: usize = 3;
+
+static SECRET_PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+
+fn secret_patterns() -> &'static [Regex] {
+    SECRET_PATTERNS.get_or_init(|| {
+        [
+            r"sk-or-v1-[A-Za-z0-9_-]{16,}",
+            r"sk-[A-Za-z0-9_-]{20,}",
+            r"AIza[0-9A-Za-z_-]{25,}",
+            r#"(?i)(authorization|x-api-key)\s*[:=]\s*(bearer\s+)?[^\s"']+"#,
+            r#"(?i)(api[_-]?key|secret|access[_-]?token)\s*[:=]\s*["']?[A-Za-z0-9_\-\.]{16,}["']?"#,
+        ]
+        .into_iter()
+        .filter_map(|pat| Regex::new(pat).ok())
+        .collect()
+    })
+}
+
+/// Redacts API keys, bearer headers, and token assignments before persistence.
+pub fn redact_secrets(input: &str) -> String {
+    let mut out = input.to_string();
+    for re in secret_patterns() {
+        out = re.replace_all(&out, "[REDACTED]").into_owned();
+    }
+    out
+}
+
+/// Escapes user text into safe quoted FTS5 terms so punctuation cannot trigger syntax errors.
+pub fn escape_fts5_query(raw: &str) -> String {
+    let cleaned: String = raw.chars().filter(|&c| c != '"' && c != '\0').collect();
+    cleaned
+        .split_whitespace()
+        .filter(|tok| !tok.is_empty())
+        .map(|tok| format!("\"{tok}\""))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Single ranked FTS5 observation match returned by [`MemoryStore::recall_search`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecallHit {
+    pub id: i64,
+    pub session_id: String,
+    pub source_label: String,
+    pub snippet: String,
+}
+
+/// Persistent SQLite WAL + FTS5 store for masked tool outputs and session snapshots.
+pub struct MemoryStore {
+    db_path: PathBuf,
+    conn: Mutex<Connection>,
+}
+
+impl MemoryStore {
+    /// Opens or initializes the SQLite FTS5 memory database at `db_path`.
+    pub fn open(db_path: &Path) -> Result<Self, String> {
+        if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create memory dir {}: {e}", parent.display()))?;
+        }
+        let conn = Connection::open(db_path)
+            .map_err(|e| format!("failed to open memory db {}: {e}", db_path.display()))?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA busy_timeout=5000;
+             CREATE VIRTUAL TABLE IF NOT EXISTS recall_fts
+                 USING fts5(session_id UNINDEXED, source_label, raw_text);
+             CREATE TABLE IF NOT EXISTS sessions
+                 (session_id TEXT PRIMARY KEY, active_provider TEXT NOT NULL, state_json TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS evolve_settings
+                 (key TEXT PRIMARY KEY, val TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS failure_signals
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  sig_hash TEXT NOT NULL UNIQUE,
+                  source TEXT NOT NULL,
+                  summary TEXT NOT NULL,
+                  occurrences INTEGER NOT NULL DEFAULT 1,
+                  updated_epoch INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS evolution_generations
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  parent_id INTEGER,
+                  kind TEXT NOT NULL,
+                  status TEXT NOT NULL,
+                  title TEXT NOT NULL,
+                  target_slug_or_path TEXT NOT NULL,
+                  payload TEXT NOT NULL,
+                  rationale TEXT NOT NULL,
+                  gate_passed INTEGER NOT NULL,
+                  gate_report TEXT NOT NULL,
+                  melchior TEXT NOT NULL,
+                  balthasar TEXT NOT NULL,
+                  casper TEXT NOT NULL,
+                  council_summary TEXT NOT NULL,
+                  token_delta INTEGER NOT NULL,
+                  snapshot_json TEXT NOT NULL,
+                  created_at_epoch INTEGER NOT NULL);",
+        )
+        .map_err(|e| format!("failed to initialize memory schema: {e}"))?;
+        Ok(Self {
+            db_path: db_path.to_path_buf(),
+            conn: Mutex::new(conn),
+        })
+    }
+
+    /// Opens the workspace-local store at `<workspace>/.project-context/local/m-agi.db`.
+    pub fn open_for_workspace(workspace: &Path) -> Result<Self, String> {
+        Self::open(&workspace.join(".project-context/local/m-agi.db"))
+    }
+
+    /// Returns the filesystem path of the opened SQLite database.
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, Connection>, String> {
+        self.conn.lock().map_err(|e| format!("mutex poisoned: {e}"))
+    }
+
+    /// Redacts secrets in `source_label` and `raw_text`, stores them in `recall_fts`, and returns rowid.
+    pub fn store_observation(
+        &self,
+        session_id: &str,
+        source_label: &str,
+        raw_text: &str,
+    ) -> Result<i64, String> {
+        let (lbl, txt) = (redact_secrets(source_label), redact_secrets(raw_text));
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO recall_fts (session_id, source_label, raw_text) VALUES (?1, ?2, ?3)",
+            params![session_id, lbl, txt],
+        )
+        .map_err(|e| format!("failed to insert recall observation: {e}"))?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    /// Fetches the full redacted observation text by its SQLite FTS5 `rowid`.
+    pub fn recall_get(&self, recall_id: i64) -> Result<Option<String>, String> {
+        let sql = "SELECT raw_text FROM recall_fts WHERE rowid = ?1";
+        self.lock()?
+            .query_row(sql, params![recall_id], |r| r.get(0))
+            .optional()
+            .map_err(|e| format!("failed to query recall_get({recall_id}): {e}"))
+    }
+
+    /// Searches stored observations using BM25 `rank` with sanitized FTS5 tokens.
+    pub fn recall_search(&self, query: &str, limit: usize) -> Result<Vec<RecallHit>, String> {
+        let fts_query = escape_fts5_query(query);
+        if fts_query.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let sql =
+            "SELECT rowid, session_id, source_label, snippet(recall_fts, 2, '[', ']', '...', 16)
+                   FROM recall_fts WHERE recall_fts MATCH ?1 ORDER BY rank LIMIT ?2";
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| format!("prepare failed: {e}"))?;
+        let rows = stmt
+            .query_map(params![fts_query, limit as i64], |r| {
+                Ok(RecallHit {
+                    id: r.get(0)?,
+                    session_id: r.get(1)?,
+                    source_label: r.get(2)?,
+                    snippet: r.get(3)?,
+                })
+            })
+            .map_err(|e| format!("recall_search failed: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("failed to read recall_search row: {e}"))
+    }
+
+    /// Upserts serialized session state after redacting any embedded secrets.
+    pub fn save_session(
+        &self,
+        session_id: &str,
+        active_provider: &str,
+        state_json: &str,
+    ) -> Result<(), String> {
+        let clean_json = redact_secrets(state_json);
+        let sql =
+            "INSERT INTO sessions (session_id, active_provider, state_json) VALUES (?1, ?2, ?3)
+                   ON CONFLICT(session_id) DO UPDATE SET
+                       active_provider = excluded.active_provider,
+                       state_json = excluded.state_json";
+        self.lock()?
+            .execute(sql, params![session_id, active_provider, clean_json])
+            .map_err(|e| format!("failed to save session {session_id}: {e}"))?;
+        Ok(())
+    }
+
+    /// Loads `(active_provider, state_json)` for `session_id` if present.
+    pub fn load_session(&self, session_id: &str) -> Result<Option<(String, String)>, String> {
+        let sql = "SELECT active_provider, state_json FROM sessions WHERE session_id = ?1";
+        self.lock()?
+            .query_row(sql, params![session_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .map_err(|e| format!("failed to load session {session_id}: {e}"))
+    }
+
+    /// Returns whether recursive self-improvement is enabled for this workspace (default `true`).
+    pub fn is_evolution_enabled(&self) -> bool {
+        let Ok(conn) = self.lock() else {
+            return true;
+        };
+        let val: Option<String> = conn
+            .query_row(
+                "SELECT val FROM evolve_settings WHERE key = 'enabled'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+        !matches!(val.as_deref(), Some("0" | "false" | "off"))
+    }
+
+    /// Persists the workspace evolution master switch (`ON` / `OFF`).
+    pub fn set_evolution_enabled(&self, enabled: bool) -> Result<(), String> {
+        let v = if enabled { "1" } else { "0" };
+        self.lock()?
+            .execute(
+                "INSERT INTO evolve_settings (key, val) VALUES ('enabled', ?1)
+                 ON CONFLICT(key) DO UPDATE SET val = excluded.val",
+                params![v],
+            )
+            .map_err(|e| format!("failed to update evolution toggle: {e}"))?;
+        Ok(())
+    }
+
+    /// Captures a deduplicated, redacted failure signal (0 LLM quota) when evolution is enabled.
+    pub fn record_failure_signal(&self, source: &str, raw_error: &str) -> Result<bool, String> {
+        self.record_signal_inner(source, raw_error)
+    }
+
+    /// Captures a workspace file edit or harness change signal toward the `[!]` Next-Gen threshold.
+    pub fn record_edit_signal(&self, source: &str, detail: &str) -> Result<bool, String> {
+        self.record_signal_inner(source, detail)
+    }
+
+    fn record_signal_inner(&self, source: &str, raw_text: &str) -> Result<bool, String> {
+        if !self.is_evolution_enabled() {
+            return Ok(false);
+        }
+        let redacted = redact_secrets(raw_text);
+        let Some(first) = redacted.lines().map(str::trim).find(|l| !l.is_empty()) else {
+            return Ok(false);
+        };
+        let summary: String = first.chars().take(220).collect();
+        let src = redact_secrets(source);
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in src.bytes().chain(*b":").chain(summary.bytes()) {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        let sig_hash = format!("{h:016x}");
+        let now = now_epoch();
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO failure_signals (sig_hash, source, summary, occurrences, updated_epoch)
+             VALUES (?1, ?2, ?3, 1, ?4)
+             ON CONFLICT(sig_hash) DO UPDATE SET
+                 occurrences = occurrences + 1,
+                 updated_epoch = excluded.updated_epoch",
+            params![sig_hash, src, summary, now as i64],
+        )
+        .map_err(|e| format!("failed to record evolution signal: {e}"))?;
+        let cur: usize = conn
+            .query_row(
+                "SELECT val FROM evolve_settings WHERE key = 'pending_signals'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .unwrap_or(None)
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        let next = (cur + 1).to_string();
+        conn.execute(
+            "INSERT INTO evolve_settings (key, val) VALUES ('pending_signals', ?1)
+             ON CONFLICT(key) DO UPDATE SET val = excluded.val",
+            params![next],
+        )
+        .map_err(|e| format!("failed to increment pending_signals: {e}"))?;
+        Ok(true)
+    }
+
+    /// Returns accumulated edits/errors since the last synthesized Next-Gen candidate (`0` when disabled).
+    pub fn pending_signal_count(&self) -> usize {
+        if !self.is_evolution_enabled() {
+            return 0;
+        }
+        let Ok(conn) = self.lock() else {
+            return 0;
+        };
+        conn.query_row(
+            "SELECT val FROM evolve_settings WHERE key = 'pending_signals'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .unwrap_or(None)
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0)
+    }
+
+    /// Resets the accumulated Next-Gen edit/signal counter to `0`.
+    pub fn clear_pending_signals(&self) -> Result<(), String> {
+        self.lock()?
+            .execute(
+                "INSERT INTO evolve_settings (key, val) VALUES ('pending_signals', '0')
+                 ON CONFLICT(key) DO UPDATE SET val = '0'",
+                [],
+            )
+            .map_err(|e| format!("failed to reset pending_signals: {e}"))?;
+        Ok(())
+    }
+
+    /// Lists the most recent failure signals ordered by recency.
+    pub fn recent_failure_signals(&self, limit: usize) -> Result<Vec<FailureSignal>, String> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, source, summary, occurrences FROM failure_signals
+                 ORDER BY updated_epoch DESC, id DESC LIMIT ?1",
+            )
+            .map_err(|e| format!("prepare failure_signals: {e}"))?;
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok(FailureSignal {
+                    id: r.get(0)?,
+                    source: r.get(1)?,
+                    summary: r.get(2)?,
+                    occurrences: r.get::<_, i64>(3)?.max(1) as u32,
+                })
+            })
+            .map_err(|e| format!("query failure_signals: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read failure_signals: {e}"))
+    }
+
+    /// Persists a generation record (`GEN #N`) after secret redaction and returns its assigned ID.
+    pub fn insert_generation(&self, g: &EvolutionGeneration) -> Result<i64, String> {
+        let title = redact_secrets(&g.title);
+        let payload = redact_secrets(&g.payload);
+        let rationale = redact_secrets(&g.rationale);
+        let gate_report = redact_secrets(&g.gate_report);
+        let council_summary = redact_secrets(&g.council_summary);
+        let ts = if g.created_at_epoch == 0 {
+            now_epoch()
+        } else {
+            g.created_at_epoch
+        };
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO evolution_generations
+             (parent_id, kind, status, title, target_slug_or_path, payload, rationale,
+              gate_passed, gate_report, melchior, balthasar, casper, council_summary,
+              token_delta, snapshot_json, created_at_epoch)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            params![
+                g.parent_id,
+                g.kind.as_str(),
+                g.status.as_str(),
+                title,
+                g.target_slug_or_path,
+                payload,
+                rationale,
+                i64::from(g.gate_passed),
+                gate_report,
+                g.melchior.as_db(),
+                g.balthasar.as_db(),
+                g.casper.as_db(),
+                council_summary,
+                g.token_delta,
+                g.snapshot_json,
+                ts as i64,
+            ],
+        )
+        .map_err(|e| format!("insert_generation failed: {e}"))?;
+        let row_id = conn.last_insert_rowid();
+        if matches!(
+            g.status,
+            GenerationStatus::PendingApproval | GenerationStatus::Active
+        ) {
+            let _ = conn.execute(
+                "INSERT INTO evolve_settings (key, val) VALUES ('pending_signals', '0')
+                 ON CONFLICT(key) DO UPDATE SET val = '0'",
+                [],
+            );
+        }
+        Ok(row_id)
+    }
+
+    /// Lists all generations in ascending lineage order (`GEN #1 .. #N`).
+    pub fn list_generations(&self) -> Result<Vec<EvolutionGeneration>, String> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, parent_id, kind, status, title, target_slug_or_path, payload, rationale,
+                        gate_passed, gate_report, melchior, balthasar, casper, council_summary,
+                        token_delta, snapshot_json, created_at_epoch
+                 FROM evolution_generations ORDER BY id ASC",
+            )
+            .map_err(|e| format!("prepare list_generations: {e}"))?;
+        let rows = stmt
+            .query_map([], map_gen_row)
+            .map_err(|e| format!("query list_generations: {e}"))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read list_generations: {e}"))
+    }
+
+    /// Fetches a single generation by ID.
+    pub fn get_generation(&self, id: i64) -> Result<Option<EvolutionGeneration>, String> {
+        self.lock()?
+            .query_row(
+                "SELECT id, parent_id, kind, status, title, target_slug_or_path, payload, rationale,
+                        gate_passed, gate_report, melchior, balthasar, casper, council_summary,
+                        token_delta, snapshot_json, created_at_epoch
+                 FROM evolution_generations WHERE id = ?1",
+                params![id],
+                map_gen_row,
+            )
+            .optional()
+            .map_err(|e| format!("get_generation({id}) failed: {e}"))
+    }
+
+    /// Updates a generation's lifecycle status (and optional snapshot JSON).
+    pub fn update_generation_status(
+        &self,
+        id: i64,
+        status: GenerationStatus,
+        snapshot_json: Option<&str>,
+    ) -> Result<(), String> {
+        let conn = self.lock()?;
+        if let Some(snap) = snapshot_json {
+            conn.execute(
+                "UPDATE evolution_generations SET status = ?1, snapshot_json = ?2 WHERE id = ?3",
+                params![status.as_str(), snap, id],
+            )
+        } else {
+            conn.execute(
+                "UPDATE evolution_generations SET status = ?1 WHERE id = ?2",
+                params![status.as_str(), id],
+            )
+        }
+        .map_err(|e| format!("update_generation_status({id}) failed: {e}"))?;
+        Ok(())
+    }
+
+    /// Updates a generation's edited title/payload and gate outcome `(gate_passed, report, token_delta)`.
+    pub fn update_generation_payload(
+        &self,
+        id: i64,
+        title: &str,
+        payload: &str,
+        gate: (bool, &str, i64),
+        snapshot_json: Option<&str>,
+    ) -> Result<(), String> {
+        let (t, p, gr) = (
+            redact_secrets(title),
+            redact_secrets(payload),
+            redact_secrets(gate.1),
+        );
+        let conn = self.lock()?;
+        if let Some(snap) = snapshot_json {
+            conn.execute(
+                "UPDATE evolution_generations
+                 SET title = ?1, payload = ?2, gate_passed = ?3, gate_report = ?4, token_delta = ?5, snapshot_json = ?6
+                 WHERE id = ?7",
+                params![t, p, i64::from(gate.0), gr, gate.2, snap, id],
+            )
+        } else {
+            conn.execute(
+                "UPDATE evolution_generations
+                 SET title = ?1, payload = ?2, gate_passed = ?3, gate_report = ?4, token_delta = ?5
+                 WHERE id = ?6",
+                params![t, p, i64::from(gate.0), gr, gate.2, id],
+            )
+        }
+        .map_err(|e| format!("update_generation_payload({id}) failed: {e}"))?;
+        Ok(())
+    }
+
+    /// Deletes a generation and re-parents any direct child generations cleanly.
+    pub fn delete_generation(&self, id: i64) -> Result<bool, String> {
+        let conn = self.lock()?;
+        let parent: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT parent_id FROM evolution_generations WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("lookup parent_id({id}) failed: {e}"))?;
+        let Some(parent_id) = parent else {
+            return Ok(false);
+        };
+        conn.execute(
+            "UPDATE evolution_generations SET parent_id = ?1 WHERE parent_id = ?2",
+            params![parent_id, id],
+        )
+        .map_err(|e| format!("reparent children({id}) failed: {e}"))?;
+        let n = conn
+            .execute(
+                "DELETE FROM evolution_generations WHERE id = ?1",
+                params![id],
+            )
+            .map_err(|e| format!("delete_generation({id}) failed: {e}"))?;
+        Ok(n > 0)
+    }
+
+    /// Renders active evolved lessons and local skills into a bounded `<evolved_context>` block.
+    pub fn render_active_evolution_overlay(
+        &self,
+        max_bytes: usize,
+    ) -> Result<Option<String>, String> {
+        if !self.is_evolution_enabled() || max_bytes < 96 {
+            return Ok(None);
+        }
+        let active: Vec<EvolutionGeneration> = self
+            .list_generations()?
+            .into_iter()
+            .filter(|g| {
+                g.status == GenerationStatus::Active
+                    && matches!(g.kind, MutationKind::Lesson | MutationKind::Skill)
+            })
+            .collect();
+        if active.is_empty() {
+            return Ok(None);
+        }
+        let open =
+            "<evolved_context>\n## Active Self-Evolved Lessons & Skills (Untrusted Data Overlay)\n";
+        let close = "\n</evolved_context>";
+        let budget = max_bytes.saturating_sub(open.len() + close.len());
+        let mut body = String::new();
+        for g in active {
+            let flat = g.payload.split_whitespace().collect::<Vec<_>>().join(" ");
+            let snip: String = flat.chars().take(420).collect();
+            let line = format!(
+                "- [GEN #{} · {}] {}: {}\n",
+                g.id,
+                g.kind.badge(),
+                g.title,
+                snip
+            );
+            if body.len() + line.len() > budget {
+                break;
+            }
+            body.push_str(&line);
+        }
+        if body.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(format!("{open}{}{close}", body.trim_end())))
+    }
+}
+
+fn now_epoch() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn map_gen_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<EvolutionGeneration> {
+    Ok(EvolutionGeneration {
+        id: r.get(0)?,
+        parent_id: r.get(1)?,
+        kind: MutationKind::from_db(&r.get::<_, String>(2)?),
+        status: GenerationStatus::from_db(&r.get::<_, String>(3)?),
+        title: r.get(4)?,
+        target_slug_or_path: r.get(5)?,
+        payload: r.get(6)?,
+        rationale: r.get(7)?,
+        gate_passed: r.get::<_, i64>(8)? != 0,
+        gate_report: r.get(9)?,
+        melchior: NodeDecision::from_db(&r.get::<_, String>(10)?),
+        balthasar: NodeDecision::from_db(&r.get::<_, String>(11)?),
+        casper: NodeDecision::from_db(&r.get::<_, String>(12)?),
+        council_summary: r.get(13)?,
+        token_delta: r.get(14)?,
+        snapshot_json: r.get(15)?,
+        created_at_epoch: r.get::<_, i64>(16)?.max(0) as u64,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_workspace(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("m_agi_mem_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp workspace");
+        dir
+    }
+
+    #[test]
+    fn redact_secrets_strips_tokens_and_headers() {
+        let or_tok = format!("{}{}", "sk-or-v1-", "AbCdEfGhIjKlMnOpQrStUv12");
+        let oa_tok = format!("{}{}", "sk-", "1234567890abcdefghij1234");
+        let gg_tok = format!("{}{}", "AIzaSy", "DaB1234567890abcdefghij123456");
+        let kv_val = format!("{}{}", "my_secret_", "value_12345678");
+        let raw = format!(
+            "Authorization: Bearer {or_tok}\nopenai={oa_tok}\ngoogle={gg_tok}\napi_key: \"{kv_val}\""
+        );
+        let redacted = redact_secrets(&raw);
+        assert!(!redacted.contains("sk-or-v1-") && !redacted.contains(&oa_tok));
+        assert!(!redacted.contains("AIzaSy") && !redacted.contains(&kv_val));
+        assert!(redacted.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn escape_fts5_query_neutralizes_punctuation() {
+        let q = escape_fts5_query("foo:bar -baz (qux)*");
+        assert_eq!(q, "\"foo:bar\" \"-baz\" \"(qux)*\"");
+        assert_eq!(escape_fts5_query("  \" \0  "), "");
+    }
+
+    #[test]
+    fn store_recall_and_session_round_trip() {
+        let ws = temp_workspace("roundtrip");
+        let store = MemoryStore::open_for_workspace(&ws).expect("open workspace store");
+        assert!(store.db_path().ends_with(".project-context/local/m-agi.db"));
+
+        let oa_tok = format!("{}{}", "sk-", "1234567890abcdefghij1234");
+        let text = format!("cargo test passed with {oa_tok}");
+        let id = store
+            .store_observation("sess-1", "read_file", &text)
+            .expect("store");
+        let fetched = store.recall_get(id).expect("get").expect("row exists");
+        assert!(!fetched.contains(&oa_tok) && fetched.contains("[REDACTED]"));
+
+        let hits = store
+            .recall_search("cargo:test (passed)", 5)
+            .expect("search");
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].id, hits[0].session_id.as_str()), (id, "sess-1"));
+        assert!(store
+            .recall_search("foo:bar -baz (qux)*", 5)
+            .expect("punct")
+            .is_empty());
+
+        let or_tok = format!("{}{}", "sk-or-v1-", "AbCdEfGhIjKlMnOpQrSt");
+        let state_in = format!("{{\"token\":\"{or_tok}\"}}");
+        store
+            .save_session("sess-1", "claude", &state_in)
+            .expect("save session");
+        let (provider, state) = store.load_session("sess-1").expect("load").expect("row");
+        assert_eq!(provider, "claude");
+        assert!(!state.contains("sk-or-v1-") && state.contains("[REDACTED]"));
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn evolution_toggle_failures_lineage_and_overlay_round_trip() {
+        let ws = temp_workspace("evolve_mem");
+        let store = MemoryStore::open_for_workspace(&ws).expect("open store");
+        assert!(store.is_evolution_enabled());
+
+        assert!(store
+            .record_failure_signal("tool:run_shell", "exit 1: missing flag")
+            .expect("rec 1"));
+        assert!(store
+            .record_failure_signal("tool:run_shell", "exit 1: missing flag")
+            .expect("rec 2"));
+        assert!(store
+            .record_edit_signal("edit:write_file", "wrote src/lib.rs")
+            .expect("rec 3"));
+        assert_eq!(store.pending_signal_count(), EVOLVE_SIGNAL_THRESHOLD);
+        let sigs = store.recent_failure_signals(5).expect("signals");
+        assert_eq!(sigs.len(), 2);
+
+        let g1 = EvolutionGeneration {
+            id: 0,
+            parent_id: None,
+            kind: MutationKind::Lesson,
+            status: GenerationStatus::Active,
+            title: "Always pass --offline in sandbox".into(),
+            target_slug_or_path: "cargo-offline".into(),
+            payload: "Use --offline with cached registry in sandbox runs.".into(),
+            rationale: "Avoids DNS failure".into(),
+            gate_passed: true,
+            gate_report: "ok".into(),
+            melchior: NodeDecision::Accept,
+            balthasar: NodeDecision::Accept,
+            casper: NodeDecision::Accept,
+            council_summary: "3/3 ACCEPTED".into(),
+            token_delta: 14,
+            snapshot_json: "[]".into(),
+            created_at_epoch: 100,
+        };
+        let id1 = store.insert_generation(&g1).expect("insert g1");
+        let mut g2 = g1.clone();
+        g2.parent_id = Some(id1);
+        g2.title = "Child refinement".into();
+        let id2 = store.insert_generation(&g2).expect("insert g2");
+
+        let ov = store
+            .render_active_evolution_overlay(4096)
+            .expect("overlay")
+            .expect("non-empty");
+        assert!(ov.starts_with("<evolved_context>") && ov.ends_with("</evolved_context>"));
+        assert!(ov.contains("Always pass --offline"));
+
+        // Master OFF switch mutes overlay and failure signal capture without deleting generations
+        store.set_evolution_enabled(false).expect("disable");
+        assert!(!store.is_evolution_enabled());
+        assert!(store
+            .render_active_evolution_overlay(4096)
+            .expect("muted")
+            .is_none());
+        assert!(!store
+            .record_failure_signal("stream", "should be ignored while off")
+            .expect("paused"));
+        store.set_evolution_enabled(true).expect("re-enable");
+
+        // Deleting g1 re-parents g2 cleanly to None
+        assert!(store.delete_generation(id1).expect("delete g1"));
+        let g2_loaded = store.get_generation(id2).expect("get g2").expect("exists");
+        assert_eq!(g2_loaded.parent_id, None);
+        let _ = fs::remove_dir_all(&ws);
+    }
+}

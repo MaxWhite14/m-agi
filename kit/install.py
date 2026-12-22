@@ -27,21 +27,21 @@ SCRATCH = ("*.swp", "*~", ".#*", "*.orig", "*.rej", ".DS_Store", "*.pyc")
 # Adapter name -> (kit folder, host directories). One entry per adapter; the
 # scripts, skills and the entry file are the only things that differ between hosts.
 ADAPTERS = {
-    "codex": {"folder": "codex_workflow", "skills": ".agents/skills",
+    "codex": {"folder": "adapters/codex", "skills": ".agents/skills",
               "scripts": ".codex/scripts", "entry": "AGENTS.md"},
-    "claude": {"folder": "claude_code_workflow", "skills": ".claude/skills",
+    "claude": {"folder": "adapters/claude_code", "skills": ".claude/skills",
                "scripts": ".claude/scripts", "entry": "CLAUDE.md"},
-    "cursor": {"folder": "cursor_workflow", "skills": ".cursor/skills",
+    "cursor": {"folder": "adapters/cursor", "skills": ".cursor/skills",
                "scripts": ".cursor/scripts", "entry": ".cursor/rules/00-global.mdc"},
-    "zcode": {"folder": "glm_workflow", "skills": ".zcode/skills",
+    "zcode": {"folder": "adapters/glm", "skills": ".zcode/skills",
               "scripts": ".zcode/scripts", "entry": "AGENTS.md"},
     # OpenCode has no skills or scripts to place: its roles and rights are
-    # generated into a single config by opencode_workflow/run.py, so the installer
+    # generated into a single config by adapters/opencode/run.py, so the installer
     # ships that generator and its prompts instead of a host-specific layout.
-    "opencode": {"folder": "opencode_workflow", "skills": None,
+    "opencode": {"folder": "adapters/opencode", "skills": None,
                  "scripts": None, "entry": None},
     # Antigravity reads agents from .agents/agents/<name>/agent.md, not .gemini/agents/.
-    "antigravity": {"folder": "antigravity_workflow", "skills": ".agents/skills",
+    "antigravity": {"folder": "adapters/antigravity", "skills": ".agents/skills",
                     "scripts": ".agents/scripts", "entry": "AGENTS.md"},
 }
 

@@ -1,0 +1,2701 @@
+//! TUI key event handlers, slash commands, Loadout Forge actions, and MAGI dispatch.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use tokio::sync::mpsc;
+
+use crate::config::{AppConfig, OrchestrationRole, ProviderProfile};
+use crate::context::{ContextEngine, PreparedPrompt};
+use crate::council;
+use crate::loadout_bridge::{BridgeState, LoadoutBridge};
+use crate::media::{
+    copy_text_to_clipboard, expand_path_str, extract_pasted_image_paths, load_image_attachment,
+    paste_image_from_clipboard, read_clipboard_any, ClipboardContent,
+};
+use crate::memory::MemoryStore;
+use crate::provider::{self, discover_providers, set_idle_timeout_secs};
+use crate::{
+    MagiNodeRole, MessageRole, NodeDecision, ProviderCategory, StreamEvent, SubagentStatus,
+    SubagentTrace,
+};
+
+use super::shortcuts::{ChatAction, MatchOutcome, RecordStep, ShortcutBinding, ShortcutRecorder};
+use super::state::{
+    ActiveScreen, ApplyModalState, CoreFolder, ExpHarnessTab, ModelsNav, PathPickerState,
+    SessionAttention, SessionBarHit, SessionSlot, SettingsTab, UiModel, MAX_CHAT_SESSIONS,
+};
+use super::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN};
+use super::{ParkedSessionRuntime, RuntimeBgEvent, RuntimeState, TurnAccum};
+
+/// Launches a parallel 3-node MAGI council run and switches to `ActiveScreen::Council`.
+pub fn launch_council(
+    model: &mut UiModel,
+    ctx: &ContextEngine,
+    task: String,
+    bg_tx: &mpsc::Sender<RuntimeBgEvent>,
+) {
+    let fb = model.config.providers.first().cloned();
+    let get = |id: &str| {
+        model
+            .config
+            .resolve_provider_spec(id)
+            .or_else(|| fb.clone())
+    };
+    let (Some(p0), Some(p1), Some(p2)) = (
+        get(&model.config.council.melchior),
+        get(&model.config.council.balthasar),
+        get(&model.config.council.casper),
+    ) else {
+        model
+            .chat_log
+            .push(("M-AGI".into(), "No providers configured.".into(), CRIMSON));
+        return;
+    };
+    let profiles = [p0, p1, p2];
+    for (col, prof) in model.council_cols.iter_mut().zip(profiles.iter()) {
+        (col.provider_id, col.model, col.decision) =
+            (prof.id.clone(), prof.model.clone(), NodeDecision::Running);
+        col.output.clear();
+        col.thinking.clear();
+        col.activities.clear();
+    }
+    model.live_activities.clear();
+    model.live_thought.clear();
+    model.live_action_summary = "Running 3-node MAGI consensus evaluation...".into();
+    model.live_subagents = MagiNodeRole::all()
+        .iter()
+        .zip(profiles.iter())
+        .map(|(role, prof)| SubagentTrace {
+            id: role.display_name().to_string(),
+            role: format!("{} ({})", role.display_name(), prof.id),
+            summary: role.focus_title().to_string(),
+            status: SubagentStatus::Running,
+        })
+        .collect();
+    model.stream_elapsed_tenths = 0;
+    (model.council_task, model.streaming, model.screen) =
+        (task.clone(), true, ActiveScreen::Council);
+    model.council_verdict.clear();
+    model.status_msg = "M-AGI COUNCIL ACTIVE".into();
+    let (bk, bg) = (ctx.knowledge.immutable_prefix.clone(), bg_tx.clone());
+    tokio::spawn(async move {
+        let (tx, mut rx) = mpsc::channel(128);
+        let fwd = tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                let _ = bg.send(RuntimeBgEvent::Council(ev)).await;
+            }
+        });
+        let _ = council::run_council(profiles, bk, task, tx).await;
+        let _ = fwd.await;
+    });
+}
+
+/// Handles one key press across global, modal, and active-screen controls; returns `true` to quit.
+pub fn handle_key_event(
+    model: &mut UiModel,
+    bridge: &mut LoadoutBridge,
+    memory: &Arc<MemoryStore>,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    key: KeyEvent,
+) -> bool {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('c' | 'q' | 'с' | 'С' | 'й' | 'Й'))
+    {
+        return true;
+    }
+    if model.apply_modal.is_some() {
+        if matches!(key.code, KeyCode::Enter | KeyCode::Esc | KeyCode::Char(' ')) {
+            model.apply_modal = None;
+        }
+        return false;
+    }
+    if model.theme_picker.is_some() {
+        handle_theme_picker_key(model, key);
+        return false;
+    }
+    if model.screen == ActiveScreen::Settings && model.shortcut_recorder.is_some() {
+        handle_shortcut_recorder_key(model, key);
+        return false;
+    }
+    let in_non_chat_modal = (model.screen == ActiveScreen::Settings
+        && model.settings_tab == SettingsTab::Models
+        && model.models_assign_role.is_some()
+        && (model.models_search.is_some() || model.custom_model_input.is_some()))
+        || (model.screen == ActiveScreen::ExpHarness && model.path_picker.is_some())
+        || (model.screen == ActiveScreen::Evolve
+            && (model.evolve_input.is_some()
+                || model.evolve_confirm.is_some()
+                || model.evolve_anim.is_some()));
+    if model.screen != ActiveScreen::Chat && !in_non_chat_modal {
+        let mut tmp_pending = Vec::new();
+        if let MatchOutcome::Matched(act) = model.shortcuts.match_key(&mut tmp_pending, key) {
+            if act.is_session_action() {
+                execute_chat_action(act, model, ctx, rt);
+                return false;
+            }
+        }
+    }
+    if matches!(key.code, KeyCode::F(1..=4 | 6) | KeyCode::BackTab)
+        && model.screen == ActiveScreen::Evolve
+    {
+        model.exit_evolve_folder();
+    }
+    match key.code {
+        KeyCode::F(1) => {
+            model.pending_keys.clear();
+            model.screen = ActiveScreen::Chat;
+        }
+        KeyCode::F(2) => {
+            model.pending_keys.clear();
+            model.screen = ActiveScreen::Council;
+        }
+        KeyCode::F(3) => {
+            model.pending_keys.clear();
+            model.screen = ActiveScreen::Settings;
+        }
+        KeyCode::F(4) => {
+            model.pending_keys.clear();
+            model.screen = ActiveScreen::Guide;
+        }
+        KeyCode::F(5) => {
+            model.pending_keys.clear();
+            if model.screen != ActiveScreen::Evolve {
+                model.exit_evolve_folder();
+            }
+            super::evolve_ctrl::refresh_evolve_state(model, memory);
+            model.screen = ActiveScreen::Evolve;
+        }
+        KeyCode::F(6) => {
+            model.pending_keys.clear();
+            model.screen = ActiveScreen::ExpHarness;
+            if model.exp_tab == ExpHarnessTab::Show && model.show_preview.is_none() {
+                model.show_preview = bridge.preview(&model.exp_state).ok();
+            }
+        }
+        KeyCode::BackTab => {
+            model.pending_keys.clear();
+            let all = ActiveScreen::all();
+            model.screen = all[(model.screen.index() + 1) % all.len()];
+        }
+        _ => {
+            return match model.screen {
+                ActiveScreen::Chat => handle_chat_key(model, memory, ctx, rt, key),
+                ActiveScreen::Settings => handle_settings_key(model, memory, rt, key),
+                ActiveScreen::ExpHarness => handle_exp_harness_key(model, bridge, memory, key),
+                ActiveScreen::Guide => handle_guide_key(model, key),
+                ActiveScreen::Evolve => {
+                    super::evolve_ctrl::handle_evolve_key(model, memory, ctx, rt, key)
+                }
+                ActiveScreen::Council => match key.code {
+                    KeyCode::Char('q') => true,
+                    KeyCode::Esc => {
+                        model.screen = ActiveScreen::Chat;
+                        false
+                    }
+                    _ => false,
+                },
+            }
+        }
+    }
+    false
+}
+
+fn ensure_at_least_one_session(model: &mut UiModel, ctx: &ContextEngine) {
+    if model.sessions.is_empty() {
+        model.sessions.push(SessionSlot::new_empty(
+            model.active_session_uid,
+            1,
+            model.context_tokens.max(ctx.knowledge.prefix_tokens),
+        ));
+        model.active_session_idx = 0;
+    }
+}
+
+fn park_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeState) {
+    let cur_idx = model.active_session_idx.min(model.sessions.len() - 1);
+    let cur_uid = model.active_session_uid;
+    let cursor = model.effective_input_cursor();
+    let slot = &mut model.sessions[cur_idx];
+    slot.chat_log = std::mem::take(&mut model.chat_log);
+    slot.input_buffer = std::mem::take(&mut model.input_buffer);
+    slot.input_cursor = cursor;
+    slot.chips = std::mem::take(&mut model.chips);
+    slot.next_image_idx = model.next_image_idx;
+    slot.next_paste_idx = model.next_paste_idx;
+    slot.chat_scroll = model.chat_scroll;
+    slot.chat_follow_tail = model.chat_follow_tail;
+    slot.streaming = model.streaming;
+    slot.shell_running = model.shell_running;
+    slot.shell_output_lines = std::mem::take(&mut model.shell_output_lines);
+    slot.shell_overflow_lines = model.shell_overflow_lines;
+    slot.live_activities = std::mem::take(&mut model.live_activities);
+    slot.live_thought = std::mem::take(&mut model.live_thought);
+    slot.live_plan_steps = std::mem::take(&mut model.live_plan_steps);
+    slot.plan_from_provider = model.plan_from_provider;
+    slot.live_action_summary = std::mem::take(&mut model.live_action_summary);
+    slot.live_subagents = std::mem::take(&mut model.live_subagents);
+    slot.turn_completed_ops = model.turn_completed_ops;
+    slot.context_tokens = model.context_tokens;
+    slot.masked_count = model.masked_count;
+    slot.compacted_count = model.compacted_count;
+    slot.last_risk_pct = model.last_risk_pct;
+    slot.attention = SessionAttention::None;
+
+    let parked_ctx =
+        std::mem::replace(ctx, ContextEngine::new("parked-tmp", ctx.knowledge.clone()));
+    model.parked_runtimes.insert(
+        cur_uid,
+        ParkedSessionRuntime {
+            ctx: parked_ctx,
+            turn_seq: rt.turn_seq,
+            chat_abort: rt.chat_abort.take(),
+            accum: std::mem::take(&mut rt.accum),
+        },
+    );
+}
+
+fn activate_session_slot(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    target_idx: usize,
+) {
+    let slot = &mut model.sessions[target_idx];
+    let target_uid = slot.uid;
+    slot.attention = SessionAttention::None;
+    model.active_session_idx = target_idx;
+    model.active_session_uid = target_uid;
+    model.chat_log = std::mem::take(&mut slot.chat_log);
+    model.input_buffer = std::mem::take(&mut slot.input_buffer);
+    let saved_cursor = slot.input_cursor;
+    model.chips = std::mem::take(&mut slot.chips);
+    model.next_image_idx = slot.next_image_idx;
+    model.next_paste_idx = slot.next_paste_idx;
+    model.chat_scroll = slot.chat_scroll;
+    model.chat_follow_tail = slot.chat_follow_tail;
+    model.streaming = slot.streaming;
+    model.shell_running = slot.shell_running;
+    model.shell_output_lines = std::mem::take(&mut slot.shell_output_lines);
+    model.shell_overflow_lines = slot.shell_overflow_lines;
+    model.live_activities = std::mem::take(&mut slot.live_activities);
+    model.live_thought = std::mem::take(&mut slot.live_thought);
+    model.live_plan_steps = std::mem::take(&mut slot.live_plan_steps);
+    model.plan_from_provider = slot.plan_from_provider;
+    model.live_action_summary = std::mem::take(&mut slot.live_action_summary);
+    model.live_subagents = std::mem::take(&mut slot.live_subagents);
+    model.turn_completed_ops = slot.turn_completed_ops;
+    model.context_tokens = slot.context_tokens;
+    model.masked_count = slot.masked_count;
+    model.compacted_count = slot.compacted_count;
+    model.last_risk_pct = slot.last_risk_pct;
+    model.input_tracked_len = model.input_buffer.len();
+    model.set_input_cursor(saved_cursor);
+    model.chat_sel_anchor = None;
+    model.chat_sel_head = None;
+    model.chat_mouse_dragging = false;
+    model.slash_cursor = 0;
+    model.input_history_idx = None;
+    model.input_history_draft.clear();
+
+    if let Some(prt) = model.parked_runtimes.remove(&target_uid) {
+        *ctx = prt.ctx;
+        rt.turn_seq = prt.turn_seq;
+        rt.chat_abort = prt.chat_abort;
+        rt.accum = prt.accum;
+    } else {
+        let mut fresh_ctx = ContextEngine::new(format!("sess-{target_uid}"), ctx.knowledge.clone());
+        fresh_ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+        *ctx = fresh_ctx;
+        rt.turn_seq = 0;
+        rt.chat_abort = None;
+        rt.accum = TurnAccum::default();
+    }
+}
+
+/// Switches to `target_idx` (creating intermediate empty sessions up to `MAX_CHAT_SESSIONS`).
+pub fn switch_or_create_session(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    target_idx: usize,
+) {
+    ensure_at_least_one_session(model, ctx);
+    let target_idx = target_idx.min(MAX_CHAT_SESSIONS - 1);
+    if target_idx == model.active_session_idx {
+        model.screen = ActiveScreen::Chat;
+        model.sessions[target_idx].attention = SessionAttention::None;
+        return;
+    }
+    while model.sessions.len() <= target_idx {
+        let uid = model.next_session_uid;
+        model.next_session_uid += 1;
+        let n = model.sessions.len() + 1;
+        let base_tok = ctx.knowledge.prefix_tokens;
+        model
+            .sessions
+            .push(SessionSlot::new_empty(uid, n, base_tok));
+        let mut new_ctx = ContextEngine::new(format!("sess-{uid}"), ctx.knowledge.clone());
+        new_ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+        model.parked_runtimes.insert(
+            uid,
+            ParkedSessionRuntime {
+                ctx: new_ctx,
+                turn_seq: 0,
+                chat_abort: None,
+                accum: TurnAccum::default(),
+            },
+        );
+    }
+    park_active_session(model, ctx, rt);
+    activate_session_slot(model, ctx, rt, target_idx);
+    model.screen = ActiveScreen::Chat;
+    model.status_msg = format!(
+        "SESSION #{} // {}",
+        target_idx + 1,
+        model.sessions[target_idx].title
+    );
+}
+
+/// Creates and switches to a new chat session (optionally named `custom_title`).
+pub fn create_new_session(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    custom_title: Option<&str>,
+) -> bool {
+    ensure_at_least_one_session(model, ctx);
+    if model.sessions.len() >= MAX_CHAT_SESSIONS {
+        model.chat_log.push((
+            "SYSTEM".into(),
+            format!(
+                "Достигнут лимит сессий ({MAX_CHAT_SESSIONS}). Закройте ненужную через /close."
+            ),
+            GOLD,
+        ));
+        model.status_msg = format!("SESSION LIMIT ({MAX_CHAT_SESSIONS})");
+        return false;
+    }
+    let new_idx = model.sessions.len();
+    switch_or_create_session(model, ctx, rt, new_idx);
+    if let Some(title) = custom_title.map(str::trim).filter(|t| !t.is_empty()) {
+        model.sessions[new_idx].title = title.to_string();
+        model.status_msg = format!(
+            "SESSION #{} // {}",
+            new_idx + 1,
+            model.sessions[new_idx].title
+        );
+    }
+    true
+}
+
+/// Closes the active chat session (or resets session #1 if it is the only open session).
+pub fn close_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeState) {
+    ensure_at_least_one_session(model, ctx);
+    if model.sessions.len() <= 1 {
+        clear_chat_history(model, rt);
+        super::input_edit::clear_input_buffer(model);
+        let mut fresh_ctx = ContextEngine::new(
+            format!("sess-{}", model.active_session_uid),
+            ctx.knowledge.clone(),
+        );
+        fresh_ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+        *ctx = fresh_ctx;
+        model.context_tokens = ctx.knowledge.prefix_tokens;
+        model.masked_count = 0;
+        model.compacted_count = 0;
+        model.last_risk_pct = 0;
+        model.sessions[0].title = "Сессия 1".into();
+        model.sessions[0].attention = SessionAttention::None;
+        model.status_msg = "SESSION #1 RESET".into();
+        return;
+    }
+    if let Some(ab) = rt.chat_abort.take() {
+        ab.abort();
+    }
+    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+    rt.accum = TurnAccum::default();
+    let cur_idx = model.active_session_idx.min(model.sessions.len() - 1);
+    let cur_uid = model.sessions[cur_idx].uid;
+    model.sessions.remove(cur_idx);
+    model.parked_runtimes.remove(&cur_uid);
+    let next_idx = cur_idx.min(model.sessions.len() - 1);
+    activate_session_slot(model, ctx, rt, next_idx);
+    model.screen = ActiveScreen::Chat;
+    model.status_msg = format!(
+        "CLOSED -> SESSION #{} // {}",
+        next_idx + 1,
+        model.sessions[next_idx].title
+    );
+}
+
+/// Applies any queued mouse-click session switch, `[+]`, or `[×]` action from `handle_mouse_event`.
+pub fn drain_pending_session_action(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+) {
+    if let Some(hit) = model.pending_session_action.take() {
+        match hit {
+            SessionBarHit::Select(idx) => switch_or_create_session(model, ctx, rt, idx),
+            SessionBarHit::CreateNew => {
+                let _ = create_new_session(model, ctx, rt, None);
+            }
+            SessionBarHit::CloseActive => close_active_session(model, ctx, rt),
+        }
+    }
+}
+
+fn clear_chat_history(model: &mut UiModel, rt: &mut RuntimeState) {
+    if let Some(ab) = rt.chat_abort.take() {
+        ab.abort();
+    }
+    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+    rt.accum = TurnAccum::default();
+    super::clear_live_turn_progress(model);
+    model.streaming = false;
+    model.shell_running = false;
+    model.shell_output_lines.clear();
+    model.shell_overflow_lines = 0;
+    model.chat_log.clear();
+    model.chips.clear();
+    model.next_image_idx = 1;
+    model.next_paste_idx = 1;
+    model.chat_sel_anchor = None;
+    model.chat_sel_head = None;
+    model.chat_mouse_dragging = false;
+    model.chat_scroll = 0;
+    model.chat_follow_tail = true;
+    model.status_msg = "CHAT CLEARED".into();
+}
+
+fn execute_chat_action(
+    action: ChatAction,
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+) {
+    match action {
+        ChatAction::ClearInput => {
+            super::input_edit::clear_input_buffer(model);
+            model.status_msg = "INPUT CLEARED".into();
+        }
+        ChatAction::InsertNewline => {
+            super::input_edit::insert_char_at_cursor(model, '\n');
+        }
+        ChatAction::DeleteWord => {
+            super::input_edit::delete_word_left_at_cursor(model);
+        }
+        ChatAction::DeleteForward => {
+            super::input_edit::delete_forward_at_cursor(model);
+        }
+        ChatAction::WordLeft => {
+            super::input_edit::move_cursor_word_left(model);
+        }
+        ChatAction::WordRight => {
+            super::input_edit::move_cursor_word_right(model);
+        }
+        ChatAction::LineHome => {
+            if !model.input_buffer.is_empty() {
+                super::input_edit::move_cursor_home(model);
+            } else {
+                model.chat_scroll = 0;
+                model.chat_follow_tail = model.chat_layout.borrow().max_scroll == 0;
+            }
+        }
+        ChatAction::LineEnd => {
+            if !model.input_buffer.is_empty() {
+                super::input_edit::move_cursor_end(model);
+            } else {
+                model.chat_scroll = model.chat_layout.borrow().max_scroll;
+                model.chat_follow_tail = true;
+            }
+        }
+        ChatAction::PasteClipboard => paste_from_os_clipboard(model),
+        ChatAction::ToggleChips => toggle_recent_or_input_chips(model),
+        ChatAction::CopyChat => copy_selection_or_last_reply(model),
+        ChatAction::ClearChat => clear_chat_history(model, rt),
+        ChatAction::CancelStream => {
+            if model.chat_sel_anchor.is_some() {
+                model.chat_sel_anchor = None;
+                model.chat_sel_head = None;
+                model.chat_mouse_dragging = false;
+                model.status_msg = "SELECTION CLEARED".into();
+            } else if model.shell_running {
+                super::cancel_active_stream(model, rt);
+            } else if !model.input_buffer.is_empty() {
+                super::input_edit::clear_input_buffer(model);
+            } else if model.streaming {
+                super::cancel_active_stream(model, rt);
+            }
+        }
+        ChatAction::CloseSession => close_active_session(model, ctx, rt),
+        ChatAction::NewSession => {
+            let _ = create_new_session(model, ctx, rt, None);
+        }
+        ChatAction::PrevSession => {
+            if model.sessions.len() > 1 {
+                let prev = if model.active_session_idx == 0 {
+                    model.sessions.len() - 1
+                } else {
+                    model.active_session_idx - 1
+                };
+                switch_or_create_session(model, ctx, rt, prev);
+            }
+        }
+        ChatAction::NextSession => {
+            if model.sessions.len() > 1 {
+                let next = (model.active_session_idx + 1) % model.sessions.len();
+                switch_or_create_session(model, ctx, rt, next);
+            }
+        }
+        ChatAction::Session1
+        | ChatAction::Session2
+        | ChatAction::Session3
+        | ChatAction::Session4
+        | ChatAction::Session5
+        | ChatAction::Session6
+        | ChatAction::Session7
+        | ChatAction::Session8
+        | ChatAction::Session9 => {
+            if let Some(idx) = action.session_index() {
+                switch_or_create_session(model, ctx, rt, idx);
+            }
+        }
+    }
+}
+
+fn handle_chat_key(
+    model: &mut UiModel,
+    memory: &Arc<MemoryStore>,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    key: KeyEvent,
+) -> bool {
+    let specs = model.provider_autocomplete_specs();
+    let suggestions = super::slash::match_slash_suggestions(&model.input_buffer, &specs);
+    if !suggestions.is_empty() && key.modifiers.is_empty() {
+        match key.code {
+            KeyCode::Tab => {
+                if let Some(rep) = super::slash::apply_tab_autocomplete(
+                    &model.input_buffer,
+                    model.slash_cursor,
+                    &specs,
+                ) {
+                    super::input_edit::replace_input_buffer(model, rep);
+                    model.slash_cursor = 0;
+                }
+                return false;
+            }
+            KeyCode::Down => {
+                model.slash_cursor = (model.slash_cursor + 1) % suggestions.len();
+                return false;
+            }
+            KeyCode::Up => {
+                model.slash_cursor = if model.slash_cursor == 0 {
+                    suggestions.len() - 1
+                } else {
+                    model.slash_cursor - 1
+                };
+                return false;
+            }
+            KeyCode::Esc => {
+                super::input_edit::clear_input_buffer(model);
+                return false;
+            }
+            KeyCode::Enter => {
+                let idx = model.slash_cursor.min(suggestions.len() - 1);
+                let s = &suggestions[idx];
+                if s.expects_arg && !model.input_buffer.contains(' ') {
+                    super::input_edit::replace_input_buffer(model, s.replacement.clone());
+                    model.slash_cursor = 0;
+                    return false;
+                }
+                if !s.expects_arg && model.input_buffer.trim() != s.display_cmd {
+                    super::input_edit::replace_input_buffer(model, s.replacement.clone());
+                    model.slash_cursor = 0;
+                }
+                return submit_chat_input(model, memory, ctx, rt);
+            }
+            _ => {}
+        }
+    }
+    let sh_hist = if model.is_shell_mode() && !model.shell_running {
+        model.matching_shell_history()
+    } else {
+        Vec::new()
+    };
+    if !sh_hist.is_empty() && key.modifiers.is_empty() {
+        let idx = model.slash_cursor.min(sh_hist.len() - 1);
+        match key.code {
+            KeyCode::Tab => {
+                super::input_edit::replace_input_buffer(model, sh_hist[idx].clone());
+                model.slash_cursor = 0;
+                return false;
+            }
+            KeyCode::Down => {
+                model.slash_cursor = (model.slash_cursor + 1) % sh_hist.len();
+                return false;
+            }
+            KeyCode::Up => {
+                model.slash_cursor = if model.slash_cursor == 0 {
+                    sh_hist.len() - 1
+                } else {
+                    model.slash_cursor - 1
+                };
+                return false;
+            }
+            KeyCode::Enter
+                if super::shell_exec::extract_bang_command(&model.input_buffer)
+                    .is_some_and(|c| c.trim().is_empty()) =>
+            {
+                super::input_edit::replace_input_buffer(model, sh_hist[idx].clone());
+                model.slash_cursor = 0;
+                return false;
+            }
+            _ => {}
+        }
+    }
+    match model.shortcuts.match_key(&mut model.pending_keys, key) {
+        MatchOutcome::PendingPrefix => {
+            let seq = ShortcutBinding {
+                strokes: model.pending_keys.clone(),
+            }
+            .display();
+            model.status_msg = format!("CHORD: {seq} …");
+            return false;
+        }
+        MatchOutcome::Matched(action) => {
+            execute_chat_action(action, model, ctx, rt);
+            return false;
+        }
+        MatchOutcome::NoMatch => {}
+    }
+    match key.code {
+        KeyCode::Left if key.modifiers.is_empty() => {
+            super::input_edit::move_cursor_left(model);
+        }
+        KeyCode::Right if key.modifiers.is_empty() => {
+            super::input_edit::move_cursor_right(model);
+        }
+        KeyCode::Up => {
+            if !super::input_edit::move_cursor_up_line(model)
+                && !(key.modifiers.is_empty() && model.history_prev())
+            {
+                model.scroll_chat(-1);
+            }
+        }
+        KeyCode::Down => {
+            if !super::input_edit::move_cursor_down_line(model)
+                && !(key.modifiers.is_empty() && model.history_next())
+            {
+                model.scroll_chat(1);
+            }
+        }
+        KeyCode::Backspace => {
+            super::input_edit::backspace_at_cursor(model);
+        }
+        KeyCode::Char('y')
+            if key.modifiers.is_empty()
+                && model.input_buffer.is_empty()
+                && model.selected_chat_text().is_some() =>
+        {
+            copy_selection_or_last_reply(model);
+        }
+        KeyCode::Char(c)
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            super::input_edit::insert_char_at_cursor(model, c);
+        }
+        KeyCode::PageUp => model.scroll_chat(-8),
+        KeyCode::PageDown => model.scroll_chat(8),
+        KeyCode::Enter if key.modifiers.is_empty() => {
+            return submit_chat_input(model, memory, ctx, rt)
+        }
+        _ => {}
+    }
+    false
+}
+
+fn handle_slash(
+    prompt: &str,
+    model: &mut UiModel,
+    memory: &Arc<MemoryStore>,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+) -> Option<bool> {
+    match prompt {
+        "/quit" | "/q" | "/exit" => return Some(true),
+        "/settings" | "/setting" | "/config" => {
+            model.screen = ActiveScreen::Settings;
+            model.settings_tab = SettingsTab::Ctx;
+            model.settings_cursor = 0;
+            model.settings_drilled = None;
+            model.models_assign_role = None;
+            model.models_search = None;
+            model.custom_model_input = None;
+            model.shortcut_recorder = None;
+            model.status_msg =
+                "SETTINGS // CURRENT PROJECT (CORE · CTX · SHORTCUTS · MODELS)".into();
+        }
+        "/shortcuts" | "/shortcut" | "/keys" => {
+            model.screen = ActiveScreen::Settings;
+            model.settings_tab = SettingsTab::Shortcuts;
+            model.settings_cursor = 0;
+            model.settings_drilled = None;
+            model.models_assign_role = None;
+            model.models_search = None;
+            model.custom_model_input = None;
+            model.shortcut_recorder = None;
+            model.status_msg = "SHORTCUTS // ENTER: EDIT (<= 3 KEYS)".into();
+        }
+        "/harness" | "/forge" => {
+            model.screen = ActiveScreen::ExpHarness;
+            model.path_picker = None;
+            model.status_msg = "EXP. HARNESS // EXPORT TO PROJECT (F6)".into();
+        }
+        s if s == "/themes"
+            || s == "/theme"
+            || s.starts_with("/themes ")
+            || s.starts_with("/theme ") =>
+        {
+            let arg = s.split_once(' ').map_or("", |(_, r)| r.trim());
+            if arg.is_empty() {
+                open_theme_picker(model);
+            } else if let Some(preset) = super::theme::set_active_theme(arg) {
+                model.config.theme = preset.id.to_string();
+                save_cfg(&model.config);
+                model.status_msg = format!("THEME -> {} ({})", preset.id, preset.name);
+                model.chat_log.push((
+                    "THEME".into(),
+                    format!(
+                        "Цветовая тема переключена: {} ({}) — {}",
+                        preset.name, preset.id, preset.description_ru
+                    ),
+                    CYAN,
+                ));
+            } else {
+                let ids: Vec<&str> = super::theme::all_themes().iter().map(|t| t.id).collect();
+                model.chat_log.push((
+                    "THEME".into(),
+                    format!(
+                        "Неизвестная тема '{arg}'. Доступные темы: {}",
+                        ids.join(", ")
+                    ),
+                    CRIMSON,
+                ));
+            }
+        }
+        "/guide" => model.screen = ActiveScreen::Guide,
+        "/help" => {
+            let lines = super::slash::SLASH_COMMANDS
+                .iter()
+                .map(|(cmd, hint, desc, _)| {
+                    if hint.is_empty() {
+                        format!("{cmd} — {desc}")
+                    } else {
+                        format!("{cmd} {hint} — {desc}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            model.chat_log.push(("HELP".into(), lines, CYAN));
+        }
+        "/clear" => clear_chat_history(model, rt),
+        s if s == "/new" || s.starts_with("/new ") => {
+            let arg = s.strip_prefix("/new").unwrap_or("").trim();
+            let title = (!arg.is_empty()).then_some(arg);
+            let _ = create_new_session(model, ctx, rt, title);
+        }
+        "/close" => close_active_session(model, ctx, rt),
+        "/paste" => paste_from_os_clipboard(model),
+        "/copy" => copy_selection_or_last_reply(model),
+        s if s == "/image" || s.starts_with("/image ") => {
+            let arg = s.strip_prefix("/image").unwrap_or("").trim();
+            let res = if arg.is_empty() {
+                paste_image_from_clipboard()
+            } else {
+                load_image_attachment(&expand_path_str(arg))
+            };
+            match res {
+                Ok(att) => {
+                    let fname = att.filename.clone();
+                    let tok = model.attach_image_chip(att);
+                    model.status_msg = format!("ATTACHED {tok} ({fname})");
+                }
+                Err(e) => {
+                    model.status_msg = format!("IMAGE ERROR: {e}");
+                    model.chat_log.push(("IMAGE".into(), e, CRIMSON));
+                }
+            }
+        }
+        "/models" | "/model" => open_head_model_picker(model),
+        "/models refresh" | "/model refresh" => {
+            trigger_live_model_sync(model, rt);
+            open_head_model_picker(model);
+        }
+        s if s == "/compact" || s.starts_with("/compact ") => {
+            let arg = s
+                .strip_prefix("/compact")
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches('%')
+                .trim();
+            if !arg.is_empty() {
+                if let Ok(pct) = arg.parse::<u8>() {
+                    let clamped = pct.clamp(20, 95);
+                    model
+                        .bridge_state
+                        .loadout
+                        .context
+                        .insert("auto_compact_pct".into(), usize::from(clamped));
+                    ctx.auto_compact_pct = clamped;
+                    let win = model
+                        .config
+                        .resolve_provider_spec(&model.config.active_provider)
+                        .map_or(200_000, |p| p.context_window);
+                    let at_tok = (win * usize::from(clamped)) / 100;
+                    model.status_msg = format!("AUTO-COMPACT: {at_tok} tok ({clamped} %)");
+                    model.chat_log.push((
+                        "CTX".into(),
+                        format!(
+                            "Порог автосжатия обновлён: {at_tok} tok ({clamped} % окна модели)"
+                        ),
+                        CYAN,
+                    ));
+                    return Some(false);
+                }
+            }
+            ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+            let (m, c) = (
+                ctx.apply_observation_masking(memory).unwrap_or(0),
+                ctx.compact_if_over_budget(4096),
+            );
+            (model.masked_count, model.compacted_count) =
+                (model.masked_count + m, model.compacted_count + c);
+            model.context_tokens = ctx.knowledge.prefix_tokens
+                + ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
+            model.chat_log.push((
+                "CTX".into(),
+                format!("Compacted: T1={m}, T3={c}, tokens={}", model.context_tokens),
+                CYAN,
+            ));
+        }
+        s if s.starts_with("/model ") => {
+            let spec = s["/model ".len()..].trim();
+            if spec.is_empty() {
+                open_head_model_picker(model);
+            } else if let Some(resolved) = model.config.resolve_provider_spec(spec) {
+                if let Some((base, mdl)) = spec.split_once('@').or_else(|| spec.split_once(':')) {
+                    let (base, mdl) = (base.trim(), mdl.trim());
+                    if !mdl.is_empty() {
+                        model.config.select_provider_model(base, mdl);
+                    }
+                }
+                model.config.set_role_spec(OrchestrationRole::Head, spec);
+                model.providers = discover_providers(&model.config);
+                save_cfg(&model.config);
+                model.status_msg = format!("ACTIVE: {} ({})", resolved.id, resolved.model);
+                model.chat_log.push((
+                    "SYSTEM".into(),
+                    format!(
+                        "Hot-swapped active provider -> {} ({})",
+                        resolved.id, resolved.model
+                    ),
+                    CYAN,
+                ));
+            } else {
+                model.chat_log.push((
+                    "SYSTEM".into(),
+                    format!("Unknown provider: {spec}"),
+                    CRIMSON,
+                ));
+            }
+        }
+        s if s == "/recall" || s.starts_with("/recall ") => {
+            let q = s.strip_prefix("/recall").unwrap_or("").trim();
+            model.recall_query = q.to_string();
+            match memory.recall_search(q, 8) {
+                Ok(hits) => {
+                    let msg = if hits.is_empty() {
+                        format!("No recall hits for '{q}'.")
+                    } else {
+                        hits.iter()
+                            .map(|h| format!("#{} [{}] {}", h.id, h.source_label, h.snippet))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    };
+                    model.recall_hits = hits;
+                    model.chat_log.push(("RECALL".into(), msg, CYAN));
+                }
+                Err(e) => {
+                    model
+                        .chat_log
+                        .push(("RECALL".into(), format!("Search error: {e}"), CRIMSON))
+                }
+            }
+        }
+        s if s == "/magi" || s.starts_with("/magi ") => {
+            let task = s.strip_prefix("/magi").unwrap_or("").trim();
+            if task.is_empty() {
+                model
+                    .chat_log
+                    .push(("M-AGI".into(), "Usage: /magi <task>".into(), GOLD));
+            } else {
+                if let Some(ab) = rt.chat_abort.take() {
+                    ab.abort();
+                }
+                rt.turn_seq = rt.turn_seq.wrapping_add(1);
+                rt.accum = TurnAccum::default();
+                super::clear_live_turn_progress(model);
+                launch_council(model, ctx, task.to_string(), &rt.bg_tx);
+            }
+        }
+        s if s == "/evolve" || s.starts_with("/evolve ") => {
+            super::evolve_ctrl::handle_evolve_slash(s, model, memory, ctx, rt);
+        }
+        _ => return None,
+    }
+    Some(false)
+}
+
+fn paste_from_os_clipboard(model: &mut UiModel) {
+    match read_clipboard_any() {
+        Ok(ClipboardContent::Image(att)) => {
+            let fname = att.filename.clone();
+            let tok = model.attach_image_chip(att);
+            model.status_msg = format!("ATTACHED {tok} ({fname})");
+        }
+        Ok(ClipboardContent::Text(txt)) => handle_paste_event(model, &txt),
+        Err(e) => {
+            model.status_msg = e.clone();
+            if model.screen == ActiveScreen::Chat {
+                model.chat_log.push(("CLIPBOARD".into(), e, CRIMSON));
+                model.chat_follow_tail = true;
+            }
+        }
+    }
+}
+
+fn toggle_recent_or_input_chips(model: &mut UiModel) {
+    let in_buf: Vec<String> = model
+        .chips
+        .iter()
+        .filter(|c| model.input_buffer.contains(&c.token))
+        .map(|c| c.token.clone())
+        .collect();
+    if !in_buf.is_empty() {
+        let target_state = !model
+            .chips
+            .iter()
+            .filter(|c| in_buf.contains(&c.token))
+            .all(|c| c.expanded);
+        for c in &mut model.chips {
+            if in_buf.contains(&c.token) {
+                c.expanded = target_state;
+            }
+        }
+        model.status_msg = if target_state {
+            "CHIPS EXPANDED".into()
+        } else {
+            "CHIPS COLLAPSED".into()
+        };
+    } else if let Some(last) = model.chips.last_mut() {
+        last.expanded = !last.expanded;
+        model.status_msg = format!(
+            "{} -> {}",
+            last.token,
+            if last.expanded {
+                "EXPANDED"
+            } else {
+                "COLLAPSED"
+            }
+        );
+    }
+}
+
+fn copy_selection_or_last_reply(model: &mut UiModel) {
+    if let Some(sel) = model.selected_chat_text() {
+        let lines_n = sel.lines().count();
+        let chars_n = sel.chars().count();
+        match copy_text_to_clipboard(&sel) {
+            Ok(()) => {
+                model.status_msg = format!("СКОПИРОВАНО: {lines_n} стр. ({chars_n} симв.)");
+            }
+            Err(e) => model.status_msg = e,
+        }
+        return;
+    }
+    if let Some((_, body, _)) = model
+        .chat_log
+        .iter()
+        .rev()
+        .find(|(spk, b, _)| spk != "USER" && !spk.starts_with("TOOL") && !b.trim().is_empty())
+    {
+        let lines_n = body.lines().count();
+        match copy_text_to_clipboard(body) {
+            Ok(()) => {
+                model.status_msg = format!("СКОПИРОВАН ПОСЛЕДНИЙ ОТВЕТ ({lines_n} стр.)");
+            }
+            Err(e) => model.status_msg = e,
+        }
+    } else {
+        model.status_msg = "Нет ответа или выделения для копирования.".into();
+    }
+}
+
+/// Handles terminal Bracketed Paste payloads across `1:CHAT` (`[IMAGE_N]` / `[PASTE_N]`) and input modals.
+pub fn handle_paste_event(model: &mut UiModel, pasted: &str) {
+    if model.screen == ActiveScreen::ExpHarness {
+        if let Some(picker) = model.path_picker.as_mut() {
+            picker.input.push_str(pasted.trim());
+            picker.error = None;
+            refresh_path_picker_dirs(picker);
+        }
+        return;
+    }
+    if model.screen == ActiveScreen::Settings
+        && model.settings_tab == SettingsTab::Models
+        && model.models_assign_role.is_some()
+    {
+        if let Some(q) = model.models_search.as_mut() {
+            q.push_str(pasted.trim());
+            model.models_cursor = 0;
+            return;
+        }
+        if let Some(buf) = model.custom_model_input.as_mut() {
+            buf.push_str(pasted.trim());
+            model.models_cursor = 0;
+        }
+        return;
+    }
+    if model.screen == ActiveScreen::Evolve {
+        if let Some(mode) = model.evolve_input.as_mut() {
+            match mode {
+                super::state::EvolveInputMode::EditPayload { buffer, .. }
+                | super::state::EvolveInputMode::RunGoal { buffer }
+                | super::state::EvolveInputMode::ForkChild { buffer, .. } => {
+                    buffer.push_str(pasted);
+                }
+            }
+        }
+        return;
+    }
+    if model.screen != ActiveScreen::Chat {
+        return;
+    }
+    if pasted.trim().is_empty() {
+        if let Ok(att) = paste_image_from_clipboard() {
+            let fname = att.filename.clone();
+            let tok = model.attach_image_chip(att);
+            model.status_msg = format!("ATTACHED {tok} ({fname})");
+        }
+        return;
+    }
+    if let Some(paths) = extract_pasted_image_paths(pasted) {
+        let mut added = Vec::new();
+        for p in paths {
+            match load_image_attachment(&p) {
+                Ok(att) => added.push(model.attach_image_chip(att)),
+                Err(e) => {
+                    model.status_msg = format!("IMAGE ERROR: {e}");
+                    model.chat_log.push(("CLIPBOARD".into(), e, CRIMSON));
+                    model.chat_follow_tail = true;
+                }
+            }
+        }
+        if !added.is_empty() {
+            model.status_msg =
+                format!("ATTACHED {} (клик или Ctrl+E: развернуть)", added.join(" "));
+        }
+        return;
+    }
+    if let Some(tok) = model.paste_text_into_input(pasted) {
+        model.status_msg = format!("PASTED {tok} (клик или Ctrl+E: развернуть)");
+    }
+}
+
+fn mouse_to_virtual_chat_pos(model: &UiModel, mx: u16, my: u16) -> Option<(usize, usize)> {
+    let cache = model.chat_layout.borrow();
+    let r = cache.chat_inner;
+    if r.width == 0 || r.height == 0 || cache.rows.is_empty() {
+        return None;
+    }
+    let clamped_y = my.clamp(r.y, r.y + r.height - 1);
+    let clamped_x = mx.clamp(r.x, r.x + r.width - 1);
+    let eff = if model.chat_follow_tail {
+        cache.max_scroll
+    } else {
+        model.chat_scroll.min(cache.max_scroll)
+    };
+    let vrow = ((eff + (clamped_y - r.y)) as usize).min(cache.rows.len() - 1);
+    let vcol = (clamped_x - r.x) as usize;
+    Some((vrow, vcol))
+}
+
+/// Handles mouse wheel scrolling, clickable `[IMAGE_N]` / `[PASTE_N]` chips, and multi-page drag+scroll selection.
+pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
+    if model.apply_modal.is_some() || model.theme_picker.is_some() {
+        return;
+    }
+    if model.screen != ActiveScreen::Chat {
+        match mouse.kind {
+            MouseEventKind::ScrollUp => match model.screen {
+                ActiveScreen::Guide => model.guide_scroll = model.guide_scroll.saturating_sub(3),
+                ActiveScreen::Evolve => model.evolve_scroll = model.evolve_scroll.saturating_sub(3),
+                ActiveScreen::Settings if model.shortcut_recorder.is_none() => {
+                    if model.settings_tab == SettingsTab::Models {
+                        if model.models_assign_role.is_some() {
+                            model.models_cursor = model.models_cursor.saturating_sub(1);
+                        } else {
+                            model.settings_role_cursor =
+                                model.settings_role_cursor.saturating_sub(1);
+                        }
+                    } else {
+                        model.settings_cursor = model.settings_cursor.saturating_sub(1);
+                    }
+                }
+                ActiveScreen::ExpHarness => model.exp_cursor = model.exp_cursor.saturating_sub(1),
+                _ => {}
+            },
+            MouseEventKind::ScrollDown => match model.screen {
+                ActiveScreen::Guide => model.guide_scroll = model.guide_scroll.saturating_add(3),
+                ActiveScreen::Evolve => model.evolve_scroll = model.evolve_scroll.saturating_add(3),
+                ActiveScreen::Settings if model.shortcut_recorder.is_none() => {
+                    if model.settings_tab == SettingsTab::Models {
+                        if model.models_assign_role.is_some() {
+                            let n = models_picker_item_count(model);
+                            if n > 0 {
+                                model.models_cursor = (model.models_cursor + 1).min(n - 1);
+                            }
+                        } else {
+                            model.settings_role_cursor = (model.settings_role_cursor + 1)
+                                .min(OrchestrationRole::ALL.len() - 1);
+                        }
+                    } else {
+                        let n = settings_item_count(model);
+                        if n > 0 {
+                            model.settings_cursor = (model.settings_cursor + 1).min(n - 1);
+                        }
+                    }
+                }
+                ActiveScreen::ExpHarness => {
+                    let n = exp_item_count(model);
+                    if n > 0 {
+                        model.exp_cursor = (model.exp_cursor + 1).min(n - 1);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        return;
+    }
+
+    let (mx, my) = (mouse.column, mouse.row);
+    model.last_mouse_pos = (mx, my);
+    match mouse.kind {
+        MouseEventKind::ScrollUp => {
+            model.scroll_chat(-3);
+            if model.chat_mouse_dragging {
+                if let Some(pos) = mouse_to_virtual_chat_pos(model, mx, my) {
+                    model.chat_sel_head = Some(pos);
+                }
+            }
+        }
+        MouseEventKind::ScrollDown => {
+            model.scroll_chat(3);
+            if model.chat_mouse_dragging {
+                if let Some(pos) = mouse_to_virtual_chat_pos(model, mx, my) {
+                    model.chat_sel_head = Some(pos);
+                }
+            }
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            let session_hit = model
+                .chat_layout
+                .borrow()
+                .session_tab_hits
+                .iter()
+                .find(|&&(y, xs, xe, _)| my == y && mx >= xs && mx < xe)
+                .map(|&(_, _, _, act)| act);
+            if let Some(act) = session_hit {
+                model.pending_session_action = Some(act);
+                return;
+            }
+            let input_hit = model
+                .chat_layout
+                .borrow()
+                .input_chip_hits
+                .iter()
+                .find(|&&(y, xs, xe, _)| my == y && mx >= xs && mx < xe)
+                .map(|(_, _, _, tok)| tok.clone());
+            if let Some(tok) = input_hit {
+                if let Some(exp) = model.toggle_chip(&tok) {
+                    model.status_msg = format!(
+                        "{tok} -> {}",
+                        if exp {
+                            "РАЗВЁРНУТО"
+                        } else {
+                            "СВЁРНУТО"
+                        }
+                    );
+                }
+                return;
+            }
+            let chat_rect = model.chat_layout.borrow().chat_inner;
+            if mx >= chat_rect.x
+                && mx < chat_rect.x + chat_rect.width
+                && my >= chat_rect.y
+                && my < chat_rect.y + chat_rect.height
+            {
+                if let Some(pos) = mouse_to_virtual_chat_pos(model, mx, my) {
+                    if mouse.modifiers.contains(KeyModifiers::SHIFT)
+                        && model.chat_sel_anchor.is_some()
+                    {
+                        model.chat_sel_head = Some(pos);
+                        model.chat_mouse_dragging = false;
+                        copy_selection_or_last_reply(model);
+                    } else {
+                        model.chat_sel_anchor = Some(pos);
+                        model.chat_sel_head = Some(pos);
+                        model.chat_mouse_dragging = true;
+                    }
+                }
+            } else {
+                model.chat_sel_anchor = None;
+                model.chat_sel_head = None;
+                model.chat_mouse_dragging = false;
+            }
+        }
+        MouseEventKind::Drag(MouseButton::Left) if model.chat_mouse_dragging => {
+            let chat_rect = model.chat_layout.borrow().chat_inner;
+            if my < chat_rect.y {
+                model.scroll_chat(-2);
+            } else if my >= chat_rect.y + chat_rect.height {
+                model.scroll_chat(2);
+            }
+            if let Some(pos) = mouse_to_virtual_chat_pos(model, mx, my) {
+                model.chat_sel_head = Some(pos);
+            }
+        }
+        MouseEventKind::Up(MouseButton::Left) => {
+            let was_dragging = model.chat_mouse_dragging;
+            model.chat_mouse_dragging = false;
+            if !was_dragging {
+                return;
+            }
+            if model.chat_sel_anchor == model.chat_sel_head {
+                let clicked_row = model.chat_sel_anchor.map(|(r, _)| r);
+                model.chat_sel_anchor = None;
+                model.chat_sel_head = None;
+                let chip_hit = clicked_row.and_then(|r| {
+                    model
+                        .chat_layout
+                        .borrow()
+                        .rows
+                        .get(r)
+                        .and_then(|(_, tok)| tok.clone())
+                });
+                if let Some(tok) = chip_hit {
+                    if let Some(exp) = model.toggle_chip(&tok) {
+                        model.status_msg = format!(
+                            "{tok} -> {}",
+                            if exp {
+                                "РАЗВЁРНУТО"
+                            } else {
+                                "СВЁРНУТО"
+                            }
+                        );
+                    }
+                }
+            } else {
+                copy_selection_or_last_reply(model);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn auto_name_active_session(model: &mut UiModel, prompt: &str) {
+    if model.chat_log.is_empty() {
+        if let Some(slot) = model.sessions.get_mut(model.active_session_idx) {
+            if slot.title.starts_with("Сессия ") {
+                slot.title =
+                    super::state::derive_session_title(prompt, model.active_session_idx + 1);
+            }
+        }
+    }
+}
+
+fn spawn_chat_stream(
+    session_uid: u64,
+    turn_seq: u64,
+    profile: ProviderProfile,
+    prep: PreparedPrompt,
+    bg: mpsc::Sender<RuntimeBgEvent>,
+) -> tokio::task::AbortHandle {
+    let tools = matches!(
+        profile.category,
+        ProviderCategory::ApiToken | ProviderCategory::LocalModel
+    );
+    tokio::spawn(async move {
+        let (stx, mut srx) = mpsc::channel(128);
+        let bg_fwd = bg.clone();
+        let fwd = async move {
+            let mut saw_terminal = false;
+            while let Some(ev) = srx.recv().await {
+                if matches!(ev, StreamEvent::Done | StreamEvent::Error(_)) {
+                    saw_terminal = true;
+                }
+                let _ = bg_fwd
+                    .send(RuntimeBgEvent::ChatStreamSession {
+                        session_uid,
+                        turn_seq,
+                        event: ev,
+                    })
+                    .await;
+            }
+            saw_terminal
+        };
+        let run = provider::stream_completion(
+            &profile,
+            &prep.system_prefix,
+            prep.anchored_delta.as_deref(),
+            &prep.messages,
+            tools,
+            stx,
+        );
+        let (res, saw_terminal) = tokio::join!(run, fwd);
+        if let Err(e) = res {
+            if !saw_terminal {
+                let _ = bg
+                    .send(RuntimeBgEvent::ChatStreamSession {
+                        session_uid,
+                        turn_seq,
+                        event: StreamEvent::Error(e),
+                    })
+                    .await;
+            }
+        } else if !saw_terminal {
+            let _ = bg
+                .send(RuntimeBgEvent::ChatStreamSession {
+                    session_uid,
+                    turn_seq,
+                    event: StreamEvent::Done,
+                })
+                .await;
+        }
+    })
+    .abort_handle()
+}
+
+fn submit_chat_input(
+    model: &mut UiModel,
+    memory: &Arc<MemoryStore>,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+) -> bool {
+    let raw_input = model.input_buffer.clone();
+    super::input_edit::clear_input_buffer(model);
+    let ui_prompt = raw_input.trim().to_string();
+    if ui_prompt.is_empty() {
+        return false;
+    }
+    model.chat_follow_tail = true;
+    model.chat_sel_anchor = None;
+    model.chat_sel_head = None;
+    model.chat_mouse_dragging = false;
+    if let Some(quit) = handle_slash(&ui_prompt, model, memory, ctx, rt) {
+        model.push_input_history(&raw_input);
+        return quit;
+    }
+    if let Some(bang_body) = super::shell_exec::extract_bang_command(&ui_prompt) {
+        let (expanded, _) = model.expand_prompt_for_model(bang_body);
+        let cmd = expanded.trim().to_string();
+        if cmd.is_empty() {
+            model.chat_log.push((
+                "SHELL".into(),
+                "Введите команду после `!`, например: `!git status` или `!./script.sh`".into(),
+                NEON_GREEN,
+            ));
+            return false;
+        }
+        if model.streaming || model.shell_running {
+            super::input_edit::replace_input_buffer(model, ui_prompt);
+            model.status_msg = "WAIT: PROCESS IN PROGRESS (Esc:STOP)".into();
+            return false;
+        }
+        model.push_input_history(&raw_input);
+        auto_name_active_session(model, &ui_prompt);
+        model.record_shell_history(&cmd);
+        if let Some(ab) = rt.chat_abort.take() {
+            ab.abort();
+        }
+        rt.turn_seq = rt.turn_seq.wrapping_add(1);
+        let seq = rt.turn_seq;
+        let session_uid = model.active_session_uid;
+        let bg = rt.bg_tx.clone();
+        let (tx, mut rx) = mpsc::unbounded_channel::<super::shell_exec::ShellBgEvent>();
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                if bg
+                    .send(RuntimeBgEvent::Shell {
+                        session_uid,
+                        event: ev,
+                    })
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let ab = super::shell_exec::spawn_shell_command(
+            seq,
+            cmd.clone(),
+            rt.workspace.clone(),
+            move |ev| {
+                let _ = tx.send(ev);
+            },
+        );
+        rt.chat_abort = Some(ab);
+        model.shell_running = true;
+        model.shell_output_lines.clear();
+        model.shell_overflow_lines = 0;
+        rt.accum = TurnAccum {
+            chat_log_idx: Some(model.chat_log.len()),
+            shell_cmd: cmd.clone(),
+            ..TurnAccum::default()
+        };
+        model.chat_log.push((
+            "SHELL".into(),
+            super::shell_exec::render_shell_card_markdown(&cmd, &[], 0, None),
+            NEON_GREEN,
+        ));
+        model.status_msg = format!("SHELL RUNNING // $ {cmd}");
+        return false;
+    }
+    if model.streaming || model.shell_running {
+        super::input_edit::replace_input_buffer(model, ui_prompt);
+        model.status_msg = "WAIT: PROCESS IN PROGRESS (Esc:STOP)".into();
+        return false;
+    }
+    model.push_input_history(&raw_input);
+    auto_name_active_session(model, &ui_prompt);
+    let (model_prompt, attachments) = model.expand_prompt_for_model(&ui_prompt);
+    let prior_plan = if super::progress::is_plan_approval_prompt(&ui_prompt) {
+        model
+            .chat_log
+            .iter()
+            .rev()
+            .find(|(spk, _, _)| {
+                !matches!(
+                    spk.as_str(),
+                    "USER" | "SYSTEM" | "CTX" | "HELP" | "RECALL" | "ERROR" | "EVOLVE" | "M-AGI"
+                ) && !spk.starts_with("TOOL")
+            })
+            .map(|(_, body, _)| super::progress::extract_plan_steps_from_text(body))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let risk = council::score_task_risk(&model_prompt, model.bridge_state.risk_threshold());
+    model.last_risk_pct = risk.score_pct;
+    ctx.push_turn_with_attachments(MessageRole::User, &model_prompt, None, attachments);
+    model.chat_log.push(("USER".into(), ui_prompt, GOLD));
+    if risk.triggers_council {
+        model
+            .chat_log
+            .push(("M-AGI".into(), risk.banner_ru, CRIMSON));
+        launch_council(model, ctx, model_prompt, &rt.bg_tx);
+        return false;
+    }
+    let Some(profile) = model
+        .config
+        .resolve_provider_spec(&model.config.active_provider)
+        .or_else(|| model.config.providers.first().cloned())
+    else {
+        model
+            .chat_log
+            .push(("ERROR".into(), "No providers configured.".into(), CRIMSON));
+        return false;
+    };
+    set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+    ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+    match ctx.prepare_for_provider(&profile, memory) {
+        Ok(prep) => {
+            if let Some(ab) = rt.chat_abort.take() {
+                ab.abort();
+            }
+            rt.turn_seq = rt.turn_seq.wrapping_add(1);
+            let seq = rt.turn_seq;
+            (model.masked_count, model.compacted_count) = (
+                model.masked_count + prep.masked_observations,
+                model.compacted_count + prep.compacted_turns,
+            );
+            model.context_tokens = prep.estimated_input_tokens;
+            super::clear_live_turn_progress(model);
+            model.live_action_summary = "Analyzing request and workspace context...".into();
+            model.live_plan_steps = prior_plan;
+            super::progress::begin_auto_plan_execution(&mut model.live_plan_steps);
+            rt.accum = TurnAccum {
+                chat_log_idx: Some(model.chat_log.len()),
+                active_model: Some(profile.model.clone()),
+                ..TurnAccum::default()
+            };
+            model
+                .chat_log
+                .push((profile.id.clone(), String::new(), NEON_GREEN));
+            model.streaming = true;
+            model.status_msg = format!("STREAMING // {} ({})", profile.id, profile.model);
+            rt.chat_abort = Some(spawn_chat_stream(
+                model.active_session_uid,
+                seq,
+                profile,
+                prep,
+                rt.bg_tx.clone(),
+            ));
+        }
+        Err(e) => model.chat_log.push(("ERROR".into(), e, CRIMSON)),
+    }
+    false
+}
+
+fn core_item_count(bs: &BridgeState, drilled: Option<CoreFolder>) -> usize {
+    match drilled {
+        None => super::forge_view::core_folders(bs).len(),
+        Some(CoreFolder::CoreGroup(i)) => bs.core_groups.get(i).map_or(0, |g| g.skills.len()),
+        Some(CoreFolder::Pack(pk)) => bs.packs.get(pk).map_or(0, |p| p.skills.len()),
+        Some(CoreFolder::Rules) => bs.rule_defs.len(),
+        Some(CoreFolder::Builds) => bs.presets.len(),
+    }
+}
+
+fn settings_item_count(model: &UiModel) -> usize {
+    match model.settings_tab {
+        SettingsTab::Core => core_item_count(&model.bridge_state, model.settings_drilled),
+        SettingsTab::Ctx => 1 + model.bridge_state.context_defs.len(),
+        SettingsTab::Shortcuts => ChatAction::all().len(),
+        SettingsTab::Models => OrchestrationRole::ALL.len(),
+    }
+}
+
+fn models_picker_item_count(model: &UiModel) -> usize {
+    if let Some(q) = &model.models_search {
+        let hits = model.search_models_in_scope(q);
+        let has_custom = matches!(model.models_nav, ModelsNav::ProviderModels { .. })
+            && !q.trim().is_empty()
+            && !hits.iter().any(|h| h.model.eq_ignore_ascii_case(q.trim()));
+        return hits.len() + usize::from(has_custom);
+    }
+    if let Some(buf) = &model.custom_model_input {
+        if let ModelsNav::ProviderModels { provider_id, .. } = &model.models_nav {
+            let filtered = model.filtered_models_for_provider(provider_id, buf);
+            let trimmed = buf.trim();
+            let has_custom =
+                !trimmed.is_empty() && !filtered.iter().any(|m| m.eq_ignore_ascii_case(trimmed));
+            return filtered.len() + usize::from(has_custom || trimmed.is_empty());
+        }
+    }
+    match &model.models_nav {
+        ModelsNav::Folders => super::state::model_folder_defs().len(),
+        ModelsNav::Providers(cat) => model
+            .providers
+            .iter()
+            .filter(|st| st.profile.category == *cat)
+            .count(),
+        ModelsNav::ProviderModels { provider_id, .. } => {
+            model
+                .config
+                .provider(provider_id)
+                .or_else(|| {
+                    model
+                        .providers
+                        .iter()
+                        .find(|st| st.profile.id == *provider_id)
+                        .map(|st| &st.profile)
+                })
+                .map_or(0, |p| p.available_models.len())
+                + 1
+        }
+    }
+}
+
+fn exp_item_count(model: &UiModel) -> usize {
+    match model.exp_tab {
+        ExpHarnessTab::Core => core_item_count(&model.exp_state, model.exp_drilled),
+        ExpHarnessTab::Target => 2 + model.exp_state.context_defs.len(),
+        ExpHarnessTab::Show => 9,
+    }
+}
+
+/// Opens the interactive `/themes` selector modal with live `↑/↓` palette preview.
+pub fn open_theme_picker(model: &mut UiModel) {
+    let idx = super::theme::find_theme_index(&model.config.theme).unwrap_or(0);
+    model.theme_picker = Some(super::theme::ThemePickerState {
+        cursor: idx,
+        previous_theme: model.config.theme.clone(),
+    });
+}
+
+fn handle_theme_picker_key(model: &mut UiModel, key: KeyEvent) {
+    let Some(mut picker) = model.theme_picker.take() else {
+        return;
+    };
+    let themes = super::theme::all_themes();
+    match key.code {
+        KeyCode::Esc => {
+            let _ = super::theme::set_active_theme(&picker.previous_theme);
+            model.config.theme = picker.previous_theme;
+            model.status_msg = format!("THEME RESTORED -> {}", model.config.theme);
+            return;
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            picker.cursor = if picker.cursor == 0 {
+                themes.len() - 1
+            } else {
+                picker.cursor - 1
+            };
+            let _ = super::theme::set_active_theme(picker.preview_id());
+        }
+        KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
+            picker.cursor = (picker.cursor + 1) % themes.len();
+            let _ = super::theme::set_active_theme(picker.preview_id());
+        }
+        KeyCode::Enter | KeyCode::Char(' ') => {
+            let preset = &themes[picker.cursor.min(themes.len() - 1)];
+            let _ = super::theme::set_active_theme(preset.id);
+            model.config.theme = preset.id.to_string();
+            save_cfg(&model.config);
+            model.status_msg = format!("THEME -> {} ({})", preset.id, preset.name);
+            model.chat_log.push((
+                "THEME".into(),
+                format!(
+                    "Цветовая тема установлена: {} ({}) — {}",
+                    preset.name, preset.id, preset.description_ru
+                ),
+                CYAN,
+            ));
+            return;
+        }
+        _ => {}
+    }
+    model.theme_picker = Some(picker);
+}
+
+fn apply_loadout_report(
+    model: &mut UiModel,
+    bridge: &LoadoutBridge,
+    bs: &BridgeState,
+    memory: &MemoryStore,
+    signal_tag: Option<&str>,
+) -> Result<usize, String> {
+    let r = bridge.apply(bs)?;
+    let short_t = super::forge_view::shorten_path_display(&bs.target, 34);
+    let summary = format!(
+        "{} -> {} | +{} ~{} -{} | Conflicts: {}",
+        r.adapter,
+        short_t,
+        r.created.len(),
+        r.updated.len(),
+        r.removed.len(),
+        r.conflicts.len()
+    );
+    let changed = r.created.len() + r.updated.len() + r.removed.len();
+    if changed > 0 {
+        if let Some(tag) = signal_tag {
+            let _ = memory.record_edit_signal(tag, &summary);
+            super::evolve_ctrl::refresh_evolve_state(model, memory);
+        }
+    }
+    model.status_msg = format!("APPLIED -> {short_t} ({} conflicts)", r.conflicts.len());
+    model.apply_modal = Some(ApplyModalState {
+        stage: 1,
+        conflict_count: r.conflicts.len(),
+        summary,
+    });
+    Ok(r.conflicts.len())
+}
+
+/// Applies `F3 3:SETTINGS` loadout and context configuration to the current project workspace.
+pub fn apply_current_project_settings(
+    model: &mut UiModel,
+    rt: &RuntimeState,
+    memory: &MemoryStore,
+) {
+    let cur_bridge = LoadoutBridge::new(rt.kit_root.clone(), rt.workspace.clone());
+    let bs = model.bridge_state.clone();
+    match apply_loadout_report(model, &cur_bridge, &bs, memory, None) {
+        Ok(_) => {
+            set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+            model.context_tokens = model.bridge_state.live_startup_tokens();
+        }
+        Err(e) => model.status_msg = format!("APPLY ERROR: {e}"),
+    }
+}
+
+/// Applies `F6 6:EXP.HARNESS` loadout to `bridge.target_dir()` and opens the `3/3 ACCEPTED` modal.
+pub fn apply_harness_to_target(model: &mut UiModel, bridge: &LoadoutBridge, memory: &MemoryStore) {
+    let bs = model.exp_state.clone();
+    match apply_loadout_report(model, bridge, &bs, memory, Some("edit:harness")) {
+        Ok(_) => {
+            model.show_preview = bridge.preview(&model.exp_state).ok();
+        }
+        Err(e) => model.status_msg = format!("APPLY ERROR: {e}"),
+    }
+}
+
+fn expand_tilde(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        return std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
+fn picker_base_and_prefix(input: &str) -> (PathBuf, String) {
+    let expanded = expand_tilde(input);
+    if expanded.is_dir() {
+        (expanded, String::new())
+    } else {
+        let base = expanded
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let prefix = expanded
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        (base, prefix)
+    }
+}
+
+/// Refreshes the subdirectory suggestions inside `PathPickerState` from `picker.input`.
+pub fn refresh_path_picker_dirs(picker: &mut PathPickerState) {
+    let (base, prefix) = picker_base_and_prefix(&picker.input);
+    let mut dirs = vec!["..".to_string()];
+    if let Ok(rd) = std::fs::read_dir(&base) {
+        let mut found: Vec<String> = rd
+            .flatten()
+            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|name| {
+                (prefix.starts_with('.') || !name.starts_with('.')) && name.starts_with(&prefix)
+            })
+            .collect();
+        found.sort();
+        found.truncate(24);
+        dirs.extend(found);
+    }
+    picker.subdirs = dirs;
+    picker.dir_cursor = picker
+        .dir_cursor
+        .min(picker.subdirs.len().saturating_sub(1));
+}
+
+/// Opens the interactive target-project directory picker seeded with `model.target_path`.
+pub fn open_path_picker(model: &mut UiModel) {
+    let mut input = model.target_path.clone();
+    if !input.ends_with('/') {
+        input.push('/');
+    }
+    let mut picker = PathPickerState {
+        input,
+        subdirs: Vec::new(),
+        dir_cursor: 0,
+        error: None,
+    };
+    refresh_path_picker_dirs(&mut picker);
+    model.path_picker = Some(picker);
+}
+
+fn handle_path_picker_key(model: &mut UiModel, bridge: &mut LoadoutBridge, key: KeyEvent) {
+    let Some(mut picker) = model.path_picker.take() else {
+        return;
+    };
+    match key.code {
+        KeyCode::Esc => return,
+        KeyCode::Up => picker.dir_cursor = picker.dir_cursor.saturating_sub(1),
+        KeyCode::Down if !picker.subdirs.is_empty() => {
+            picker.dir_cursor = (picker.dir_cursor + 1).min(picker.subdirs.len() - 1);
+        }
+        KeyCode::Tab | KeyCode::Right if !picker.subdirs.is_empty() => {
+            let chosen = picker.subdirs[picker.dir_cursor.min(picker.subdirs.len() - 1)].clone();
+            let (base, _) = picker_base_and_prefix(&picker.input);
+            let next_dir = if chosen == ".." {
+                base.canonicalize()
+                    .ok()
+                    .and_then(|c| c.parent().map(Path::to_path_buf))
+                    .unwrap_or_else(|| base.join(".."))
+            } else {
+                base.join(chosen)
+            };
+            let mut s = next_dir.display().to_string();
+            if !s.ends_with('/') {
+                s.push('/');
+            }
+            picker.input = s;
+            picker.dir_cursor = 0;
+            picker.error = None;
+            refresh_path_picker_dirs(&mut picker);
+        }
+        KeyCode::Backspace => {
+            picker.input.pop();
+            picker.error = None;
+            refresh_path_picker_dirs(&mut picker);
+        }
+        KeyCode::Char(c)
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            picker.input.push(c);
+            picker.error = None;
+            refresh_path_picker_dirs(&mut picker);
+        }
+        KeyCode::Enter => {
+            let raw = picker.input.trim();
+            if raw.is_empty() {
+                picker.error = Some("Укажи путь к папке проекта".into());
+                model.path_picker = Some(picker);
+                return;
+            }
+            let expanded = expand_tilde(raw);
+            let abs = if expanded.is_absolute() {
+                expanded
+            } else {
+                std::env::current_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join(expanded)
+            };
+            if abs.exists() && !abs.is_dir() {
+                picker.error = Some("Указанный путь — это файл, а не каталог".into());
+                model.path_picker = Some(picker);
+                return;
+            }
+            if !abs.exists() {
+                if let Err(e) = std::fs::create_dir_all(&abs) {
+                    picker.error = Some(format!("Не удалось создать папку: {e}"));
+                    model.path_picker = Some(picker);
+                    return;
+                }
+            }
+            let canon = abs.canonicalize().unwrap_or(abs);
+            bridge.set_target_dir(canon.clone());
+            model.target_path = canon.display().to_string();
+            model.exp_state.target = model.target_path.clone();
+            model.show_preview = bridge.preview(&model.exp_state).ok();
+            model.status_msg = format!(
+                "PATH -> {}",
+                super::forge_view::shorten_path_display(&model.target_path, 38)
+            );
+            return;
+        }
+        _ => {}
+    }
+    model.path_picker = Some(picker);
+}
+
+fn handle_core_tab_key(
+    bs: &mut BridgeState,
+    cursor: &mut usize,
+    drilled: &mut Option<CoreFolder>,
+    bridge: &LoadoutBridge,
+    code: KeyCode,
+    status_msg: &mut String,
+) {
+    let cur = *cursor;
+    match *drilled {
+        None => {
+            let folders = super::forge_view::core_folders(bs);
+            let Some(&folder) = folders.get(cur) else {
+                return;
+            };
+            match code {
+                KeyCode::Enter | KeyCode::Right => {
+                    *drilled = Some(folder);
+                    *cursor = 0;
+                }
+                KeyCode::Char(' ') => match folder {
+                    CoreFolder::CoreGroup(i) => {
+                        bs.toggle_core_group(i);
+                    }
+                    CoreFolder::Pack(pk) => {
+                        bs.toggle_pack(pk);
+                    }
+                    CoreFolder::Rules | CoreFolder::Builds => {
+                        *drilled = Some(folder);
+                        *cursor = 0;
+                    }
+                },
+                _ => {}
+            }
+        }
+        Some(folder) => {
+            if matches!(code, KeyCode::Left | KeyCode::Backspace | KeyCode::Esc) {
+                let back_idx = super::forge_view::core_folders(bs)
+                    .iter()
+                    .position(|f| *f == folder)
+                    .unwrap_or(0);
+                *drilled = None;
+                *cursor = back_idx;
+                return;
+            }
+            match folder {
+                CoreFolder::CoreGroup(gi)
+                    if matches!(code, KeyCode::Char(' ') | KeyCode::Enter) =>
+                {
+                    if let Some((n, b)) = bs
+                        .core_groups
+                        .get(gi)
+                        .and_then(|g| g.skills.get(cur))
+                        .map(|s| (s.name.clone(), s.branch.clone()))
+                    {
+                        bs.toggle_skill(&n, &b);
+                    }
+                }
+                CoreFolder::Pack(pk) => {
+                    if code == KeyCode::Char('p') {
+                        bs.toggle_pack(pk);
+                    } else if matches!(code, KeyCode::Char(' ') | KeyCode::Enter) {
+                        if let Some((n, b)) = bs
+                            .packs
+                            .get(pk)
+                            .and_then(|p| p.skills.get(cur))
+                            .map(|s| (s.name.clone(), s.branch.clone()))
+                        {
+                            bs.toggle_skill(&n, &b);
+                        }
+                    }
+                }
+                CoreFolder::Rules if matches!(code, KeyCode::Char(' ') | KeyCode::Enter) => {
+                    if let Some(k) = bs.rule_defs.get(cur).map(|r| r.key.clone()) {
+                        bs.toggle_rule(&k);
+                    }
+                }
+                CoreFolder::Builds if matches!(code, KeyCode::Enter | KeyCode::Char(' ')) => {
+                    if let Some(pid) = bs.presets.get(cur).map(|p| p.id.clone()) {
+                        match bridge.fetch_state(Some(&bs.loadout.adapter), Some(&pid)) {
+                            Ok(mut ns) => {
+                                ns.target = bs.target.clone();
+                                *bs = ns;
+                                *status_msg = format!("PRESET: {pid}");
+                            }
+                            Err(e) => *status_msg = format!("PRESET ERROR: {e}"),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn handle_shortcut_recorder_key(model: &mut UiModel, key: KeyEvent) {
+    let Some(mut rec) = model.shortcut_recorder.take() else {
+        return;
+    };
+    match rec.feed_key(key) {
+        RecordStep::Continue => {
+            model.shortcut_recorder = Some(rec);
+        }
+        RecordStep::Cancel => {
+            model.shortcut_recorder = None;
+            model.status_msg = "SHORTCUT EDIT CANCELLED".into();
+        }
+        RecordStep::Commit(binding) => {
+            let disp = binding.display();
+            let conflict = model.shortcuts.set_binding(rec.action, binding);
+            model.config.shortcuts = model.shortcuts.export_overrides();
+            save_cfg(&model.config);
+            model.shortcut_recorder = None;
+            model.status_msg = match conflict {
+                Some(other) => {
+                    format!(
+                        "SAVED {} = {disp} (swapped {})",
+                        rec.action.id(),
+                        other.id()
+                    )
+                }
+                None => format!("SAVED {} = {disp}", rec.action.id()),
+            };
+        }
+    }
+}
+
+fn handle_settings_key(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    rt: &RuntimeState,
+    key: KeyEvent,
+) -> bool {
+    if model.settings_tab == SettingsTab::Models && model.models_assign_role.is_some() {
+        if model.models_search.is_some() {
+            handle_models_search_key(model, rt, key);
+            return false;
+        }
+        if model.custom_model_input.is_some() {
+            handle_custom_model_key(model, key);
+            return false;
+        }
+    }
+    match key.code {
+        KeyCode::Char('q') => return true,
+        KeyCode::Tab => {
+            let all = SettingsTab::all();
+            model.settings_tab = all[(all
+                .iter()
+                .position(|t| *t == model.settings_tab)
+                .unwrap_or(0)
+                + 1)
+                % all.len()];
+            (model.settings_cursor, model.settings_drilled) = (0, None);
+            model.models_assign_role = None;
+            model.models_search = None;
+            model.custom_model_input = None;
+        }
+        KeyCode::Char(c @ '1'..='4') => {
+            (
+                model.settings_tab,
+                model.settings_cursor,
+                model.settings_drilled,
+            ) = (SettingsTab::all()[(c as usize) - ('1' as usize)], 0, None);
+            model.models_assign_role = None;
+            model.models_search = None;
+            model.custom_model_input = None;
+        }
+        _ if model.settings_tab == SettingsTab::Models => {
+            if model.models_assign_role.is_some() {
+                return handle_models_picker_key(model, rt, key);
+            }
+            if key.code == KeyCode::Char('a') {
+                apply_current_project_settings(model, rt, memory);
+            } else {
+                handle_models_role_list_key(model, rt, key);
+            }
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            model.settings_cursor = model.settings_cursor.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            let n = settings_item_count(model);
+            if n > 0 {
+                model.settings_cursor = (model.settings_cursor + 1).min(n - 1);
+            }
+        }
+        KeyCode::Char('a') => apply_current_project_settings(model, rt, memory),
+        _ => apply_settings_tab_action(model, rt, key.code),
+    }
+    false
+}
+
+fn apply_settings_tab_action(model: &mut UiModel, rt: &RuntimeState, code: KeyCode) {
+    let cur = model.settings_cursor;
+    match model.settings_tab {
+        SettingsTab::Core => {
+            let cur_bridge = LoadoutBridge::new(rt.kit_root.clone(), rt.workspace.clone());
+            handle_core_tab_key(
+                &mut model.bridge_state,
+                &mut model.settings_cursor,
+                &mut model.settings_drilled,
+                &cur_bridge,
+                code,
+                &mut model.status_msg,
+            );
+            set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+            model.context_tokens = model.bridge_state.live_startup_tokens();
+        }
+        SettingsTab::Ctx => {
+            if cur == 0 {
+                if code == KeyCode::Enter {
+                    open_theme_picker(model);
+                } else if matches!(code, KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')) {
+                    let delta = if code == KeyCode::Left { -1 } else { 1 };
+                    let preset = super::theme::cycle_theme_from(&model.config.theme, delta);
+                    model.config.theme = preset.id.to_string();
+                    save_cfg(&model.config);
+                    model.status_msg = format!("THEME -> {} ({})", preset.id, preset.name);
+                }
+            } else if matches!(
+                code,
+                KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') | KeyCode::Enter
+            ) {
+                if let Some(k) = model
+                    .bridge_state
+                    .context_defs
+                    .get(cur - 1)
+                    .map(|c| c.key.clone())
+                {
+                    model
+                        .bridge_state
+                        .cycle_context_value(&k, if code == KeyCode::Left { -1 } else { 1 });
+                    if k == "m_agi_idle_timeout_secs" {
+                        set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+                    }
+                }
+            }
+        }
+        SettingsTab::Shortcuts => {
+            let actions = ChatAction::all();
+            let Some(&action) = actions.get(cur) else {
+                return;
+            };
+            match code {
+                KeyCode::Enter => {
+                    model.shortcut_recorder = Some(ShortcutRecorder::new(action));
+                    model.status_msg =
+                        format!("EDIT SHORTCUT: {} (до 3 кнопок)", action.label_ru());
+                }
+                KeyCode::Char('r') => {
+                    model.shortcuts.reset_action(action);
+                    model.config.shortcuts = model.shortcuts.export_overrides();
+                    save_cfg(&model.config);
+                    model.status_msg = format!(
+                        "RESET {} -> {}",
+                        action.id(),
+                        action.default_binding().display()
+                    );
+                }
+                KeyCode::Char('R') => {
+                    model.shortcuts.reset_all();
+                    model.config.shortcuts.clear();
+                    save_cfg(&model.config);
+                    model.status_msg = "ALL SHORTCUTS RESET TO DEFAULTS".into();
+                }
+                _ => {}
+            }
+        }
+        SettingsTab::Models => {}
+    }
+}
+
+fn handle_exp_harness_key(
+    model: &mut UiModel,
+    bridge: &mut LoadoutBridge,
+    memory: &MemoryStore,
+    key: KeyEvent,
+) -> bool {
+    if model.path_picker.is_some() {
+        handle_path_picker_key(model, bridge, key);
+        return false;
+    }
+    match key.code {
+        KeyCode::Char('q') => return true,
+        KeyCode::Tab => {
+            let all = ExpHarnessTab::all();
+            model.exp_tab =
+                all[(all.iter().position(|t| *t == model.exp_tab).unwrap_or(0) + 1) % all.len()];
+            (model.exp_cursor, model.exp_drilled) = (0, None);
+            if model.exp_tab == ExpHarnessTab::Show {
+                model.show_preview = bridge.preview(&model.exp_state).ok();
+            }
+        }
+        KeyCode::Char(c @ '1'..='3') => {
+            (model.exp_tab, model.exp_cursor, model.exp_drilled) =
+                (ExpHarnessTab::all()[(c as usize) - ('1' as usize)], 0, None);
+            if model.exp_tab == ExpHarnessTab::Show {
+                model.show_preview = bridge.preview(&model.exp_state).ok();
+            }
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            model.exp_cursor = model.exp_cursor.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            let n = exp_item_count(model);
+            if n > 0 {
+                model.exp_cursor = (model.exp_cursor + 1).min(n - 1);
+            }
+        }
+        KeyCode::Char('a') => apply_harness_to_target(model, bridge, memory),
+        _ => apply_exp_harness_tab_action(model, bridge, memory, key.code),
+    }
+    false
+}
+
+fn apply_exp_harness_tab_action(
+    model: &mut UiModel,
+    bridge: &LoadoutBridge,
+    memory: &MemoryStore,
+    code: KeyCode,
+) {
+    let cur = model.exp_cursor;
+    match model.exp_tab {
+        ExpHarnessTab::Core => {
+            handle_core_tab_key(
+                &mut model.exp_state,
+                &mut model.exp_cursor,
+                &mut model.exp_drilled,
+                bridge,
+                code,
+                &mut model.status_msg,
+            );
+        }
+        ExpHarnessTab::Target => {
+            if cur == 0 {
+                if matches!(code, KeyCode::Enter | KeyCode::Char(' ')) {
+                    open_path_picker(model);
+                }
+            } else if cur == 1 {
+                if matches!(
+                    code,
+                    KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') | KeyCode::Enter
+                ) {
+                    let delta = if code == KeyCode::Left { -1 } else { 1 };
+                    let next = model.exp_state.cycle_adapter(delta);
+                    model.status_msg = format!("TARGET CLI -> {next}");
+                }
+            } else if matches!(
+                code,
+                KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') | KeyCode::Enter
+            ) {
+                if let Some(k) = model
+                    .exp_state
+                    .context_defs
+                    .get(cur - 2)
+                    .map(|c| c.key.clone())
+                {
+                    model
+                        .exp_state
+                        .cycle_context_value(&k, if code == KeyCode::Left { -1 } else { 1 });
+                }
+            }
+        }
+        ExpHarnessTab::Show => match code {
+            KeyCode::Char('r') => {
+                model.show_preview = bridge.preview(&model.exp_state).ok();
+                model.status_msg = "PREVIEW REFRESHED".into();
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                if cur == 1 {
+                    model.exp_tab = ExpHarnessTab::Target;
+                    model.exp_cursor = 0;
+                    open_path_picker(model);
+                } else if cur == 2 {
+                    let next = model.exp_state.cycle_adapter(1);
+                    model.show_preview = bridge.preview(&model.exp_state).ok();
+                    model.status_msg = format!("TARGET CLI -> {next}");
+                } else {
+                    apply_harness_to_target(model, bridge, memory);
+                }
+            }
+            _ => {}
+        },
+    }
+}
+
+fn save_cfg(cfg: &AppConfig) {
+    if let Some(p) = AppConfig::default_config_path() {
+        let _ = cfg.save_to_path(&p);
+    }
+}
+
+fn open_head_model_picker(model: &mut UiModel) {
+    model.screen = ActiveScreen::Settings;
+    model.settings_tab = SettingsTab::Models;
+    model.settings_role_cursor = 0;
+    model.models_assign_role = Some(OrchestrationRole::Head);
+    model.models_nav = ModelsNav::Folders;
+    model.models_cursor = 0;
+    model.models_search = None;
+    model.custom_model_input = None;
+    model.status_msg = "MODELS // ВЫБОР МОДЕЛИ ДЛЯ HEAD".into();
+}
+
+/// Refreshes local provider state and triggers a non-blocking live model catalog sync.
+fn trigger_live_model_sync(model: &mut UiModel, rt: &RuntimeState) {
+    model.providers = discover_providers(&model.config);
+    super::spawn_live_model_sync(model.config.clone(), rt.bg_tx.clone());
+    model.status_msg = "SYNCING LIVE MODELS (API · CLI · REGISTRY)...".into();
+}
+
+fn assign_role_model(
+    model: &mut UiModel,
+    role: OrchestrationRole,
+    provider_id: &str,
+    model_name: &str,
+) {
+    let spec = format!("{provider_id}@{model_name}");
+    if role == OrchestrationRole::Head {
+        model.config.select_provider_model(provider_id, model_name);
+        model.config.set_role_spec(OrchestrationRole::Head, &spec);
+        model.providers = discover_providers(&model.config);
+    } else {
+        model.config.set_role_spec(role, &spec);
+        match role {
+            OrchestrationRole::Melchior => {
+                model.council_cols[0].provider_id = provider_id.to_string();
+                model.council_cols[0].model = model_name.to_string();
+            }
+            OrchestrationRole::Balthasar => {
+                model.council_cols[1].provider_id = provider_id.to_string();
+                model.council_cols[1].model = model_name.to_string();
+            }
+            OrchestrationRole::Casper => {
+                model.council_cols[2].provider_id = provider_id.to_string();
+                model.council_cols[2].model = model_name.to_string();
+            }
+            _ => {}
+        }
+    }
+    save_cfg(&model.config);
+    model.status_msg = format!("{} -> {provider_id} ({model_name})", role.label());
+    if let Some(pos) = OrchestrationRole::ALL.iter().position(|&r| r == role) {
+        model.settings_role_cursor = pos;
+    }
+    model.models_assign_role = None;
+    model.models_search = None;
+    model.custom_model_input = None;
+    model.models_cursor = 0;
+}
+
+fn exit_models_picker_to_roles(model: &mut UiModel) {
+    if let Some(role) = model.models_assign_role {
+        if let Some(pos) = OrchestrationRole::ALL.iter().position(|&r| r == role) {
+            model.settings_role_cursor = pos;
+        }
+    }
+    model.models_assign_role = None;
+    model.models_search = None;
+    model.custom_model_input = None;
+    model.models_cursor = 0;
+}
+
+fn handle_models_role_list_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) {
+    let max_idx = OrchestrationRole::ALL.len() - 1;
+    match key.code {
+        KeyCode::Up | KeyCode::Char('k') => {
+            model.settings_role_cursor = model.settings_role_cursor.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            model.settings_role_cursor = (model.settings_role_cursor + 1).min(max_idx);
+        }
+        KeyCode::Enter | KeyCode::Right => {
+            let role = OrchestrationRole::ALL[model.settings_role_cursor.min(max_idx)];
+            model.models_assign_role = Some(role);
+            model.models_nav = ModelsNav::Folders;
+            model.models_cursor = 0;
+            model.models_search = None;
+            model.custom_model_input = None;
+            model.status_msg = format!("ВЫБОР МОДЕЛИ ДЛЯ {}", role.label());
+        }
+        KeyCode::Backspace | KeyCode::Delete => {
+            let role = OrchestrationRole::ALL[model.settings_role_cursor.min(max_idx)];
+            if matches!(
+                role,
+                OrchestrationRole::Orchestrator
+                    | OrchestrationRole::Scout
+                    | OrchestrationRole::Developer
+                    | OrchestrationRole::Checker
+                    | OrchestrationRole::Reviewer
+            ) {
+                model.config.set_role_spec(role, "");
+                save_cfg(&model.config);
+                model.status_msg = format!("{} -> (= HEAD)", role.label());
+            } else {
+                model.status_msg = format!("{} задаётся явно (не наследует от HEAD)", role.label());
+            }
+        }
+        KeyCode::Char('r' | 'к' | 'К') => trigger_live_model_sync(model, rt),
+        _ => {}
+    }
+}
+
+fn handle_models_search_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) {
+    let role = model.models_assign_role.unwrap_or(OrchestrationRole::Head);
+    let query = model.models_search.clone().unwrap_or_default();
+    let hits = model.search_models_in_scope(&query);
+    let has_custom_row = matches!(model.models_nav, ModelsNav::ProviderModels { .. })
+        && !query.trim().is_empty()
+        && !hits
+            .iter()
+            .any(|h| h.model.eq_ignore_ascii_case(query.trim()));
+    let total_rows = hits.len() + usize::from(has_custom_row);
+
+    match (key.code, key.modifiers) {
+        (KeyCode::Esc, _) => {
+            model.models_search = None;
+            model.models_cursor = 0;
+        }
+        (KeyCode::Up, _) => {
+            model.models_cursor = model.models_cursor.saturating_sub(1);
+        }
+        (KeyCode::Down, _) => {
+            if total_rows > 0 {
+                model.models_cursor = (model.models_cursor + 1).min(total_rows - 1);
+            }
+        }
+        (KeyCode::Tab | KeyCode::Right, _) => {
+            let sel = model.models_cursor.min(hits.len().saturating_sub(1));
+            if let Some(hit) = hits.get(sel) {
+                if let Some(comp) = super::state::compute_ghost_completion(&query, &hit.model) {
+                    model.models_search = Some(comp);
+                    model.models_cursor = 0;
+                }
+            }
+        }
+        (KeyCode::Backspace, _) => {
+            if let Some(q) = model.models_search.as_mut() {
+                q.pop();
+            }
+            model.models_cursor = 0;
+        }
+        (KeyCode::Char('u' | 'г' | 'Г'), mods) | (KeyCode::Delete, mods)
+            if mods.contains(KeyModifiers::CONTROL) =>
+        {
+            if let Some(q) = model.models_search.as_mut() {
+                q.clear();
+            }
+            model.models_cursor = 0;
+        }
+        (KeyCode::Char('r' | 'к' | 'К'), mods) if mods.contains(KeyModifiers::CONTROL) => {
+            trigger_live_model_sync(model, rt);
+        }
+        (KeyCode::Enter, _) => {
+            if model.models_cursor < hits.len() {
+                let hit = &hits[model.models_cursor];
+                assign_role_model(model, role, &hit.provider_id, &hit.model);
+            } else if has_custom_row {
+                if let ModelsNav::ProviderModels { provider_id, .. } = model.models_nav.clone() {
+                    let entered = query.trim().to_string();
+                    assign_role_model(model, role, &provider_id, &entered);
+                }
+            }
+        }
+        (KeyCode::Char(c), mods) if !mods.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
+            if let Some(q) = model.models_search.as_mut() {
+                q.push(c);
+            }
+            model.models_cursor = 0;
+        }
+        _ => {}
+    }
+}
+
+fn handle_custom_model_key(model: &mut UiModel, key: KeyEvent) {
+    let role = model.models_assign_role.unwrap_or(OrchestrationRole::Head);
+    let ModelsNav::ProviderModels { provider_id, .. } = model.models_nav.clone() else {
+        if matches!(key.code, KeyCode::Esc) {
+            model.custom_model_input = None;
+            model.models_cursor = 0;
+        }
+        return;
+    };
+    let buf_str = model.custom_model_input.clone().unwrap_or_default();
+    let filtered = model.filtered_models_for_provider(&provider_id, &buf_str);
+    let trimmed = buf_str.trim();
+    let has_custom_row =
+        !trimmed.is_empty() && !filtered.iter().any(|m| m.eq_ignore_ascii_case(trimmed));
+    let total_rows = filtered.len() + usize::from(has_custom_row || trimmed.is_empty());
+
+    match key.code {
+        KeyCode::Esc => {
+            model.custom_model_input = None;
+            model.models_cursor = 0;
+        }
+        KeyCode::Up => {
+            model.models_cursor = model.models_cursor.saturating_sub(1);
+        }
+        KeyCode::Down => {
+            if total_rows > 0 {
+                model.models_cursor = (model.models_cursor + 1).min(total_rows - 1);
+            }
+        }
+        KeyCode::Tab | KeyCode::Right => {
+            let sel = model.models_cursor.min(filtered.len().saturating_sub(1));
+            if let Some(best) = filtered.get(sel) {
+                if let Some(comp) = super::state::compute_ghost_completion(&buf_str, best) {
+                    model.custom_model_input = Some(comp);
+                    model.models_cursor = 0;
+                }
+            }
+        }
+        KeyCode::Backspace => {
+            if let Some(buf) = model.custom_model_input.as_mut() {
+                buf.pop();
+            }
+            model.models_cursor = 0;
+        }
+        KeyCode::Enter => {
+            let chosen = if model.models_cursor < filtered.len() {
+                filtered[model.models_cursor].clone()
+            } else {
+                trimmed.to_string()
+            };
+            if !chosen.is_empty() {
+                assign_role_model(model, role, &provider_id, &chosen);
+            } else {
+                model.custom_model_input = None;
+                model.models_cursor = 0;
+            }
+        }
+        KeyCode::Char(c)
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+        {
+            if let Some(buf) = model.custom_model_input.as_mut() {
+                buf.push(c);
+            }
+            model.models_cursor = 0;
+        }
+        _ => {}
+    }
+}
+
+fn handle_models_picker_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) -> bool {
+    let role = model.models_assign_role.unwrap_or(OrchestrationRole::Head);
+    if matches!(key.code, KeyCode::Char('/'))
+        || (matches!(key.code, KeyCode::Char('f' | 'F' | 'а' | 'А'))
+            && key.modifiers.contains(KeyModifiers::CONTROL))
+    {
+        model.models_search = Some(String::new());
+        model.models_cursor = 0;
+        return false;
+    }
+    if matches!(key.code, KeyCode::Char('r' | 'к' | 'К')) {
+        trigger_live_model_sync(model, rt);
+        return false;
+    }
+
+    match model.models_nav.clone() {
+        ModelsNav::Folders => {
+            let defs = super::state::model_folder_defs();
+            match key.code {
+                KeyCode::Left | KeyCode::Esc => exit_models_picker_to_roles(model),
+                KeyCode::Up | KeyCode::Char('k') => {
+                    model.models_cursor = model.models_cursor.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    model.models_cursor = (model.models_cursor + 1).min(defs.len() - 1);
+                }
+                KeyCode::Enter | KeyCode::Right => {
+                    let idx = model.models_cursor.min(defs.len() - 1);
+                    model.models_nav = ModelsNav::Providers(defs[idx].0);
+                    model.models_cursor = 0;
+                }
+                _ => {}
+            }
+        }
+        ModelsNav::Providers(cat) => {
+            let indices: Vec<usize> = model
+                .providers
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.profile.category == cat)
+                .map(|(i, _)| i)
+                .collect();
+            match key.code {
+                KeyCode::Left | KeyCode::Backspace | KeyCode::Esc => {
+                    let folder_idx = super::state::model_folder_defs()
+                        .iter()
+                        .position(|(c, _, _)| *c == cat)
+                        .unwrap_or(0);
+                    model.models_nav = ModelsNav::Folders;
+                    model.models_cursor = folder_idx;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    model.models_cursor = model.models_cursor.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') if !indices.is_empty() => {
+                    model.models_cursor = (model.models_cursor + 1).min(indices.len() - 1);
+                }
+                KeyCode::Enter | KeyCode::Right if !indices.is_empty() => {
+                    let idx = indices[model.models_cursor.min(indices.len() - 1)];
+                    let provider_id = model.providers[idx].profile.id.clone();
+                    model.models_nav = ModelsNav::ProviderModels {
+                        category: cat,
+                        provider_id,
+                    };
+                    model.models_cursor = 0;
+                }
+                _ => {}
+            }
+        }
+        ModelsNav::ProviderModels {
+            category,
+            provider_id,
+        } => {
+            let models: Vec<String> = model
+                .config
+                .provider(&provider_id)
+                .or_else(|| {
+                    model
+                        .providers
+                        .iter()
+                        .find(|st| st.profile.id == provider_id)
+                        .map(|st| &st.profile)
+                })
+                .map(|p| p.available_models.clone())
+                .unwrap_or_default();
+            let total_rows = models.len() + 1;
+            match key.code {
+                KeyCode::Left | KeyCode::Backspace | KeyCode::Esc => {
+                    model.models_nav = ModelsNav::Providers(category);
+                    model.models_cursor = 0;
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    model.models_cursor = model.models_cursor.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    model.models_cursor = (model.models_cursor + 1).min(total_rows - 1);
+                }
+                KeyCode::Char('i' | 'ш' | 'Ш') => {
+                    model.custom_model_input = Some(String::new());
+                    model.models_cursor = 0;
+                }
+                KeyCode::Enter => {
+                    if model.models_cursor >= models.len() {
+                        model.custom_model_input = Some(String::new());
+                        model.models_cursor = 0;
+                    } else {
+                        let m = models[model.models_cursor].clone();
+                        assign_role_model(model, role, &provider_id, &m);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+fn handle_guide_key(model: &mut UiModel, key: KeyEvent) -> bool {
+    let max_chapter = super::guide_view::guide_chapter_count().saturating_sub(1);
+    match key.code {
+        KeyCode::Char('q') => return true,
+        KeyCode::Esc => model.screen = ActiveScreen::Chat,
+        KeyCode::Up | KeyCode::Char('k') => {
+            model.guide_chapter = model.guide_chapter.saturating_sub(1);
+            model.guide_scroll = 0;
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            if model.guide_chapter < max_chapter {
+                model.guide_chapter += 1;
+                model.guide_scroll = 0;
+            }
+        }
+        KeyCode::PageUp | KeyCode::Left => {
+            model.guide_scroll = model.guide_scroll.saturating_sub(6);
+        }
+        KeyCode::PageDown | KeyCode::Right => {
+            model.guide_scroll = model.guide_scroll.saturating_add(6);
+        }
+        _ => {}
+    }
+    false
+}

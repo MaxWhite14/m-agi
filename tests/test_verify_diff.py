@@ -334,6 +334,48 @@ class TestVerifyDiff(unittest.TestCase):
         allowed = _run_verify(self.repo, "--allow-suppressions")
         self.assertEqual(allowed.returncode, 0, allowed.stdout)
 
+    def test_extensionless_nul_binary_flagged_and_bypassable(self):
+        binary = self.repo / "bin" / "compiled_tool"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(b"\x7fELF\x00\x01\x02\x03compiled")
+
+        flagged_wt = _run_verify(self.repo, "--json")
+        self.assertEqual(flagged_wt.returncode, 1, flagged_wt.stdout)
+        wt_v = json.loads(flagged_wt.stdout)["violations"]
+        self.assertEqual(len(wt_v), 1, wt_v)
+        self.assertEqual(wt_v[0]["check"], "unexpected-artifact")
+        self.assertEqual(wt_v[0]["file"], "bin/compiled_tool")
+
+        self.assertEqual(_run_verify(self.repo, "--allow-artifacts").returncode, 0)
+
+        _git(self.repo, "add", "bin/compiled_tool")
+        flagged_st = _run_verify(self.repo, "--staged", "--json")
+        self.assertEqual(flagged_st.returncode, 1, flagged_st.stdout)
+        st_v = json.loads(flagged_st.stdout)["violations"]
+        self.assertEqual(len(st_v), 1, st_v)
+        self.assertEqual(st_v[0]["check"], "unexpected-artifact")
+        self.assertEqual(st_v[0]["file"], "bin/compiled_tool")
+
+        self.assertEqual(_run_verify(self.repo, "--staged", "--allow-artifacts").returncode, 0)
+
+    def test_small_nul_binary_fixture_permitted_and_oversized_rejected(self):
+        fixture = self.repo / "tests" / "fixtures" / "sample.bin"
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.write_bytes(b"\x7fELF\x00" + b"\x01" * 1024)
+
+        self.assertEqual(_run_verify(self.repo).returncode, 0)
+        _git(self.repo, "add", "tests/fixtures/sample.bin")
+        self.assertEqual(_run_verify(self.repo, "--staged").returncode, 0)
+
+        oversized = self.repo / "tests" / "fixtures" / "oversized.bin"
+        oversized.write_bytes(b"\x00" * (64 * 1024 + 1))
+        flagged = _run_verify(self.repo, "--json")
+        self.assertEqual(flagged.returncode, 1, flagged.stdout)
+        violations = json.loads(flagged.stdout)["violations"]
+        self.assertEqual(len(violations), 1, violations)
+        self.assertEqual(violations[0]["check"], "unexpected-artifact")
+        self.assertEqual(violations[0]["file"], "tests/fixtures/oversized.bin")
+
 
 if __name__ == "__main__":
     unittest.main()

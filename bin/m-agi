@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Executable terminal launcher for the my_workflow Tactical Loadout TUI."""
+"""Native M-AGI launcher: execs compiled Rust target/release/m-agi (fallback: kit/tui.py)."""
 import importlib.util
+import os
 import sys
 from pathlib import Path
 
@@ -8,7 +9,13 @@ sys.dont_write_bytecode = True
 
 
 def _run():
-    tui_path = Path(__file__).resolve().parent.parent / "kit" / "tui.py"
+    kit_root = Path(__file__).resolve().parent.parent
+    os.environ.setdefault("M_AGI_KIT_ROOT", str(kit_root))
+    native = kit_root / "target" / "release" / "m-agi"
+    if native.is_file() and os.access(native, os.X_OK):
+        os.execv(str(native), [str(native), *sys.argv[1:]])
+
+    tui_path = kit_root / "kit" / "tui.py"
     spec = importlib.util.spec_from_file_location("kit_tui", tui_path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules["kit_tui"] = mod

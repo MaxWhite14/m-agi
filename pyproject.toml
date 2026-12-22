@@ -1,5 +1,5 @@
 [project]
-name = "my_workflow"
+name = "m-agi"
 version = "2.8.0"
 description = "Portable workflow kit for coding agents: verified done criteria, minimal sufficient checks, memory and a head-of-swarm delegation policy."
 readme = "README.md"

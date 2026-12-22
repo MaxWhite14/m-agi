@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = KIT_ROOT / "codex_workflow" / "scripts_folder" / "detect_stack.py"
+SCRIPT = KIT_ROOT / "adapters" / "codex" / "scripts_folder" / "detect_stack.py"
 
 
 class DetectStack(unittest.TestCase):
@@ -44,14 +44,13 @@ class DetectStack(unittest.TestCase):
         self.assertTrue(self.run_in(["compose.yml"])["docker"])
 
     def test_reads_the_working_directory_not_the_kit(self):
-        # The kit itself ships pyproject.toml and nothing else, so a run from the
-        # kit root reports python and nothing more. Any other stack here would mean
-        # the script is reading something other than the working directory.
+        # The kit root ships pyproject.toml and Cargo.toml (for crates/m-agi), so a
+        # run from KIT_ROOT reports python and rust without leaking into temp dirs.
         result = subprocess.run([sys.executable, "-B", str(SCRIPT)], cwd=KIT_ROOT,
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         detected = json.loads(result.stdout)
-        self.assertEqual({k for k, v in detected.items() if v}, {"python"})
+        self.assertEqual({k for k, v in detected.items() if v}, {"python", "rust"})
 
 
 if __name__ == "__main__":

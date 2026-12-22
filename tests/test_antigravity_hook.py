@@ -11,7 +11,7 @@ from unittest import mock
 
 from helpers import KIT_ROOT, load_module
 
-HOOK_DIR = KIT_ROOT / "antigravity_workflow" / "hooks_folder"
+HOOK_DIR = KIT_ROOT / "adapters" / "antigravity" / "hooks_folder"
 GUARD_PATH = HOOK_DIR / "precommit_guard.py"
 CONFIG_PATH = HOOK_DIR / "hooks.example.json"
 guard = load_module(GUARD_PATH, "antigravity_precommit_guard")

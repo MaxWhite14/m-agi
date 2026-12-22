@@ -6,7 +6,7 @@ this kit does not call models. What can be checked without one is what actually
 breaks when a skill is edited:
 
   trigger   — does the request name the right skill? Checked against the routing
-              table in SCENARIOS.md and the description in SKILL.md, because a
+              table in docs/SCENARIOS.md and the description in SKILL.md, because a
               description that does not mention the case cannot trigger it.
   contains  — does SKILL.md still carry the lines the skill is supposed to have?
               Catches an edit that deletes a rule.

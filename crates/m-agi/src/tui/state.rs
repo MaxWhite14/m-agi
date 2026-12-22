@@ -1,0 +1,1360 @@
+//! Shared TUI application state and outer Evangelion HUD frame rendering.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Color;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use ratatui::Frame;
+
+use crate::config::{AppConfig, OrchestrationRole};
+use crate::loadout_bridge::{ApplyReport, BridgeState};
+use crate::media::DEFAULT_IMAGE_PROMPT;
+use crate::memory::{RecallHit, EVOLVE_SIGNAL_THRESHOLD};
+use crate::provider::ProviderStatus;
+use crate::{
+    ActivityEvent, EvolutionGeneration, FailureSignal, GenerationStatus, ImageAttachment,
+    MagiNodeRole, NodeDecision, PlanStep, ProviderCategory, SubagentTrace,
+};
+
+use super::shortcuts::{KeyStroke, ShortcutMap, ShortcutRecorder};
+use super::theme::{self, ThemePalette, ThemePickerState};
+
+/// Top-level interactive screen tabs in the M-AGI HUD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveScreen {
+    Chat,
+    Council,
+    Settings,
+    Guide,
+    Evolve,
+    ExpHarness,
+}
+
+impl ActiveScreen {
+    /// Returns all six HUD screens in F-key order.
+    pub const fn all() -> [Self; 6] {
+        [
+            Self::Chat,
+            Self::Council,
+            Self::Settings,
+            Self::Guide,
+            Self::Evolve,
+            Self::ExpHarness,
+        ]
+    }
+    /// Returns zero-based tab index.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+    /// Returns compact tab label rendered in the HUD chrome.
+    pub const fn label(self) -> &'static str {
+        [
+            "1:CHAT",
+            "2:MAGI",
+            "3:SETTINGS",
+            "4:GUIDE",
+            "5:EVOLVE",
+            "6:EXP.HARNESS",
+        ][self as usize]
+    }
+}
+
+/// Inline text-entry modal state on `5:EVOLVE` (direct edit, custom goal, or child fork).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EvolveInputMode {
+    /// `[e]` Edit selected generation's payload text (re-vetted by constitutional gates).
+    EditPayload { gen_id: i64, buffer: String },
+    /// `[g]` Run evolution loop (`[1..5] <goal>`).
+    RunGoal { buffer: String },
+    /// `[f]` Fork a new child generation from `parent_id` with a refinement instruction.
+    ForkChild { parent_id: i64, buffer: String },
+}
+
+/// Top-level folder on `5:EVOLVE` (`1) Accepted`, `2) Reversed`, `3) Awaiting`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvolveFolder {
+    Accepted,
+    Reversed,
+    Awaiting,
+}
+
+impl EvolveFolder {
+    pub const ALL: [Self; 3] = [Self::Accepted, Self::Reversed, Self::Awaiting];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Accepted => "Accepted",
+            Self::Reversed => "Reversed",
+            Self::Awaiting => "Awaiting",
+        }
+    }
+
+    pub const fn subtitle_ru(self) -> &'static str {
+        match self {
+            Self::Accepted => "Применённые правки (влиты в скиллы и проект)",
+            Self::Reversed => "Откатанные и отменённые правки",
+            Self::Awaiting => "Ожидают решения (не применены и не откатаны)",
+        }
+    }
+
+    pub const fn for_status(st: crate::GenerationStatus) -> Self {
+        match st {
+            crate::GenerationStatus::Active => Self::Accepted,
+            crate::GenerationStatus::PendingApproval => Self::Awaiting,
+            crate::GenerationStatus::RolledBack
+            | crate::GenerationStatus::Inactive
+            | crate::GenerationStatus::Rejected => Self::Reversed,
+        }
+    }
+}
+
+/// Action confirmed via `YES / NO` popup and animated to `DONE` on `5:EVOLVE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvolveFixAction {
+    Apply,
+    Reverse,
+}
+
+/// Context confirmation modal (`Apply evolved fix? YES NO` / `Reverse evolved fix? YES NO`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvolveConfirmModal {
+    pub action: EvolveFixAction,
+    pub gen_id: i64,
+    pub short_title: String,
+    pub choice_yes: bool,
+}
+
+/// Progress animation modal culminating in `DONE` (green for Apply, red for Reverse).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvolveAnimModal {
+    pub action: EvolveFixAction,
+    pub short_title: String,
+    /// `1..=3`, where `3` renders `DONE`.
+    pub stage: u8,
+    /// Ticks elapsed while holding `stage == 3` before auto-close.
+    pub hold_ticks: u8,
+    pub error: Option<String>,
+}
+
+/// Three-level drill-down state for `3:SETTINGS -> 4:MODELS` (`Folders -> Providers -> ProviderModels`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelsNav {
+    Folders,
+    Providers(ProviderCategory),
+    ProviderModels {
+        category: ProviderCategory,
+        provider_id: String,
+    },
+}
+
+/// Ranked model/provider match used by `4:MODELS` live search and `[i]` autocomplete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelSearchHit {
+    pub provider_id: String,
+    pub provider_label: String,
+    pub category: ProviderCategory,
+    pub model: String,
+    pub ready: bool,
+    pub score: i32,
+}
+
+fn is_subsequence(needle: &str, haystack: &str) -> bool {
+    let mut hay_chars = haystack.chars();
+    for nc in needle.chars() {
+        if !hay_chars.any(|hc| hc == nc) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Scores a model/provider candidate against a whitespace-tokenized search query.
+pub fn score_model_query(
+    query: &str,
+    candidate_id: &str,
+    candidate_label: &str,
+    ready: bool,
+) -> Option<i32> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Some(if ready { 50 } else { 0 });
+    }
+    let id_low = candidate_id.to_lowercase();
+    let hay = format!("{id_low} {}", candidate_label.to_lowercase());
+    let tokens: Vec<&str> = q.split_whitespace().collect();
+    let single_subseq = tokens.len() == 1 && tokens[0].chars().count() >= 2;
+    let mut all_substr = true;
+    for tok in &tokens {
+        if hay.contains(tok) {
+            continue;
+        }
+        all_substr = false;
+        if !(single_subseq && is_subsequence(tok, &id_low)) {
+            return None;
+        }
+    }
+
+    let mut score: i32 = 0;
+    if id_low == q {
+        score += 1000;
+    }
+    if id_low.starts_with(&q) {
+        score += 600;
+    }
+    let after_at = id_low.split_once('@').map(|(_, m)| m);
+    let after_slash = id_low.rsplit_once('/').map(|(_, m)| m);
+    if after_at.is_some_and(|m| m.starts_with(&q)) || after_slash.is_some_and(|m| m.starts_with(&q))
+    {
+        score += 450;
+    }
+    if id_low.contains(&q) {
+        score += 250;
+    }
+    score += if all_substr { 120 } else { 40 };
+    if ready {
+        score += 80;
+    }
+    score -= candidate_id.len().min(60) as i32;
+    Some(score)
+}
+
+/// Returns the full `best_candidate` string to complete on `Tab` when it differs from `typed`.
+pub fn compute_ghost_completion(typed: &str, best_candidate: &str) -> Option<String> {
+    if best_candidate.is_empty() || best_candidate == typed {
+        None
+    } else {
+        Some(best_candidate.to_string())
+    }
+}
+
+/// Returns the inline ghost completion suffix (or ` → <best>`) for a typed query.
+pub fn ghost_hint_suffix(typed: &str, best: &str) -> String {
+    if typed.is_empty() || best.is_empty() || best == typed {
+        return String::new();
+    }
+    let typed_chars: Vec<char> = typed.chars().collect();
+    let best_chars: Vec<char> = best.chars().collect();
+    if typed_chars.len() < best_chars.len()
+        && typed_chars
+            .iter()
+            .zip(best_chars.iter())
+            .all(|(tc, bc)| tc.to_lowercase().eq(bc.to_lowercase()))
+    {
+        best_chars[typed_chars.len()..].iter().collect()
+    } else {
+        format!(" → {best}")
+    }
+}
+
+/// Static folder definitions for the top level of `4:MODELS`.
+pub const fn model_folder_defs() -> [(ProviderCategory, &'static str, &'static str); 3] {
+    [
+        (
+            ProviderCategory::SubscriptionCli,
+            "SUBSCRIPTIONS",
+            "Подписки CLI (agy, codex, zcode, claude, opencode, gemini, hermes)",
+        ),
+        (
+            ProviderCategory::ApiToken,
+            "API",
+            "Облачные API по ключам (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, GLM)",
+        ),
+        (
+            ProviderCategory::LocalModel,
+            "OFFLINE",
+            "Локальные серверы (Ollama, vLLM, NVIDIA Triton, llama.cpp)",
+        ),
+    ]
+}
+
+/// Returns the braille spinner glyph for animation frame `tick`.
+pub fn spinner_frame(tick: usize) -> &'static str {
+    ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10]
+}
+
+/// Live render state for one of the three MAGI consensus columns.
+#[derive(Debug, Clone)]
+pub struct CouncilColumnView {
+    pub role: MagiNodeRole,
+    pub provider_id: String,
+    pub model: String,
+    pub decision: NodeDecision,
+    pub output: String,
+    pub thinking: String,
+    pub activities: Vec<ActivityEvent>,
+}
+
+/// Four-stage canonical post-apply MAGI vote overlay state.
+#[derive(Debug, Clone)]
+pub struct ApplyModalState {
+    pub stage: u8,
+    pub conflict_count: usize,
+    pub summary: String,
+}
+
+/// Sub-tabs inside `F3 3:SETTINGS` (`1:CORE`, `2:CTX`, `3:SHORTCUTS`, `4:MODELS`) for the current project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    Core,
+    Ctx,
+    Shortcuts,
+    Models,
+}
+
+impl SettingsTab {
+    /// Returns all four SETTINGS sub-tabs in display order.
+    pub const fn all() -> [Self; 4] {
+        [Self::Core, Self::Ctx, Self::Shortcuts, Self::Models]
+    }
+    /// Returns compact sub-tab label.
+    pub const fn label(self) -> &'static str {
+        ["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS"][self as usize]
+    }
+}
+
+/// Sub-tabs inside `F6 6:EXP.HARNESS` (`1:CORE`, `2:TARGET`, `3:SHOW`) for external project export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpHarnessTab {
+    Core,
+    Target,
+    Show,
+}
+
+impl ExpHarnessTab {
+    /// Returns all three EXP.HARNESS sub-tabs in display order.
+    pub const fn all() -> [Self; 3] {
+        [Self::Core, Self::Target, Self::Show]
+    }
+    /// Returns compact sub-tab label.
+    pub const fn label(self) -> &'static str {
+        ["1:CORE", "2:TARGET", "3:SHOW"][self as usize]
+    }
+}
+
+/// Compatibility alias for the `6:EXP.HARNESS` sub-tab enum.
+pub type ForgeTab = ExpHarnessTab;
+
+/// Drillable folder item inside `1:CORE` (core groups, domain packs, rules, builds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreFolder {
+    CoreGroup(usize),
+    Pack(&'static str),
+    Rules,
+    Builds,
+}
+
+/// Interactive project folder selector modal state inside `6:EXP.HARNESS -> 2:TARGET`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathPickerState {
+    pub input: String,
+    pub subdirs: Vec<String>,
+    pub dir_cursor: usize,
+    pub error: Option<String>,
+}
+
+/// Minimum line count at which a pasted text block auto-collapses into `[PASTE_N]`.
+pub const LARGE_PASTE_MIN_LINES: usize = 5;
+/// Minimum character count at which a pasted text block auto-collapses into `[PASTE_N]`.
+pub const LARGE_PASTE_MIN_CHARS: usize = 240;
+
+/// Underlying data carried by a collapsible `[IMAGE_N]` or `[PASTE_N]` chip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChipPayload {
+    Image(ImageAttachment),
+    Paste {
+        text: String,
+        line_count: usize,
+        byte_len: usize,
+    },
+}
+
+/// Expandable/collapsible inline token (`[IMAGE_1]`, `[PASTE_1]`) in input or chat history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineChip {
+    pub token: String,
+    pub payload: ChipPayload,
+    pub expanded: bool,
+}
+
+/// Maximum number of concurrent chat sessions addressable via `Alt+1..=Alt+9`.
+pub const MAX_CHAT_SESSIONS: usize = 9;
+
+/// Attention state shown on a session pill under the chat window when background work finishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionAttention {
+    None,
+    ReplyReady,
+    Question,
+    ShellDone,
+    Error,
+}
+
+impl SessionAttention {
+    /// Short Russian badge rendered on the session bar under the chat window.
+    pub const fn badge_ru(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::ReplyReady => "! ОТВЕТ",
+            Self::Question => "! ВОПРОС",
+            Self::ShellDone => "! SHELL ✓",
+            Self::Error => "! ОШИБКА",
+        }
+    }
+}
+
+/// Clickable target on the bottom `Sessions:` bar under the `INPUT` composer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionBarHit {
+    Select(usize),
+    CreateNew,
+    CloseActive,
+}
+
+/// Snapshot/metadata for one chat session tab (parked state is populated while inactive).
+#[derive(Debug, Clone)]
+pub struct SessionSlot {
+    pub uid: u64,
+    pub title: String,
+    pub chat_log: Vec<(String, String, Color)>,
+    pub input_buffer: String,
+    pub input_cursor: usize,
+    pub chips: Vec<InlineChip>,
+    pub next_image_idx: usize,
+    pub next_paste_idx: usize,
+    pub chat_scroll: u16,
+    pub chat_follow_tail: bool,
+    pub streaming: bool,
+    pub shell_running: bool,
+    pub shell_output_lines: Vec<String>,
+    pub shell_overflow_lines: usize,
+    pub live_activities: Vec<ActivityEvent>,
+    pub live_thought: String,
+    pub live_plan_steps: Vec<PlanStep>,
+    pub plan_from_provider: bool,
+    pub live_action_summary: String,
+    pub live_subagents: Vec<SubagentTrace>,
+    pub turn_completed_ops: usize,
+    pub context_tokens: usize,
+    pub masked_count: usize,
+    pub compacted_count: usize,
+    pub last_risk_pct: u8,
+    pub attention: SessionAttention,
+}
+
+impl SessionSlot {
+    /// Creates an empty chat session slot initialized with default counters and `base_tokens`.
+    pub fn new_empty(uid: u64, index_1based: usize, base_tokens: usize) -> Self {
+        Self {
+            uid,
+            title: format!("Сессия {index_1based}"),
+            chat_log: Vec::new(),
+            input_buffer: String::new(),
+            input_cursor: 0,
+            chips: Vec::new(),
+            next_image_idx: 1,
+            next_paste_idx: 1,
+            chat_scroll: 0,
+            chat_follow_tail: true,
+            streaming: false,
+            shell_running: false,
+            shell_output_lines: Vec::new(),
+            shell_overflow_lines: 0,
+            live_activities: Vec::new(),
+            live_thought: String::new(),
+            live_plan_steps: Vec::new(),
+            plan_from_provider: false,
+            live_action_summary: String::new(),
+            live_subagents: Vec::new(),
+            turn_completed_ops: 0,
+            context_tokens: base_tokens,
+            masked_count: 0,
+            compacted_count: 0,
+            last_risk_pct: 0,
+            attention: SessionAttention::None,
+        }
+    }
+}
+
+/// Derives a compact tab title from the first non-empty line of `prompt`, truncated cleanly at 18 chars.
+pub fn derive_session_title(prompt: &str, fallback_idx_1based: usize) -> String {
+    let Some(first_line) = prompt.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return format!("Сессия {fallback_idx_1based}");
+    };
+    let cleaned = first_line.trim_start_matches(['!', '/']).trim();
+    if cleaned.is_empty() {
+        return format!("Сессия {fallback_idx_1based}");
+    }
+    if cleaned.chars().count() > 18 {
+        let head: String = cleaned.chars().take(17).collect();
+        format!("{head}…")
+    } else {
+        cleaned.to_string()
+    }
+}
+
+/// Cached visual-row geometry of `1:CHAT` for exact clamped scrolling, chip clicks, and multi-page text selection.
+#[derive(Debug, Clone, Default)]
+pub struct ChatLayoutCache {
+    pub chat_inner: Rect,
+    pub max_scroll: u16,
+    pub effective_scroll: u16,
+    /// `(plain_text, optional_chip_token)` for each wrapped virtual row `0..total_rows`.
+    pub rows: Vec<(String, Option<String>)>,
+    /// `(screen_y, x_start, x_end, chip_token)` hitboxes inside the composer/input strip.
+    pub input_chip_hits: Vec<(u16, u16, u16, String)>,
+    /// `(screen_y, x_start, x_end, target)` hitboxes for clickable session bar pills.
+    pub session_tab_hits: Vec<(u16, u16, u16, SessionBarHit)>,
+}
+
+/// Pure view/controller model rendered at 60 FPS by ratatui views.
+pub struct UiModel {
+    pub screen: ActiveScreen,
+    pub config: AppConfig,
+    pub providers: Vec<ProviderStatus>,
+    pub bridge_state: BridgeState,
+    pub chat_log: Vec<(String, String, Color)>,
+    pub input_buffer: String,
+    pub input_cursor: usize,
+    pub input_tracked_len: usize,
+    pub input_preferred_col: Option<usize>,
+    pub input_history: Vec<String>,
+    pub input_history_idx: Option<usize>,
+    pub input_history_draft: String,
+    pub last_input_activity_tick: usize,
+    pub chips: Vec<InlineChip>,
+    pub next_image_idx: usize,
+    pub next_paste_idx: usize,
+    pub chat_scroll: u16,
+    pub chat_follow_tail: bool,
+    pub chat_layout: RefCell<ChatLayoutCache>,
+    pub chat_sel_anchor: Option<(usize, usize)>,
+    pub chat_sel_head: Option<(usize, usize)>,
+    pub chat_mouse_dragging: bool,
+    pub last_mouse_pos: (u16, u16),
+    pub streaming: bool,
+    pub shell_running: bool,
+    pub shell_history: Vec<String>,
+    pub shell_output_lines: Vec<String>,
+    pub shell_overflow_lines: usize,
+    pub anim_tick: usize,
+    pub stream_elapsed_tenths: u64,
+    pub live_activities: Vec<ActivityEvent>,
+    pub live_thought: String,
+    pub live_plan_steps: Vec<PlanStep>,
+    pub plan_from_provider: bool,
+    pub live_action_summary: String,
+    pub live_subagents: Vec<SubagentTrace>,
+    pub turn_completed_ops: usize,
+    pub slash_cursor: usize,
+    pub last_risk_pct: u8,
+    pub context_tokens: usize,
+    pub masked_count: usize,
+    pub compacted_count: usize,
+    pub sessions: Vec<SessionSlot>,
+    pub active_session_idx: usize,
+    pub active_session_uid: u64,
+    pub next_session_uid: u64,
+    pub parked_runtimes: std::collections::BTreeMap<u64, super::ParkedSessionRuntime>,
+    pub pending_session_action: Option<SessionBarHit>,
+    pub council_task: String,
+    pub council_cols: [CouncilColumnView; 3],
+    pub council_verdict: String,
+    pub settings_tab: SettingsTab,
+    pub settings_cursor: usize,
+    pub settings_drilled: Option<CoreFolder>,
+    pub settings_role_cursor: usize,
+    pub models_assign_role: Option<OrchestrationRole>,
+    pub shortcuts: ShortcutMap,
+    pub shortcut_recorder: Option<ShortcutRecorder>,
+    pub pending_keys: Vec<KeyStroke>,
+    pub exp_state: BridgeState,
+    pub exp_tab: ExpHarnessTab,
+    pub exp_cursor: usize,
+    pub exp_drilled: Option<CoreFolder>,
+    pub target_path: String,
+    pub path_picker: Option<PathPickerState>,
+    pub theme_picker: Option<ThemePickerState>,
+    pub show_preview: Option<ApplyReport>,
+    pub apply_modal: Option<ApplyModalState>,
+    pub models_cursor: usize,
+    pub models_nav: ModelsNav,
+    pub models_search: Option<String>,
+    pub custom_model_input: Option<String>,
+    pub guide_chapter: usize,
+    pub guide_scroll: u16,
+    pub evolve_enabled: bool,
+    pub evolve_pending_signals: usize,
+    pub evolve_generations: Vec<EvolutionGeneration>,
+    pub evolve_failures: Vec<FailureSignal>,
+    pub evolve_cursor: usize,
+    pub evolve_scroll: u16,
+    pub evolve_running: bool,
+    pub evolve_phase: String,
+    pub evolve_input: Option<EvolveInputMode>,
+    pub evolve_folder_cursor: usize,
+    pub evolve_drilled: Option<EvolveFolder>,
+    pub evolve_pinned_ids: Vec<i64>,
+    pub evolve_confirm: Option<EvolveConfirmModal>,
+    pub evolve_anim: Option<EvolveAnimModal>,
+    pub recall_query: String,
+    pub recall_hits: Vec<RecallHit>,
+    pub status_msg: String,
+}
+
+impl UiModel {
+    /// Initializes a `UiModel` from loaded config, provider probes, and loadout bridge state.
+    pub fn new(
+        screen: ActiveScreen,
+        config: AppConfig,
+        providers: Vec<ProviderStatus>,
+        bridge_state: BridgeState,
+    ) -> Self {
+        let col = |role: MagiNodeRole, pid: &str| CouncilColumnView {
+            role,
+            provider_id: pid.to_string(),
+            model: config
+                .resolve_provider_spec(pid)
+                .map_or("unassigned".into(), |p| p.model),
+            decision: NodeDecision::Pending,
+            output: String::new(),
+            thinking: String::new(),
+            activities: Vec::new(),
+        };
+        let council_cols = [
+            col(MagiNodeRole::Melchior1, &config.council.melchior),
+            col(MagiNodeRole::Balthasar2, &config.council.balthasar),
+            col(MagiNodeRole::Casper3, &config.council.casper),
+        ];
+        let _ = theme::set_active_theme(&config.theme);
+        let shortcuts = ShortcutMap::from_overrides(&config.shortcuts);
+        let context_tokens = bridge_state.budget.total_startup_tokens;
+        let target_path = bridge_state.target.clone();
+        let exp_state = bridge_state.clone();
+        Self {
+            screen,
+            config,
+            providers,
+            bridge_state,
+            chat_log: Vec::new(),
+            input_buffer: String::new(),
+            input_cursor: 0,
+            input_tracked_len: 0,
+            input_preferred_col: None,
+            input_history: Vec::new(),
+            input_history_idx: None,
+            input_history_draft: String::new(),
+            last_input_activity_tick: 0,
+            chips: Vec::new(),
+            next_image_idx: 1,
+            next_paste_idx: 1,
+            chat_scroll: 0,
+            chat_follow_tail: true,
+            chat_layout: RefCell::new(ChatLayoutCache::default()),
+            chat_sel_anchor: None,
+            chat_sel_head: None,
+            chat_mouse_dragging: false,
+            last_mouse_pos: (0, 0),
+            streaming: false,
+            shell_running: false,
+            shell_history: Vec::new(),
+            shell_output_lines: Vec::new(),
+            shell_overflow_lines: 0,
+            anim_tick: 0,
+            stream_elapsed_tenths: 0,
+            live_activities: Vec::new(),
+            live_thought: String::new(),
+            live_plan_steps: Vec::new(),
+            plan_from_provider: false,
+            live_action_summary: String::new(),
+            live_subagents: Vec::new(),
+            turn_completed_ops: 0,
+            slash_cursor: 0,
+            last_risk_pct: 0,
+            context_tokens,
+            masked_count: 0,
+            compacted_count: 0,
+            sessions: vec![SessionSlot::new_empty(1, 1, context_tokens)],
+            active_session_idx: 0,
+            active_session_uid: 1,
+            next_session_uid: 2,
+            parked_runtimes: std::collections::BTreeMap::new(),
+            pending_session_action: None,
+            council_task: String::new(),
+            council_cols,
+            council_verdict: String::new(),
+            settings_tab: SettingsTab::Core,
+            settings_cursor: 0,
+            settings_drilled: None,
+            settings_role_cursor: 0,
+            models_assign_role: None,
+            shortcuts,
+            shortcut_recorder: None,
+            pending_keys: Vec::new(),
+            exp_state,
+            exp_tab: ExpHarnessTab::Core,
+            exp_cursor: 0,
+            exp_drilled: None,
+            target_path,
+            path_picker: None,
+            theme_picker: None,
+            show_preview: None,
+            apply_modal: None,
+            models_cursor: 0,
+            models_nav: ModelsNav::Folders,
+            models_search: None,
+            custom_model_input: None,
+            guide_chapter: 0,
+            guide_scroll: 0,
+            evolve_enabled: true,
+            evolve_pending_signals: 0,
+            evolve_generations: Vec::new(),
+            evolve_failures: Vec::new(),
+            evolve_cursor: 0,
+            evolve_scroll: 0,
+            evolve_running: false,
+            evolve_phase: "IDLE // КОНСТИТУЦИОННЫЙ РЕЖИМ".into(),
+            evolve_input: None,
+            evolve_folder_cursor: 0,
+            evolve_drilled: None,
+            evolve_pinned_ids: Vec::new(),
+            evolve_confirm: None,
+            evolve_anim: None,
+            recall_query: String::new(),
+            recall_hits: Vec::new(),
+            status_msg: "SYSTEM READY // NERV TERMINAL".into(),
+        }
+    }
+
+    fn is_provider_ready(&self, provider_id: &str) -> bool {
+        self.providers
+            .iter()
+            .find(|st| st.profile.id == provider_id)
+            .is_some_and(|st| st.ready)
+    }
+
+    fn provider_profile(&self, provider_id: &str) -> Option<&crate::config::ProviderProfile> {
+        self.config.provider(provider_id).or_else(|| {
+            self.providers
+                .iter()
+                .find(|st| st.profile.id == provider_id)
+                .map(|st| &st.profile)
+        })
+    }
+
+    /// Returns ranked `available_models` of `provider_id` matching `query` (or all if empty).
+    pub fn filtered_models_for_provider(&self, provider_id: &str, query: &str) -> Vec<String> {
+        let Some(profile) = self.provider_profile(provider_id) else {
+            return Vec::new();
+        };
+        if query.trim().is_empty() {
+            return profile.available_models.clone();
+        }
+        let mut scored: Vec<(i32, usize, &str)> = profile
+            .available_models
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, m)| {
+                score_model_query(query, m, provider_id, true).map(|score| (score, idx, m.as_str()))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        scored.into_iter().map(|(_, _, m)| m.to_string()).collect()
+    }
+
+    /// Searches models across the current `4:MODELS` scope (`Folders`, `Providers`, or `ProviderModels`).
+    pub fn search_models_in_scope(&self, query: &str) -> Vec<ModelSearchHit> {
+        let profiles: Vec<&crate::config::ProviderProfile> = match &self.models_nav {
+            ModelsNav::Folders => self.config.providers.iter().collect(),
+            ModelsNav::Providers(cat) => self
+                .config
+                .providers
+                .iter()
+                .filter(|p| p.category == *cat)
+                .collect(),
+            ModelsNav::ProviderModels { provider_id, .. } => {
+                self.provider_profile(provider_id).into_iter().collect()
+            }
+        };
+
+        let mut seen: HashSet<(String, String)> = HashSet::new();
+        let mut hits: Vec<ModelSearchHit> = Vec::new();
+        for p in profiles {
+            let ready = self.is_provider_ready(&p.id);
+            let ctx_label = format!("{} {}", p.id, p.label);
+            for m in &p.available_models {
+                let spec = format!("{}@{m}", p.id);
+                let s_model = score_model_query(query, m, &ctx_label, ready);
+                let s_spec = score_model_query(query, &spec, &p.label, ready);
+                let Some(score) = (match (s_model, s_spec) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                }) else {
+                    continue;
+                };
+                if !seen.insert((p.id.clone(), m.clone())) {
+                    continue;
+                }
+                hits.push(ModelSearchHit {
+                    provider_id: p.id.clone(),
+                    provider_label: p.label.clone(),
+                    category: p.category,
+                    model: m.clone(),
+                    ready,
+                    score,
+                });
+            }
+        }
+        hits.sort_by_key(|h| std::cmp::Reverse(h.score));
+        hits.truncate(60);
+        hits
+    }
+
+    /// Returns `(spec_id, description)` pairs for `/model ` slash-command autocomplete.
+    pub fn provider_autocomplete_specs(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for pass_ready in [true, false] {
+            for p in &self.config.providers {
+                let ready = self.is_provider_ready(&p.id);
+                if ready != pass_ready {
+                    continue;
+                }
+                let suffix = if ready { "" } else { " [UNSET]" };
+                out.push((p.id.clone(), format!("{} · {}{suffix}", p.label, p.model)));
+                for m in &p.available_models {
+                    out.push((
+                        format!("{}@{m}", p.id),
+                        format!("{} · {m}{suffix}", p.label),
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// Number of synthesized Next-Gen candidates currently awaiting human approval (`[Enter]`).
+    pub fn pending_next_gen_count(&self) -> usize {
+        self.evolve_generations
+            .iter()
+            .filter(|g| g.status == GenerationStatus::PendingApproval)
+            .count()
+    }
+
+    /// Counts generations currently belonging to `folder`.
+    pub fn evolve_count_in_folder(&self, folder: EvolveFolder) -> usize {
+        self.evolve_generations
+            .iter()
+            .filter(|g| EvolveFolder::for_status(g.status) == folder)
+            .count()
+    }
+
+    /// Drills into `folder` and snapshots the matching generation IDs so recolored items stay in place.
+    pub fn enter_evolve_folder(&mut self, folder: EvolveFolder) {
+        self.evolve_folder_cursor = EvolveFolder::ALL
+            .iter()
+            .position(|&f| f == folder)
+            .unwrap_or(0);
+        self.evolve_pinned_ids = self
+            .evolve_generations
+            .iter()
+            .filter(|g| EvolveFolder::for_status(g.status) == folder)
+            .map(|g| g.id)
+            .collect();
+        self.evolve_drilled = Some(folder);
+        self.evolve_cursor = 0;
+        self.evolve_scroll = 0;
+        self.evolve_confirm = None;
+    }
+
+    /// Exits the drilled `5:EVOLVE` folder, flushing pinned IDs so recolored items relocate.
+    pub fn exit_evolve_folder(&mut self) {
+        self.evolve_drilled = None;
+        self.evolve_pinned_ids.clear();
+        self.evolve_cursor = 0;
+        self.evolve_scroll = 0;
+        self.evolve_confirm = None;
+        self.evolve_anim = None;
+    }
+
+    /// Returns generations visible in the open folder (pinned order) or under the hovered folder.
+    pub fn visible_evolve_generations(&self) -> Vec<&crate::EvolutionGeneration> {
+        if self.evolve_drilled.is_some() {
+            return self
+                .evolve_pinned_ids
+                .iter()
+                .filter_map(|&id| self.evolve_generations.iter().find(|g| g.id == id))
+                .collect();
+        }
+        let folder = EvolveFolder::ALL[self.evolve_folder_cursor.min(2)];
+        self.evolve_generations
+            .iter()
+            .filter(|g| EvolveFolder::for_status(g.status) == folder)
+            .collect()
+    }
+
+    /// Returns `true` when `5:EVOLVE` should display the `[!]` badge (enough edits or Next-Gen ready).
+    pub fn has_evolve_attention(&self) -> bool {
+        self.evolve_enabled
+            && (self.pending_next_gen_count() > 0
+                || self.evolve_pending_signals >= EVOLVE_SIGNAL_THRESHOLD)
+    }
+
+    /// Returns `true` when `1:CHAT` is in `$ SHELL MODE` (running a command or prefixed with `!`).
+    pub fn is_shell_mode(&self) -> bool {
+        self.shell_running || self.input_buffer.trim_start().starts_with('!')
+    }
+
+    /// Records an executed shell command in `shell_history`, deduplicating and capping at 50 entries.
+    pub fn record_shell_history(&mut self, cmd: &str) {
+        let cmd = cmd.trim();
+        if cmd.is_empty() {
+            return;
+        }
+        self.shell_history.retain(|entry| entry != cmd);
+        self.shell_history.push(cmd.to_string());
+        if self.shell_history.len() > 50 {
+            let excess = self.shell_history.len() - 50;
+            self.shell_history.drain(..excess);
+        }
+    }
+
+    /// Returns up to 8 `!command` suggestions matching the current single-line `!` input.
+    pub fn matching_shell_history(&self) -> Vec<String> {
+        super::shell_exec::match_shell_history(&self.input_buffer, &self.shell_history)
+    }
+
+    /// Scrolls `1:CHAT` by `delta` visual lines, strictly clamped to `0..=max_scroll` without phantom overflow.
+    pub fn scroll_chat(&mut self, delta: i32) {
+        let max_s = self.chat_layout.borrow().max_scroll;
+        let cur = if self.chat_follow_tail {
+            max_s
+        } else {
+            self.chat_scroll.min(max_s)
+        };
+        let next = (i32::from(cur) + delta).clamp(0, i32::from(max_s)) as u16;
+        self.chat_scroll = next;
+        self.chat_follow_tail = next >= max_s;
+    }
+
+    /// Returns the validated UTF-8 byte cursor in `input_buffer`, falling back to end on direct writes.
+    pub fn effective_input_cursor(&self) -> usize {
+        if self.input_tracked_len != self.input_buffer.len() {
+            return self.input_buffer.len();
+        }
+        let mut c = self.input_cursor.min(self.input_buffer.len());
+        while c > 0 && !self.input_buffer.is_char_boundary(c) {
+            c -= 1;
+        }
+        c
+    }
+
+    /// Sets `input_cursor` (snapped to a UTF-8 boundary) and records activity so the caret stays solid.
+    pub fn set_input_cursor(&mut self, pos: usize) {
+        let mut c = pos.min(self.input_buffer.len());
+        while c > 0 && !self.input_buffer.is_char_boundary(c) {
+            c -= 1;
+        }
+        self.input_cursor = c;
+        self.input_tracked_len = self.input_buffer.len();
+        self.input_preferred_col = None;
+        self.last_input_activity_tick = self.anim_tick;
+    }
+
+    /// Returns `true` when the `│` caret should be drawn (solid while typing, blinking on idle).
+    pub fn is_caret_visible(&self) -> bool {
+        let idle_ticks = self.anim_tick.wrapping_sub(self.last_input_activity_tick);
+        if idle_ticks <= 6 {
+            true
+        } else {
+            (idle_ticks / 6).is_multiple_of(2)
+        }
+    }
+
+    /// Inserts a token (`[IMAGE_1]`, `[PASTE_1]`) at the cursor position with clean surrounding space.
+    pub fn insert_token_into_input(&mut self, token: &str) {
+        let mut cur = self.effective_input_cursor();
+        let mut insert = String::new();
+        if cur > 0 && !self.input_buffer[..cur].ends_with([' ', '\n', '\t']) {
+            insert.push(' ');
+        }
+        insert.push_str(token);
+        if cur >= self.input_buffer.len()
+            || !self.input_buffer[cur..].starts_with([' ', '\n', '\t'])
+        {
+            insert.push(' ');
+        }
+        self.input_buffer.insert_str(cur, &insert);
+        cur += insert.len();
+        self.input_cursor = cur;
+        self.input_tracked_len = self.input_buffer.len();
+        self.last_input_activity_tick = self.anim_tick;
+        self.slash_cursor = 0;
+        self.input_history_idx = None;
+        self.input_history_draft.clear();
+    }
+
+    /// Registers an attached image as `[IMAGE_N]`, appends its token to `input_buffer`, and returns the token.
+    pub fn attach_image_chip(&mut self, att: ImageAttachment) -> String {
+        let idx = self.next_image_idx;
+        self.next_image_idx += 1;
+        let token = format!("[IMAGE_{idx}]");
+        self.chips.push(InlineChip {
+            token: token.clone(),
+            payload: ChipPayload::Image(att),
+            expanded: false,
+        });
+        self.insert_token_into_input(&token);
+        token
+    }
+
+    /// Handles pasted text: collapses `>= 5` lines or `>= 240` chars into `[PASTE_N]`, otherwise inserts inline at cursor.
+    pub fn paste_text_into_input(&mut self, raw: &str) -> Option<String> {
+        let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+        if normalized.is_empty() {
+            return None;
+        }
+        let line_count = normalized.lines().count().max(1);
+        let char_count = normalized.chars().count();
+        if line_count >= LARGE_PASTE_MIN_LINES || char_count >= LARGE_PASTE_MIN_CHARS {
+            let idx = self.next_paste_idx;
+            self.next_paste_idx += 1;
+            let token = format!("[PASTE_{idx}]");
+            let byte_len = normalized.len();
+            self.chips.push(InlineChip {
+                token: token.clone(),
+                payload: ChipPayload::Paste {
+                    text: normalized,
+                    line_count,
+                    byte_len,
+                },
+                expanded: false,
+            });
+            self.insert_token_into_input(&token);
+            Some(token)
+        } else {
+            let inline = normalized.replace('\n', " ");
+            let mut cur = self.effective_input_cursor();
+            self.input_buffer.insert_str(cur, &inline);
+            cur += inline.len();
+            self.input_cursor = cur;
+            self.input_tracked_len = self.input_buffer.len();
+            self.last_input_activity_tick = self.anim_tick;
+            self.slash_cursor = 0;
+            self.input_history_idx = None;
+            self.input_history_draft.clear();
+            None
+        }
+    }
+
+    /// Toggles the expanded/collapsed state of `[IMAGE_N]` or `[PASTE_N]`, returning the new state.
+    pub fn toggle_chip(&mut self, token: &str) -> Option<bool> {
+        let chip = self.chips.iter_mut().find(|c| c.token == token)?;
+        chip.expanded = !chip.expanded;
+        Some(chip.expanded)
+    }
+
+    /// Expands `[PASTE_N]` tokens into full text for the model and collects referenced `[IMAGE_N]` attachments.
+    pub fn expand_prompt_for_model(&self, ui_prompt: &str) -> (String, Vec<ImageAttachment>) {
+        let mut expanded = ui_prompt.to_string();
+        let mut images = Vec::new();
+        for chip in &self.chips {
+            if !ui_prompt.contains(&chip.token) {
+                continue;
+            }
+            match &chip.payload {
+                ChipPayload::Paste { text, .. } => {
+                    let block = format!("\n{text}\n");
+                    expanded = expanded.replace(&chip.token, &block);
+                }
+                ChipPayload::Image(att) => {
+                    images.push(att.clone());
+                }
+            }
+        }
+        let mut stripped = expanded.clone();
+        for chip in &self.chips {
+            if matches!(chip.payload, ChipPayload::Image(_)) {
+                stripped = stripped.replace(&chip.token, "");
+            }
+        }
+        if stripped.trim().is_empty() && !images.is_empty() {
+            if !expanded.ends_with(' ') {
+                expanded.push(' ');
+            }
+            expanded.push_str(DEFAULT_IMAGE_PROMPT);
+        }
+        (expanded.trim().to_string(), images)
+    }
+
+    /// Extracts the plain text spanned by `chat_sel_anchor..=chat_sel_head` across virtual rows.
+    pub fn selected_chat_text(&self) -> Option<String> {
+        let (a, b) = (self.chat_sel_anchor?, self.chat_sel_head?);
+        if a == b {
+            return None;
+        }
+        let (start, end) = if a <= b { (a, b) } else { (b, a) };
+        let layout = self.chat_layout.borrow();
+        if layout.rows.is_empty() || start.0 >= layout.rows.len() {
+            return None;
+        }
+        let last_row = end.0.min(layout.rows.len() - 1);
+        let mut out = Vec::with_capacity(last_row - start.0 + 1);
+        for (r_idx, (plain, _)) in layout
+            .rows
+            .iter()
+            .enumerate()
+            .take(last_row + 1)
+            .skip(start.0)
+        {
+            let chars: Vec<char> = plain.chars().collect();
+            let c_start = if r_idx == start.0 {
+                start.1.min(chars.len())
+            } else {
+                0
+            };
+            let c_end = if r_idx == last_row {
+                end.1.min(chars.len())
+            } else {
+                chars.len()
+            };
+            if c_start <= c_end {
+                let slice: String = chars[c_start..c_end].iter().collect();
+                out.push(slice.trim_end().to_string());
+            }
+        }
+        let joined = out.join("\n");
+        (!joined.trim().is_empty()).then_some(joined)
+    }
+}
+
+/// Renders the outer Evangelion thick-bordered frame, HUD header, and footer, returning inner `Rect`.
+pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
+    let ThemePalette {
+        amber,
+        neon_green,
+        cyan,
+        crimson,
+        gold,
+        purple,
+        steel,
+        ..
+    } = theme::palette();
+    let ceil = model.bridge_state.budget.soft_ceiling.max(1);
+    let preset = &model.bridge_state.loadout.preset;
+    let shell_chrome = model.screen == ActiveScreen::Chat && model.is_shell_mode();
+    let title = if shell_chrome {
+        format!(
+            " M-AGI // $ SHELL // LOADOUT <{preset}> CONTEXT: {}/{ceil} ",
+            model.context_tokens
+        )
+    } else {
+        format!(
+            " M-AGI // LOADOUT <{preset}> CONTEXT: {}/{ceil} ",
+            model.context_tokens
+        )
+    };
+    let outer_border_color = if shell_chrome { neon_green } else { amber };
+    let outer = theme::thick_block(title, outer_border_color);
+    let inner = outer.inner(frame.area());
+    frame.render_widget(outer, frame.area());
+    let hide_footer = model.screen == ActiveScreen::Chat && model.apply_modal.is_none();
+    let rows = if hide_footer {
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(inner)
+    } else {
+        Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .split(inner)
+    };
+
+    let active = &model.config.active_provider;
+    let cat = model
+        .config
+        .resolve_provider_spec(active)
+        .map_or("UNSET", |p| match p.category {
+            ProviderCategory::SubscriptionCli => "CLI",
+            ProviderCategory::ApiToken => "API",
+            ProviderCategory::LocalModel => "OFFLINE",
+        });
+    let compact_tabs = inner.width < 112;
+    let evo_attn = model.has_evolve_attention();
+    let mut tabs: Vec<Span<'static>> = ActiveScreen::all()
+        .iter()
+        .enumerate()
+        .flat_map(|(i, s)| {
+            let is_evo = *s == ActiveScreen::Evolve;
+            let bang = if is_evo && evo_attn { " !" } else { "" };
+            let st = if *s == model.screen {
+                theme::badge(amber)
+            } else if is_evo && evo_attn {
+                theme::badge(gold)
+            } else {
+                theme::fg(steel)
+            };
+            let lbl = if compact_tabs {
+                let cb = if is_evo && evo_attn { "!" } else { "" };
+                format!("[F{}{}{cb}]", i + 1, &s.label()[1..])
+            } else {
+                format!("[F{} {}{bang}]", i + 1, s.label())
+            };
+            [Span::styled(lbl, st), Span::raw(" ")]
+        })
+        .collect();
+    let evo_tag = if !model.evolve_enabled {
+        "EVO:OFF"
+    } else if evo_attn {
+        "EVO:ON !"
+    } else {
+        "EVO:ON"
+    };
+    let evo_col = if !model.evolve_enabled {
+        crimson
+    } else if evo_attn {
+        gold
+    } else {
+        neon_green
+    };
+    let evo_short = if !model.evolve_enabled {
+        "EVO:OFF"
+    } else if evo_attn {
+        "EVO:ON!"
+    } else {
+        "EVO:ON"
+    };
+    if inner.width >= 136 {
+        tabs.push(Span::styled(
+            format!(
+                "| {active} ({cat}) | RISK:{} % | ",
+                model.bridge_state.risk_threshold()
+            ),
+            theme::fg(cyan),
+        ));
+        tabs.push(Span::styled(evo_tag, theme::bold(evo_col)));
+    } else if inner.width >= 118 {
+        tabs.push(Span::styled(
+            format!("| R:{} % ", model.bridge_state.risk_threshold()),
+            theme::fg(cyan),
+        ));
+        tabs.push(Span::styled(evo_short, theme::bold(evo_col)));
+    } else {
+        tabs.push(Span::styled("| ", theme::fg(cyan)));
+        tabs.push(Span::styled(evo_short, theme::bold(evo_col)));
+    }
+    frame.render_widget(Paragraph::new(Line::from(tabs)), rows[0]);
+
+    if !hide_footer {
+        let nodes = model.screen == ActiveScreen::Council || model.apply_modal.is_some();
+        let hint = if nodes {
+            "MELCHIOR-1 / BALTHASAR-2 / CASPER-3"
+        } else if model.screen == ActiveScreen::Evolve {
+            "Space:ON/OFF | r:Run | Enter:Accept | x:Reject | u:Undo | e:Edit | f:Fork | d:Del"
+        } else if model.screen == ActiveScreen::Settings && model.shortcut_recorder.is_some() {
+            "Keys:Record(<=3) | Enter:Save | Backspace:Undo | Esc:Cancel"
+        } else if model.screen == ActiveScreen::Settings
+            && model.settings_tab == SettingsTab::Shortcuts
+        {
+            "1-4/Tab:Subtab | Enter:EDIT Shortcut | r:Reset | R:Reset All | a:Apply"
+        } else if model.screen == ActiveScreen::Settings
+            && model.settings_tab == SettingsTab::Models
+        {
+            if model.models_assign_role.is_some() {
+                "/:Search | Tab:Complete | Enter:Assign | i:Custom | r:Sync | Esc:Back"
+            } else {
+                "1-4/Tab:Subtab | Enter:Pick Model | Backspace/Del:Inherit HEAD | r:Sync"
+            }
+        } else {
+            "Tab/Arrows:Nav | Space/Enter:Toggle | a:Apply"
+        };
+        let fc = if nodes {
+            neon_green
+        } else if model.streaming || model.evolve_running {
+            purple
+        } else {
+            gold
+        };
+        let stream_prefix = if model.streaming || model.evolve_running {
+            format!(
+                "{} THINKING [{}.{}s] ",
+                spinner_frame(model.anim_tick),
+                model.stream_elapsed_tenths / 10,
+                model.stream_elapsed_tenths % 10
+            )
+        } else {
+            String::new()
+        };
+        frame.render_widget(
+            Paragraph::new(Line::styled(
+                format!(
+                    "{stream_prefix}F1-F6:Screen | {hint} | {}",
+                    model.status_msg
+                ),
+                theme::fg(fc),
+            )),
+            rows[2],
+        );
+    }
+    rows[1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_query_ranking_prefers_exact_prefix_and_ready() {
+        let exact = score_model_query("o3", "o3", "OpenAI", true).expect("exact");
+        let after_slash =
+            score_model_query("o3", "openai/o3", "OpenRouter", true).expect("after slash");
+        let substr =
+            score_model_query("o3", "openai/o3-mini", "OpenRouter", false).expect("substr");
+        assert!(exact > after_slash);
+        assert!(after_slash > substr);
+
+        assert!(
+            score_model_query("agy carb", "Gemini Carbon (High)", "agy Antigravity", true)
+                .is_some()
+        );
+        assert!(score_model_query("clsn", "claude-sonnet-4-5", "Anthropic", true).is_some());
+        assert!(score_model_query("z", "claude-sonnet-4-5", "Anthropic", true).is_none());
+    }
+
+    #[test]
+    fn ghost_completion_and_suffix_handle_prefixes_and_utf8() {
+        assert_eq!(
+            ghost_hint_suffix("clau", "claude-sonnet-4-5"),
+            "de-sonnet-4-5"
+        );
+        assert_eq!(
+            ghost_hint_suffix("carb", "Gemini Carbon (High)"),
+            " → Gemini Carbon (High)"
+        );
+        assert_eq!(ghost_hint_suffix("o3", "o3"), "");
+        assert_eq!(
+            compute_ghost_completion("clau", "claude-sonnet-4-5"),
+            Some("claude-sonnet-4-5".to_string())
+        );
+        assert_eq!(compute_ghost_completion("o3", "o3"), None);
+    }
+
+    #[test]
+    fn active_screen_and_settings_tab_numbering() {
+        let screens: Vec<&str> = ActiveScreen::all().iter().map(|s| s.label()).collect();
+        assert_eq!(
+            screens,
+            vec![
+                "1:CHAT",
+                "2:MAGI",
+                "3:SETTINGS",
+                "4:GUIDE",
+                "5:EVOLVE",
+                "6:EXP.HARNESS"
+            ]
+        );
+        let tabs: Vec<&str> = SettingsTab::all().iter().map(|t| t.label()).collect();
+        assert_eq!(tabs, vec!["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS"]);
+    }
+}

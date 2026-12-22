@@ -6,18 +6,53 @@
 комплекта и целевого проекта; постоянная папка на компьютере, сеть и глобальная
 установка не нужны.
 
-Для установки из полного kit доступен однокомандный установщик или интерактивный
-терминальный конфигуратор билдов (`curses` TUI, без внешних зависимостей):
+Для установки без открытия UI доступны команды через `m-agi install` (адаптеры
+`antigravity`, `claude`, `codex`, `cursor`, `zcode`, `opencode`, с необязательным
+`--pack`) или чистый Python-установщик `kit/install.py` (работает без сборки Rust):
 
 ```sh
-python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcode|antigravity|opencode>
+m-agi install antigravity
+m-agi install claude --pack ml,golang,office --target <project>
+python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcode|antigravity|opencode> --pack ml
 ./bin/m-agi --target <project>
 ```
 
-Через `./bin/m-agi` (или глобально после `ln -sf <kit>/bin/m-agi ~/.local/bin/m-agi` → `m-agi`, либо `python3 -B kit/tui.py`) можно визуально собирать
-билд под проект: включать и отключать паки и отдельные навыки, смотреть оценку
-токенов контекста, править правила и `.project-context/working-context.md`,
-создавать свои `SKILL.md` и применять конфигурацию с предпросмотром diff.
+Для сборки нативного бинарника `target/release/m-agi` (60 FPS `ratatui` TUI,
+консенсус `MELCHIOR-1 / BALTHASAR-2 / CASPER-3`, 3-уровневое сжатие контекста
+и SQLite FTS5 память) и глобального запуска:
+
+```sh
+cargo build --release --manifest-path Cargo.toml
+mkdir -p ~/.local/bin && ln -sf "$PWD/bin/m-agi" ~/.local/bin/m-agi
+```
+
+Провайдеры моделей для `m-agi` настраиваются в `~/.config/m-agi/providers.toml`
+(или через `M_AGI_CONFIG`):
+- **Подписки (CLI):** авто-подхват локальных `claude`, `codex`, `gemini`,
+  `opencode`, `hermes`, `zcode` по `stdio` (`stream-json` / `ACP` JSON-RPC) без API-ключей.
+- **API-токены:** профили для `OPENROUTER_API_KEY`, `OPENAI_API_KEY`,
+  `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `GLM_API_KEY` (или `ZHIPU_API_KEY`).
+- **Локальные серверы:** OpenAI-совместимые endpoint-ы `Ollama`, `vLLM`,
+  `NVIDIA Triton`, `llama.cpp` (`base_url` в `providers.toml`).
+
+Интерактивный терминал `m-agi` (или `./bin/m-agi`, либо fallback `python3 -B kit/tui.py`)
+содержит 6 вкладок (`F1..F6`):
+- `1:CHAT` — чат с живой анимацией `THINKING [сек]`, деревом активированных
+  скиллов (`◈ SKILL`) и инструментов (`▸ READ / EDIT / EXEC / AGENT`), а также
+  всплывающим автокомплитом слэш-команд при вводе `/` (`Tab` — автозаполнение,
+  `/model`, `/magi`, `/settings`, `/harness`, `/guide`, `/compact`, `/recall`, `/clear`, `/quit`).
+- `2:MAGI` — 3-колоночный кросс-модельный консенсус `MELCHIOR-1 · BALTHASAR-2 · CASPER-3`
+  с живыми индикаторами `THINKING` и шагов в каждой колонке и авто-триггером по `% риска`.
+- `3:SETTINGS` — настройки текущего проекта: `1:CORE` (7 групп скиллов, доменные паки
+  `GO★`, `ML★`, `OFFICE★`, правила), `2:CTX` (тема, бюджет контекста, порог `% риска`),
+  `3:SHORTCUTS` (горячие клавиши) и `4:MODELS` (назначение моделей ролям `HEAD`,
+  воркерам и узлам `MAGI` через 3-уровневое дерево `SUBSCRIPTIONS / API / OFFLINE -> Провайдеры -> Модели`
+  и ручной ввод `[i]`, а также просмотр памяти FTS5).
+- `4:GUIDE` — встроенная русская инструкция по главам прямо внутри терминала.
+- `5:EVOLVE` — рекурсивное самосовершенствование, диффы и откат.
+- `6:EXP.HARNESS` — экспорт харнесса во внешний проект (`PATH`, `TARGET CLI`) и
+  голосование `3/3 ACCEPTED` перед применением.
+
 Параметры билда сохраняются в `.agent-workflow/loadout.json` (можно также
 передать в `kit/install.py --loadout <path>`) и сводку `.agent-workflow/LOADOUT.md`.
 
@@ -38,10 +73,10 @@ python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcod
 ## 1. Найди источник и проект
 
 - Источник — переданная пользователем папка: весь kit либо один из шести
-  адаптеров: `codex_workflow`, `claude_code_workflow`, `cursor_workflow`,
-  `glm_workflow`, `antigravity_workflow`, `opencode_workflow`. Найди
-  соответствующий `readme.md` (у OpenCode — `opencode_workflow/README.md`). В
-  полном kit источник общих файлов — `shared/`, копии создаёт `sync_kit.py`.
+  адаптеров: `adapters/codex`, `adapters/claude_code`, `adapters/cursor`,
+  `adapters/glm`, `adapters/antigravity`, `adapters/opencode`. Найди
+  соответствующий `readme.md` (у OpenCode — `adapters/opencode/README.md`). В
+  полном kit источник общих файлов — `shared/`, копии создаёт `scripts/sync_kit.py`.
 - Цель — проект пользователя, обычно корень текущего репозитория. Если комплект
   лежит внутри проекта, не принимай его вложенную папку за цель. При установке
   кита в самого себя цель и корень полного kit совпадают.
@@ -53,10 +88,10 @@ python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcod
 
 ## 2. Проверь комплект и примени отображение путей
 
-В полном kit запусти `python3 -B validate_kit.py` из его корня. Если обнаружен
+В полном kit запусти `python3 -B scripts/validate_kit.py` из его корня. Если обнаружен
 дрейф копий, сравни их с источниками: сохраняй ручные правки перед генерацией.
 В отдельном комплекте проверь наличие файлов по `readme.md` (или
-`opencode_workflow/README.md` для OpenCode); полный kit не нужен.
+`adapters/opencode/README.md` для OpenCode); полный kit не нужен.
 
 | Источник в комплекте | Цель в проекте |
 | --- | --- |
@@ -77,14 +112,14 @@ python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcod
 | Antigravity: skills_folder/, scripts_folder/ | .agents/skills/, .agents/scripts/ |
 | Antigravity: agents_folder/*.md, кроме README.md | `.agents/agents/<name>/agent.md` |
 | OpenCode: shared/ (common/) | .agent-workflow/ |
-| OpenCode: opencode_workflow/ | .agent-workflow/opencode/ |
+| OpenCode: adapters/opencode/ | .agent-workflow/opencode/ |
 
 Копируй только перечисленное, включая вложенные agents/openai.yaml у Codex.
 Остальные файлы agents_folder/ у Claude — необязательная библиотека ролей;
 копируй их по запросу. У ZCode и Antigravity копируются все роли (в Antigravity
 каждый `agents_folder/<name>.md` ложится в `.agents/agents/<name>/agent.md`). У
 OpenCode роли и конфигурация генерируются скриптом `run.py` из каталога
-`.agent-workflow/opencode/` (см. `opencode_workflow/README.md`). У Cursor
+`.agent-workflow/opencode/` (см. `adapters/opencode/README.md`). У Cursor
 отображения для агентов нет.
 Не копируй весь kit поверх проекта, .git, кеши, исторические plan.md или чужую память.
 Не создавай ссылки на исходную папку: установленный workflow должен работать
@@ -125,7 +160,7 @@ OpenCode роли и конфигурация генерируются скри�
   (`astra-planner`, `sol-planner`, `glm-planner`, `gemini-planner`), координатора
   (`glm-coordinator` на `glm-5.4`) и воркеров (`flash-scout`, `flash-developer`,
   `flash-checker` на `glm-5.3-flash`, либо пресет `--provider gemini`) задаются в
-  `run.py` и описаны в `opencode_workflow/README.md`.
+  `run.py` и описаны в `adapters/opencode/README.md`.
   Не меняй модель без ответа пользователя.
 - Hooks, permissions, внешние аудиторы и security CI — отдельные опции из readme.
   Копирование скрипта не означает его включение. Не делай commit/push автоматически.

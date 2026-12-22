@@ -5,7 +5,7 @@
       "command": [
         "python3",
         "-B",
-        "validate_kit.py"
+        "scripts/validate_kit.py"
       ],
       "cwd": "."
     },
@@ -39,6 +39,15 @@
         "python3",
         "-B",
         "evals/check_code_map.py"
+      ],
+      "cwd": "."
+    },
+    {
+      "id": "rust-m-agi",
+      "command": [
+        "sh",
+        "-c",
+        "export PATH=\"$HOME/.cargo/bin:$PATH\"; OFFLINE=; if [ -d /tmp/m-agi-cargo/registry ] && [ ! -w \"$HOME/.cargo\" ]; then export CARGO_HOME=/tmp/m-agi-cargo; OFFLINE=--offline; fi; cargo fmt --manifest-path Cargo.toml --all -- --check && cargo clippy $OFFLINE --manifest-path Cargo.toml --all-targets -- -D warnings && cargo test $OFFLINE --manifest-path Cargo.toml -q"
       ],
       "cwd": "."
     }

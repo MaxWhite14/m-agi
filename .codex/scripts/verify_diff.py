@@ -9,7 +9,7 @@ or staged changes with --staged) and flags:
      Python test files (unless --allow-test-deletions).
   4. Added linter/type suppressions in code files (unless --allow-suppressions).
   5. Harness/hook configuration tampering (unless --allow-harness).
-  6. ML/data/Go binary, profile, and local tracking artifacts (unless --allow-artifacts).
+  6. ML/data/Go/NUL-byte binary, profile, and local tracking artifacts (unless --allow-artifacts).
 
 Exit codes:
   0 = clean (no violations found)
@@ -79,6 +79,15 @@ def _run_git(root, *args):
         text=True,
         encoding="utf-8",
         errors="replace",
+    )
+
+
+def _run_git_bytes(root, *args):
+    """Run a git command inside root and return raw bytes in CompletedProcess."""
+    return subprocess.run(
+        ["git", "-c", "core.quotePath=false", *args],
+        cwd=str(root),
+        capture_output=True,
     )
 
 
@@ -201,21 +210,26 @@ def _collect_untracked(root):
     return paths, added
 
 
-def _read_new_text(root, rel_path, staged):
-    """Read new file text from the index (staged) or working tree (default)."""
+def _read_new_bytes(root, rel_path, staged):
+    """Read raw file bytes from the index (staged) or working tree (default)."""
     if staged:
-        res = _run_git(root, "show", f":{rel_path}")
-        if res.returncode != 0 or "\x00" in res.stdout:
+        res = _run_git_bytes(root, "cat-file", "-p", f":{rel_path}")
+        if res.returncode != 0:
             return None
         return res.stdout
     full = root / rel_path
     if full.is_symlink() or not full.is_file():
         return None
     try:
-        raw = full.read_bytes()
+        return full.read_bytes()
     except OSError:
         return None
-    if b"\x00" in raw:
+
+
+def _read_new_text(root, rel_path, staged):
+    """Read new file text from the index (staged) or working tree (default)."""
+    raw = _read_new_bytes(root, rel_path, staged)
+    if raw is None or b"\x00" in raw:
         return None
     return raw.decode("utf-8", errors="replace")
 
@@ -490,6 +504,54 @@ def _check_non_py_suppressions(rel_path, source, added, violations):
             })
 
 
+def _check_artifacts(root, changed_paths, staged, violations):
+    """Flag tracking stores, artifact extensions, and NUL-byte binaries in changed_paths."""
+    for path in sorted(changed_paths):
+        if is_tracking_store_path(path):
+            violations.append({
+                "check": "unexpected-artifact",
+                "file": path,
+                "line": None,
+                "message": f"Local experiment-tracking artifact should be gitignored: {path}",
+            })
+            continue
+        is_artifact_ext = Path(path).suffix.lower() in ARTIFACT_EXTS
+        raw = None if is_artifact_ext else _read_new_bytes(root, path, staged)
+        is_nul_binary = raw is not None and b"\x00" in raw
+        if not is_artifact_ext and not is_nul_binary:
+            continue
+        if is_fixture_path(path):
+            size = _new_file_size(root, path, staged) if is_artifact_ext else len(raw)
+            if size is not None and size <= MAX_FIXTURE_ARTIFACT_BYTES:
+                continue
+            size_detail = (
+                f"{size} bytes > {MAX_FIXTURE_ARTIFACT_BYTES}"
+                if size is not None
+                else "unreadable or symlink"
+            )
+            violations.append({
+                "check": "unexpected-artifact",
+                "file": path,
+                "line": None,
+                "message": (
+                    "Oversized or unreadable binary/model/profile artifact in test fixtures "
+                    f"({size_detail}): {path}"
+                ),
+            })
+        else:
+            detail = (
+                "Unexpected binary/model/data/profile artifact"
+                if is_artifact_ext
+                else "Unexpected binary artifact (contains NUL bytes)"
+            )
+            violations.append({
+                "check": "unexpected-artifact",
+                "file": path,
+                "line": None,
+                "message": f"{detail}: {path}",
+            })
+
+
 def scan_diff(root, *, staged=False, allow_suppressions=False, allow_harness=False,
               allow_test_deletions=False, allow_artifacts=False):
     """Scan git diff under root and return a list of violation dicts."""
@@ -533,40 +595,7 @@ def scan_diff(root, *, staged=False, allow_suppressions=False, allow_harness=Fal
             live_paths.add(new_path)
 
     if not allow_artifacts:
-        for path in sorted(live_paths):
-            if is_tracking_store_path(path):
-                violations.append({
-                    "check": "unexpected-artifact",
-                    "file": path,
-                    "line": None,
-                    "message": f"Local experiment-tracking artifact should be gitignored: {path}",
-                })
-            elif Path(path).suffix.lower() in ARTIFACT_EXTS:
-                if is_fixture_path(path):
-                    size = _new_file_size(root, path, staged)
-                    if size is not None and size <= MAX_FIXTURE_ARTIFACT_BYTES:
-                        continue
-                    size_detail = (
-                        f"{size} bytes > {MAX_FIXTURE_ARTIFACT_BYTES}"
-                        if size is not None
-                        else "unreadable or symlink"
-                    )
-                    violations.append({
-                        "check": "unexpected-artifact",
-                        "file": path,
-                        "line": None,
-                        "message": (
-                            "Oversized or unreadable binary/model/profile artifact in test fixtures "
-                            f"({size_detail}): {path}"
-                        ),
-                    })
-                else:
-                    violations.append({
-                        "check": "unexpected-artifact",
-                        "file": path,
-                        "line": None,
-                        "message": f"Unexpected binary/model/data/profile artifact: {path}",
-                    })
+        _check_artifacts(root, live_paths, staged, violations)
 
     if not allow_harness:
         for path in sorted(touched_paths):
