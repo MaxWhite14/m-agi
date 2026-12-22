@@ -168,6 +168,7 @@ pub struct RuntimeState {
 pub fn clear_live_turn_progress(model: &mut UiModel) {
     model.live_activities.clear();
     model.live_thought.clear();
+    model.live_thinking_full.clear();
     model.live_plan_steps.clear();
     model.live_subagents.clear();
     model.live_action_summary.clear();
@@ -247,6 +248,19 @@ fn push_tool_turn(ctx: &mut ContextEngine, tr: CanonicalToolResult) {
         tool_result: Some(tr),
         approx_tokens: 0,
     });
+}
+
+const MAX_LIVE_THINKING_BYTES: usize = 32_768;
+
+fn append_live_thinking_full(dst: &mut String, delta: &str) {
+    dst.push_str(delta);
+    if dst.len() > MAX_LIVE_THINKING_BYTES {
+        let mut cut = dst.len() - MAX_LIVE_THINKING_BYTES;
+        while cut < dst.len() && !dst.is_char_boundary(cut) {
+            cut += 1;
+        }
+        dst.drain(..cut);
+    }
 }
 
 fn update_live_thought(live: &mut String, full_thinking: &str) {
@@ -467,6 +481,7 @@ fn record_finished_turn(ctx: &mut ContextEngine, a: TurnAccum) {
 fn clear_slot_live_progress(slot: &mut SessionSlot) {
     slot.live_activities.clear();
     slot.live_thought.clear();
+    slot.live_thinking_full.clear();
     slot.live_plan_steps.clear();
     slot.live_subagents.clear();
     slot.live_action_summary.clear();
@@ -490,6 +505,11 @@ fn finish_stream(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeS
         &model.live_activities,
     );
     prepend_trail_to_entry(&mut model.chat_log, a.chat_log_idx, header);
+    if let Some(chat_idx) = a.chat_log_idx {
+        if !a.thinking.trim().is_empty() {
+            model.chat_thoughts.insert(chat_idx, a.thinking.clone());
+        }
+    }
     record_finished_turn(ctx, a);
     clear_live_turn_progress(model);
     model.streaming = false;
@@ -627,6 +647,7 @@ fn handle_active_chat_stream(
         }
         StreamEvent::ThinkingDelta(t) => {
             rt.accum.thinking.push_str(&t);
+            append_live_thinking_full(&mut model.live_thinking_full, &t);
             update_live_thought(&mut model.live_thought, &rt.accum.thinking);
         }
         StreamEvent::Signature(s) => rt.accum.sig = Some(s),
@@ -658,9 +679,10 @@ fn handle_active_chat_stream(
             upsert_activity(&mut model.live_activities, act, 12);
         }
         StreamEvent::ToolCall(call) => {
+            let eff_spec = model.effective_chat_provider_spec().to_string();
             let local_tools = model
                 .config
-                .resolve_provider_spec(&model.config.active_provider)
+                .resolve_provider_spec(&eff_spec)
                 .is_none_or(|p| {
                     matches!(
                         p.category,
@@ -671,7 +693,7 @@ fn handle_active_chat_stream(
                 return;
             }
             let raw_id = call.vendor_id.as_deref().unwrap_or(&call.canonical_id);
-            let canon = ctx.register_vendor_tool_id(&model.config.active_provider, raw_id);
+            let canon = ctx.register_vendor_tool_id(&eff_spec, raw_id);
             let (kind, target) = tool_call_activity_key(&call.name, &call.arguments_json);
             let act_ev = ActivityEvent {
                 kind,
@@ -765,6 +787,7 @@ fn handle_parked_chat_stream(
         }
         StreamEvent::ThinkingDelta(t) => {
             prt.accum.thinking.push_str(&t);
+            append_live_thinking_full(&mut slot.live_thinking_full, &t);
             update_live_thought(&mut slot.live_thought, &prt.accum.thinking);
         }
         StreamEvent::Signature(s) => prt.accum.sig = Some(s),
@@ -815,6 +838,11 @@ fn handle_parked_chat_stream(
                 &slot.live_activities,
             );
             prepend_trail_to_entry(&mut slot.chat_log, a.chat_log_idx, header);
+            if let Some(chat_idx) = a.chat_log_idx {
+                if !a.thinking.trim().is_empty() {
+                    slot.chat_thoughts.insert(chat_idx, a.thinking.clone());
+                }
+            }
             let prt_text_asks_question = a.text.trim().ends_with('?');
             record_finished_turn(&mut prt.ctx, a);
             clear_slot_live_progress(slot);
@@ -1014,6 +1042,16 @@ pub fn handle_bg_event(
                     .sum();
                 model.status_msg =
                     format!("LIVE MODELS SYNCED ({updated} providers · {total} models)");
+            }
+            let agy_ready = model
+                .providers
+                .iter()
+                .any(|st| st.profile.id == "agy" && st.ready);
+            if agy_ready && !catalogs.contains_key("agy") {
+                model.status_msg = format!(
+                    "{} · agy models: нет ответа за 15 sec, список agy не обновлён ([r] повторить)",
+                    model.status_msg
+                );
             }
         }
     }

@@ -141,6 +141,10 @@ pub struct ApplyReport {
     pub updated: Vec<String>,
     pub removed: Vec<String>,
     pub conflicts: Vec<String>,
+    #[serde(default)]
+    pub overwritten: Vec<String>,
+    #[serde(default)]
+    pub backups: Vec<String>,
     pub working_context_changed: bool,
 }
 
@@ -228,12 +232,17 @@ impl LoadoutBridge {
 
     /// Computes a non-destructive dry-run installation report for `state`.
     pub fn preview(&self, state: &BridgeState) -> Result<ApplyReport, String> {
-        self.run_write_cmd("preview", state)
+        self.run_write_cmd("preview", state, false)
     }
 
     /// Applies `state` to the target project, returning the install report.
     pub fn apply(&self, state: &BridgeState) -> Result<ApplyReport, String> {
-        self.run_write_cmd("apply", state)
+        self.run_write_cmd("apply", state, false)
+    }
+
+    /// Applies `state` to the target project, overwriting conflicted files after saving backups.
+    pub fn apply_overwrite_conflicts(&self, state: &BridgeState) -> Result<ApplyReport, String> {
+        self.run_write_cmd("apply", state, true)
     }
 
     /// Invokes `kit/install.py` directly for `m-agi install <adapter>`, returning `(exit_code, output)`.
@@ -274,14 +283,23 @@ impl LoadoutBridge {
         Ok((code, output))
     }
 
-    fn run_write_cmd(&self, subcmd: &str, state: &BridgeState) -> Result<ApplyReport, String> {
+    fn run_write_cmd(
+        &self,
+        subcmd: &str,
+        state: &BridgeState,
+        overwrite_conflicts: bool,
+    ) -> Result<ApplyReport, String> {
         let payload = serde_json::json!({ "loadout": &state.loadout, "working_context": &state.working_context });
-        let mut child = Command::new("python3")
-            .arg("-B")
+        let mut cmd = Command::new("python3");
+        cmd.arg("-B")
             .arg(self.kit_root.join("kit/loadout.py"))
             .arg(subcmd)
             .arg("--target")
-            .arg(&self.target_dir)
+            .arg(&self.target_dir);
+        if overwrite_conflicts {
+            cmd.arg("--overwrite-conflicts");
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -302,10 +320,13 @@ impl LoadoutBridge {
                 return Ok(report);
             }
         }
-        Err(format!(
-            "loadout.py {subcmd} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ))
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let detail = if stderr.is_empty() {
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        } else {
+            stderr
+        };
+        Err(format!("loadout.py {subcmd} failed: {detail}"))
     }
 }
 

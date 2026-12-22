@@ -650,6 +650,7 @@ fn build_apply_modal_model(ctx: &ShotContext) -> UiModel {
         stage: 3,
         conflict_count: 0,
         summary: "Харнесс установлен: +18 файлов, бюджет 4820 tok, 0 конфликтов.".into(),
+        ..Default::default()
     });
     ui
 }

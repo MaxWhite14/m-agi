@@ -15,13 +15,13 @@ pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
     (
         "/model",
         "[provider[@model]]",
-        "Переключить модель/провайдера или открыть выбор",
+        "Сменить модель текущей сессии (reset — базовая)",
         true,
     ),
     (
         "/models",
         "",
-        "Открыть настройку моделей ролей и провайдеров (F3 -> 4:MODELS)",
+        "Настройки базовой модели и ролей (F3 -> 4)",
         false,
     ),
     (
@@ -199,10 +199,13 @@ pub fn match_slash_suggestions(
 
     if let Some(rest) = input.strip_prefix("/model ") {
         let q = rest.trim();
-        if q.is_empty() {
-            return provider_specs
+        let q_lower = q.to_ascii_lowercase();
+        let reset_matches = "reset".starts_with(&q_lower) || "default".starts_with(&q_lower);
+        let max_providers = if reset_matches { 11 } else { 12 };
+        let mut out: Vec<SlashSuggestion> = if q.is_empty() {
+            provider_specs
                 .iter()
-                .take(12)
+                .take(max_providers)
                 .map(|(spec_id, label)| SlashSuggestion {
                     replacement: format!("/model {spec_id}"),
                     display_cmd: format!("/model {spec_id}"),
@@ -210,29 +213,45 @@ pub fn match_slash_suggestions(
                     description_ru: label.clone(),
                     expects_arg: false,
                 })
+                .collect()
+        } else {
+            let mut scored: Vec<(i32, usize, &str, &str)> = provider_specs
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, (spec_id, label))| {
+                    let ready = !label.ends_with("[UNSET]");
+                    super::state::score_model_query(q, spec_id, label, ready)
+                        .map(|score| (score, idx, spec_id.as_str(), label.as_str()))
+                })
                 .collect();
-        }
-        let mut scored: Vec<(i32, usize, &str, &str)> = provider_specs
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, (spec_id, label))| {
-                let ready = !label.ends_with("[UNSET]");
-                super::state::score_model_query(q, spec_id, label, ready)
-                    .map(|score| (score, idx, spec_id.as_str(), label.as_str()))
-            })
-            .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        return scored
-            .into_iter()
-            .take(12)
-            .map(|(_, _, spec_id, label)| SlashSuggestion {
-                replacement: format!("/model {spec_id}"),
-                display_cmd: format!("/model {spec_id}"),
+            scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            scored
+                .into_iter()
+                .take(max_providers)
+                .map(|(_, _, spec_id, label)| SlashSuggestion {
+                    replacement: format!("/model {spec_id}"),
+                    display_cmd: format!("/model {spec_id}"),
+                    args_hint: String::new(),
+                    description_ru: label.to_string(),
+                    expects_arg: false,
+                })
+                .collect()
+        };
+        if reset_matches {
+            let reset_item = SlashSuggestion {
+                replacement: "/model reset".to_string(),
+                display_cmd: "/model reset".to_string(),
                 args_hint: String::new(),
-                description_ru: label.to_string(),
+                description_ru: "Вернуть текущую сессию на базовую модель из настроек".to_string(),
                 expects_arg: false,
-            })
-            .collect();
+            };
+            if q_lower.is_empty() {
+                out.push(reset_item);
+            } else {
+                out.insert(0, reset_item);
+            }
+        }
+        return out;
     }
 
     if let Some(rest) = input.strip_prefix("/evolve ") {

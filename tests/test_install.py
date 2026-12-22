@@ -86,9 +86,84 @@ class Install(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stderr)
             report = json.loads(result.stdout)
             self.assertEqual(report["conflicts"], ["AGENTS.md"])
+            self.assertEqual(report["overwritten"], [])
+            self.assertEqual(report["backups"], [])
             self.assertEqual(edited.read_bytes(), kept)
         # Everything else is still installed.
         self.assertTrue((self.target / ".agent-workflow/WORKFLOW.md").is_file())
+        self.assertFalse((self.target / "AGENTS.md.m-agi-bak").exists())
+
+    def test_overwrite_conflicts_backs_up_overwrites_and_increments_backup_suffix(self):
+        self.assertEqual(self.run_install("--adapter", "codex").returncode, 0)
+        agents = self.target / "AGENTS.md"
+        workflow = self.target / ".agent-workflow/WORKFLOW.md"
+        kit_agents = agents.read_bytes()
+        kit_workflow = workflow.read_bytes()
+
+        agents.write_bytes(b"# user edit 1\n")
+        workflow.write_bytes(b"# workflow edit 1\n")
+
+        first = self.run_install("--adapter", "codex", "--overwrite-conflicts", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        report1 = json.loads(first.stdout)
+        self.assertEqual(report1["conflicts"], [])
+        self.assertEqual(report1["overwritten"], [".agent-workflow/WORKFLOW.md", "AGENTS.md"])
+        self.assertEqual(
+            report1["backups"],
+            [".agent-workflow/WORKFLOW.md.m-agi-bak", "AGENTS.md.m-agi-bak"],
+        )
+        self.assertEqual(agents.read_bytes(), kit_agents)
+        self.assertEqual(workflow.read_bytes(), kit_workflow)
+        self.assertEqual((self.target / "AGENTS.md.m-agi-bak").read_bytes(), b"# user edit 1\n")
+        self.assertEqual(
+            (self.target / ".agent-workflow/WORKFLOW.md.m-agi-bak").read_bytes(),
+            b"# workflow edit 1\n",
+        )
+
+        # Manifest hash was updated, so a subsequent default run is a clean no-op.
+        noop = self.run_install("--adapter", "codex", "--json")
+        self.assertEqual(noop.returncode, 0, noop.stderr)
+        noop_report = json.loads(noop.stdout)
+        self.assertEqual(noop_report["conflicts"], [])
+        self.assertEqual(noop_report["overwritten"], [])
+        self.assertEqual(noop_report["backups"], [])
+
+        # A second conflict overwrite preserves the existing .m-agi-bak and uses .1.
+        agents.write_bytes(b"# user edit 2\n")
+        second = self.run_install("--adapter", "codex", "--overwrite-conflicts", "--json")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        report2 = json.loads(second.stdout)
+        self.assertEqual(report2["conflicts"], [])
+        self.assertEqual(report2["overwritten"], ["AGENTS.md"])
+        self.assertEqual(report2["backups"], ["AGENTS.md.m-agi-bak.1"])
+        self.assertEqual(agents.read_bytes(), kit_agents)
+        self.assertEqual((self.target / "AGENTS.md.m-agi-bak").read_bytes(), b"# user edit 1\n")
+        self.assertEqual((self.target / "AGENTS.md.m-agi-bak.1").read_bytes(), b"# user edit 2\n")
+
+        # A third conflict overwrite increments to .2.
+        agents.write_bytes(b"# user edit 3\n")
+        third = self.run_install("--adapter", "codex", "--overwrite-conflicts", "--json")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        report3 = json.loads(third.stdout)
+        self.assertEqual(report3["backups"], ["AGENTS.md.m-agi-bak.2"])
+        self.assertEqual((self.target / "AGENTS.md.m-agi-bak.2").read_bytes(), b"# user edit 3\n")
+
+    def test_overwrite_conflicts_dry_run_reports_without_writing(self):
+        self.assertEqual(self.run_install("--adapter", "codex").returncode, 0)
+        agents = self.target / "AGENTS.md"
+        agents.write_bytes(b"# dry-run user edit\n")
+        before_manifest = self.manifest()
+
+        dry = self.run_install("--adapter", "codex", "--dry-run", "--overwrite-conflicts", "--json")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        report = json.loads(dry.stdout)
+        self.assertTrue(report["dry_run"])
+        self.assertEqual(report["conflicts"], [])
+        self.assertEqual(report["overwritten"], ["AGENTS.md"])
+        self.assertEqual(report["backups"], ["AGENTS.md.m-agi-bak"])
+        self.assertEqual(agents.read_bytes(), b"# dry-run user edit\n")
+        self.assertFalse((self.target / "AGENTS.md.m-agi-bak").exists())
+        self.assertEqual(self.manifest(), before_manifest)
 
     def test_a_file_the_kit_never_installed_is_left_alone(self):
         own = self.target / "DEFINITION_OF_DONE.md"

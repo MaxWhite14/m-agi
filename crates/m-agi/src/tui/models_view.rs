@@ -139,7 +139,7 @@ fn draw_role_list(frame: &mut Frame, area: Rect, model: &UiModel) {
         ("Назначение  : узел консенсуса MAGI", pal.neon_green)
     };
 
-    let detail = vec![
+    let mut detail = vec![
         Line::styled(
             format!("{}  [{}]", role.label(), role_group_title(role)),
             Style::default().fg(pal.amber).add_modifier(Modifier::BOLD),
@@ -162,6 +162,14 @@ fn draw_role_list(frame: &mut Frame, area: Rect, model: &UiModel) {
             Style::default().fg(pal.gold),
         ),
         Line::styled(mode_line.0, Style::default().fg(mode_line.1)),
+    ];
+    if role == OrchestrationRole::Head {
+        detail.push(Line::styled(
+            "Базовая модель для новых сессий (в чате /model меняет модель только текущей сессии)",
+            Style::default().fg(pal.steel),
+        ));
+    }
+    detail.extend([
         Line::raw(""),
         Line::styled("[Enter] Выбрать модель", Style::default().fg(pal.gold)),
         Line::styled(
@@ -169,7 +177,7 @@ fn draw_role_list(frame: &mut Frame, area: Rect, model: &UiModel) {
             Style::default().fg(pal.gold),
         ),
         Line::styled("[r] Синхронизировать модели", Style::default().fg(pal.gold)),
-    ];
+    ]);
     frame.render_widget(
         Paragraph::new(detail)
             .block(theme::thick_block(" ROLE INSPECTOR ", pal.cyan))
@@ -190,23 +198,35 @@ fn draw_models_picker(frame: &mut Frame, area: Rect, model: &UiModel, role: Orch
     } = theme::palette();
 
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
+    let (picker_badge, picker_desc) = if model.models_assign_session {
+        (
+            format!(
+                " ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #{} (НЕ МЕНЯЕТ БАЗОВУЮ) ",
+                model.active_session_idx + 1
+            ),
+            " — активная модель только этой сессии  [Esc/←: к ролям]".to_string(),
+        )
+    } else {
+        (
+            format!(" ВЫБОР МОДЕЛИ ДЛЯ {} ", role.label()),
+            format!(" — {}  [Esc/←: к ролям]", role.description_ru()),
+        )
+    };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled(
-                format!(" ВЫБОР МОДЕЛИ ДЛЯ {} ", role.label()),
-                theme::badge(amber),
-            ),
-            Span::styled(
-                format!(" — {}  [Esc/←: к ролям]", role.description_ru()),
-                Style::default().fg(cyan),
-            ),
+            Span::styled(picker_badge, theme::badge(amber)),
+            Span::styled(picker_desc, Style::default().fg(cyan)),
         ])),
         rows[0],
     );
 
     let cols =
         Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)]).split(rows[1]);
-    let role_spec = model.config.resolve_role(role);
+    let role_spec = if model.models_assign_session {
+        model.effective_chat_provider()
+    } else {
+        model.config.resolve_role(role)
+    };
 
     let has_input_bar = model.models_search.is_some() || model.custom_model_input.is_some();
     let left_split = if has_input_bar {

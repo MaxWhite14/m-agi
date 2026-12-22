@@ -234,6 +234,7 @@ fn headless_ratatui_renders_all_four_screens_and_apply_modal() {
         stage: 3,
         conflict_count: 0,
         summary: "ok".into(),
+        ..Default::default()
     });
     assert_hud(&ui, &["3/3 ACCEPTED", "MELCHIOR-1", "ok", "┗━"]);
     ui.apply_modal = None;
@@ -2406,11 +2407,45 @@ async fn bang_shell_green_mode_blinking_caret_navigation_and_alt_multisessions()
     assert!(ui.chat_log.is_empty());
 
     let s2_busy = render_snapshot(&ui, 136, 30).expect("s2 busy");
-    for needle in ["Sessions:", "Alt+1 #1:", "READ", "Alt+2 ★ #2:"] {
+    let busy_bar_y = s2_busy
+        .lines()
+        .position(|l| l.contains("[Alt +]"))
+        .expect("s2_busy session bar row");
+    let busy_bar_line = s2_busy.lines().nth(busy_bar_y).expect("busy_bar_line");
+    for needle in ["#1:", "#2:"] {
         assert!(
-            s2_busy.contains(needle),
-            "missing {needle} in s2_busy snapshot:\n{s2_busy}"
+            busy_bar_line.contains(needle),
+            "missing {needle} on session bar row:\n{busy_bar_line}"
         );
+    }
+    for forbidden in ["Sessions:", "Alt+1 #1", "★", "ACTIVE"] {
+        assert!(
+            !busy_bar_line.contains(forbidden),
+            "unexpected {forbidden} on session bar row:\n{busy_bar_line}"
+        );
+    }
+    {
+        use m_agi::tui::draw_ui;
+        use m_agi::tui::theme::palette;
+        use ratatui::backend::TestBackend;
+        use ratatui::style::Modifier;
+        use ratatui::Terminal;
+        let mut term = Terminal::new(TestBackend::new(136, 30)).expect("test backend");
+        term.draw(|frame| draw_ui(frame, &ui))
+            .expect("draw s2_busy bar");
+        let p1_x = busy_bar_line[..busy_bar_line.find("#1:").expect("#1: col")]
+            .chars()
+            .count() as u16;
+        let p2_x = busy_bar_line[..busy_bar_line.find("#2:").expect("#2: col")]
+            .chars()
+            .count() as u16;
+        let p1_cell = &term.backend().buffer()[(p1_x, busy_bar_y as u16)];
+        assert_eq!(p1_cell.fg, palette().cyan);
+        assert!(p1_cell.modifier.contains(Modifier::BOLD));
+        let p2_cell = &term.backend().buffer()[(p2_x, busy_bar_y as u16)];
+        assert_eq!(p2_cell.fg, palette().dark_bg);
+        assert_eq!(p2_cell.bg, palette().amber);
+        assert!(p2_cell.modifier.contains(Modifier::BOLD));
     }
 
     handle_bg_event(
@@ -2437,10 +2472,32 @@ async fn bang_shell_green_mode_blinking_caret_navigation_and_alt_multisessions()
     );
     assert_eq!(ui.sessions[0].attention, SessionAttention::Question);
     let q_snap = render_snapshot(&ui, 136, 30).expect("s2 question badge");
+    let q_bar_y = q_snap
+        .lines()
+        .position(|l| l.contains("[Alt +]"))
+        .expect("q_snap session bar row");
+    let q_bar_line = q_snap.lines().nth(q_bar_y).expect("q_bar_line");
     assert!(
-        q_snap.contains("! ВОПРОС"),
-        "missing ! ВОПРОС badge:\n{q_snap}"
+        !q_bar_line.contains("! ВОПРОС"),
+        "unexpected ! ВОПРОС text badge on bar:\n{q_bar_line}"
     );
+    {
+        use m_agi::tui::draw_ui;
+        use m_agi::tui::theme::palette;
+        use ratatui::backend::TestBackend;
+        use ratatui::style::Modifier;
+        use ratatui::Terminal;
+        let mut term = Terminal::new(TestBackend::new(136, 30)).expect("test backend");
+        term.draw(|frame| draw_ui(frame, &ui))
+            .expect("draw question bar");
+        let q_x = q_bar_line[..q_bar_line.find("#1:").expect("#1: col")]
+            .chars()
+            .count() as u16;
+        let q_cell = &term.backend().buffer()[(q_x, q_bar_y as u16)];
+        assert_eq!(q_cell.fg, palette().dark_bg);
+        assert_eq!(q_cell.bg, palette().gold);
+        assert!(q_cell.modifier.contains(Modifier::BOLD));
+    }
 
     // Also verify ! ОШИБКА and ! ОТВЕТ attention badges on parked sessions
     ui.chat_log.push(("agy".into(), String::new(), NEON_GREEN));
@@ -2513,10 +2570,40 @@ async fn bang_shell_green_mode_blinking_caret_navigation_and_alt_multisessions()
     assert_eq!(ui.sessions[1].attention, SessionAttention::Error);
     assert_eq!(ui.sessions[2].attention, SessionAttention::ReplyReady);
     let attn_snap = render_snapshot(&ui, 136, 30).expect("render error & reply badges");
+    let attn_bar_y = attn_snap
+        .lines()
+        .position(|l| l.contains("[Alt +]"))
+        .expect("attn_snap session bar row");
+    let attn_bar_line = attn_snap.lines().nth(attn_bar_y).expect("attn_bar_line");
     assert!(
-        attn_snap.contains("! ОШИБКА") && attn_snap.contains("! ОТВЕТ"),
-        "missing ! ОШИБКА / ! ОТВЕТ badges:\n{attn_snap}"
+        !attn_bar_line.contains("! ОШИБКА") && !attn_bar_line.contains("! ОТВЕТ"),
+        "unexpected ! ОШИБКА / ! ОТВЕТ text badges on bar:\n{attn_bar_line}"
     );
+    {
+        use m_agi::tui::draw_ui;
+        use m_agi::tui::theme::palette;
+        use ratatui::backend::TestBackend;
+        use ratatui::style::Modifier;
+        use ratatui::Terminal;
+        let mut term = Terminal::new(TestBackend::new(136, 30)).expect("test backend");
+        term.draw(|frame| draw_ui(frame, &ui))
+            .expect("draw error & reply bar");
+        let err_x = attn_bar_line[..attn_bar_line.find("#2:").expect("#2: col")]
+            .chars()
+            .count() as u16;
+        let err_cell = &term.backend().buffer()[(err_x, attn_bar_y as u16)];
+        assert_eq!(err_cell.fg, palette().dark_bg);
+        assert_eq!(err_cell.bg, palette().crimson);
+        assert!(err_cell.modifier.contains(Modifier::BOLD));
+
+        let reply_x = attn_bar_line[..attn_bar_line.find("#3:").expect("#3: col")]
+            .chars()
+            .count() as u16;
+        let reply_cell = &term.backend().buffer()[(reply_x, attn_bar_y as u16)];
+        assert_eq!(reply_cell.fg, palette().dark_bg);
+        assert_eq!(reply_cell.bg, palette().gold);
+        assert!(reply_cell.modifier.contains(Modifier::BOLD));
+    }
 
     // /new and /close slash session management
     type_text(&mut ui, &mut bridge, &mut ctx, &mut rt, "/new Рефактор");
@@ -2542,7 +2629,7 @@ fn bottom_sessions_bar_alt_minus_close_and_all_26_shortcuts_rebind() {
     use std::sync::Arc;
 
     let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    assert_eq!(ChatAction::all().len(), 26);
+    assert_eq!(ChatAction::all().len(), 27);
 
     let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -2592,11 +2679,11 @@ fn bottom_sessions_bar_alt_minus_close_and_all_26_shortcuts_rebind() {
     );
     let sess_y = snap1
         .lines()
-        .position(|l| l.contains("Sessions:"))
-        .expect("Sessions row");
+        .position(|l| l.contains("[Alt +]"))
+        .expect("session bar row");
     assert!(
         sess_y > input_y,
-        "Sessions: bar must sit strictly below INPUT block (sess_y={sess_y}, input_y={input_y}):\n{snap1}"
+        "session bar must sit strictly below INPUT block (sess_y={sess_y}, input_y={input_y}):\n{snap1}"
     );
     assert!(
         snap1.contains("[Alt +]")
@@ -2615,6 +2702,13 @@ fn bottom_sessions_bar_alt_minus_close_and_all_26_shortcuts_rebind() {
         term.draw(|frame| draw_ui(frame, &ui))
             .expect("draw sessions bar");
         let sess_line = snap1.lines().nth(sess_y).expect("Sessions line");
+        assert!(
+            sess_line
+                .trim_start_matches('┃')
+                .starts_with(" #1: Сессия 1  [Alt +]")
+                && !sess_line.contains('·'),
+            "expected exact ` #1: Сессия 1 ` pill without status dot on bar row:\n{sess_line}"
+        );
         let plus_x = sess_line[..sess_line.find("[Alt +]").expect("[Alt +] column")]
             .chars()
             .count() as u16;
@@ -2687,8 +2781,8 @@ fn bottom_sessions_bar_alt_minus_close_and_all_26_shortcuts_rebind() {
 
     let sc_snap = render_snapshot(&ui, 124, 32).expect("sc_snap");
     assert!(
-        sc_snap.contains("3:SHORTCUTS (1/26)"),
-        "missing 3:SHORTCUTS (1/26) in sc_snap:\n{sc_snap}"
+        sc_snap.contains("3:SHORTCUTS (1/27)"),
+        "missing 3:SHORTCUTS (1/27) in sc_snap:\n{sc_snap}"
     );
 
     let close_idx = ChatAction::all()
@@ -2817,8 +2911,8 @@ fn input_border_embeds_telemetry_and_streaming_shows_rotating_contextual_tips() 
     let border_y = prompt_y - 1;
     let sess_y = snap
         .lines()
-        .position(|l| l.contains("Sessions:"))
-        .expect("Sessions row");
+        .position(|l| l.contains("[Alt +]"))
+        .expect("session bar row");
 
     let border_line = snap.lines().nth(border_y).expect("INPUT top border");
     assert!(
@@ -3585,4 +3679,599 @@ fn settings_models_assigns_any_model_to_every_orchestration_role_and_chat_histor
     assert_eq!(ui.input_buffer, "second msg");
     send(&mut ui, &mut bridge, &mut ctx, &mut rt, key(KeyCode::Down));
     assert_eq!(ui.input_buffer, "dr");
+}
+
+#[test]
+fn apply_modal_lists_conflicts_and_overwrites_with_backup_on_o_or_ru_shcha() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
+
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let pid = std::process::id();
+    let ws = std::env::temp_dir().join(format!("m_agi_conflict_ws_{pid}"));
+    let ext_ws = std::env::temp_dir().join(format!("m_agi_conflict_ext_{pid}"));
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&ext_ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    fs::create_dir_all(&ext_ws).expect("mkdir ext_ws");
+    let tmp_cfg = ws.join("providers.toml");
+    std::env::set_var("M_AGI_CONFIG", &tmp_cfg);
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-conflict", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(32);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let cfg = AppConfig::default_with_presets();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
+    let send = |ui: &mut UiModel,
+                bridge: &mut LoadoutBridge,
+                ctx: &mut ContextEngine,
+                rt: &mut RuntimeState,
+                ev: KeyEvent| {
+        assert!(!handle_key_event(ui, bridge, &mem, ctx, rt, ev));
+    };
+
+    // 1) Initial install via F3 SETTINGS creates AGENTS.md, then edit it to trigger a conflict.
+    send(&mut ui, &mut bridge, &mut ctx, &mut rt, key(KeyCode::F(3)));
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('a')),
+    );
+    assert!(ui.apply_modal.is_some());
+    send(&mut ui, &mut bridge, &mut ctx, &mut rt, key(KeyCode::Enter));
+    assert!(ui.apply_modal.is_none());
+
+    let agents_path = ws.join("AGENTS.md");
+    let kit_agents = fs::read_to_string(&agents_path).expect("read kit AGENTS.md");
+    let user_edit = "# User edited AGENTS.md\nCustom local instructions.\n";
+    fs::write(&agents_path, user_edit).expect("write user edit");
+
+    // 2) Re-apply via F3 UI path -> modal lists AGENTS.md and explains why it was kept.
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('a')),
+    );
+    {
+        let modal = ui.apply_modal.as_mut().expect("conflict modal open");
+        assert_eq!(modal.conflicts, vec!["AGENTS.md".to_string()]);
+        modal.stage = 3;
+    }
+    let conflict_snap = render_snapshot(&ui, 120, 32).expect("render conflict modal");
+    for needle in [
+        "MAGI // CONFLICT: 1 FILE(S)",
+        "BALTHASAR-2 [CONFLICT]",
+        "Эти файлы вы изменили после прошлой установки — кит их не перезаписал:",
+        "AGENTS.md",
+        "[Enter/Esc] Оставить как есть · [o] Перезаписать версией кита (бэкап *.m-agi-bak)",
+    ] {
+        assert!(
+            conflict_snap.contains(needle),
+            "missing {needle:?} in conflict modal:\n{conflict_snap}"
+        );
+    }
+
+    // 3) Press 'o' -> overwrites AGENTS.md with kit content, saves user edit in AGENTS.md.m-agi-bak.
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('o')),
+    );
+    assert_eq!(
+        fs::read_to_string(&agents_path).expect("read overwritten AGENTS.md"),
+        kit_agents
+    );
+    assert_eq!(
+        fs::read_to_string(ws.join("AGENTS.md.m-agi-bak")).expect("read backup"),
+        user_edit
+    );
+    let resolved_snap = render_snapshot(&ui, 120, 32).expect("render resolved modal");
+    for needle in [
+        "MAGI // 3/3 ACCEPTED",
+        "Перезаписано: 1 · бэкапы: AGENTS.md.m-agi-bak",
+    ] {
+        assert!(
+            resolved_snap.contains(needle),
+            "missing {needle:?} in resolved modal:\n{resolved_snap}"
+        );
+    }
+    assert!(ui.status_msg.contains("OVERWRITTEN"));
+    assert!(ui
+        .chat_log
+        .iter()
+        .any(|(tag, msg, _)| tag == "APPLY" && msg.contains("AGENTS.md.m-agi-bak")));
+
+    send(&mut ui, &mut bridge, &mut ctx, &mut rt, key(KeyCode::Esc));
+    assert!(ui.apply_modal.is_none());
+
+    // 4) Also verify Russian 'щ' via F6 EXP.HARNESS target path.
+    bridge.set_target_dir(ext_ws.clone());
+    ui.target_path = ext_ws.display().to_string();
+    ui.exp_state.target = ui.target_path.clone();
+    while ui.exp_state.loadout.adapter != "codex" {
+        ui.exp_state.cycle_adapter(1);
+    }
+    send(&mut ui, &mut bridge, &mut ctx, &mut rt, key(KeyCode::F(6)));
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('a')),
+    );
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char(' ')),
+    );
+    let ext_agents = ext_ws.join("AGENTS.md");
+    let ext_kit_agents = fs::read_to_string(&ext_agents).expect("read ext kit AGENTS.md");
+    let ext_user_edit = "# Ext custom AGENTS.md\n";
+    fs::write(&ext_agents, ext_user_edit).expect("write ext user edit");
+
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('a')),
+    );
+    ui.apply_modal.as_mut().expect("ext conflict modal").stage = 3;
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('щ')),
+    );
+    assert_eq!(
+        fs::read_to_string(&ext_agents).expect("read ext overwritten AGENTS.md"),
+        ext_kit_agents
+    );
+    assert_eq!(
+        fs::read_to_string(ext_ws.join("AGENTS.md.m-agi-bak")).expect("read ext backup"),
+        ext_user_edit
+    );
+    let ext_resolved = render_snapshot(&ui, 120, 32).expect("render ext resolved modal");
+    assert!(ext_resolved.contains("MAGI // 3/3 ACCEPTED"));
+    send(&mut ui, &mut bridge, &mut ctx, &mut rt, key(KeyCode::Enter));
+    assert!(ui.apply_modal.is_none());
+
+    // 5) Truncation check when > 8 conflicts exist.
+    ui.apply_modal = Some(ApplyModalState {
+        stage: 3,
+        conflict_count: 10,
+        summary: "codex -> /tmp/demo | +0 ~0 -0 | Conflicts: 10".into(),
+        conflicts: (1..=10).map(|i| format!("file_{i}.md")).collect(),
+        ..Default::default()
+    });
+    let many_snap = render_snapshot(&ui, 120, 32).expect("render >8 conflicts modal");
+    for needle in ["MAGI // CONFLICT: 10 FILE(S)", "file_8.md", "… и ещё 2"] {
+        assert!(
+            many_snap.contains(needle),
+            "missing {needle:?} in >8 conflicts modal:\n{many_snap}"
+        );
+    }
+    assert!(
+        !many_snap.contains("file_9.md"),
+        "9th conflict should be truncated:\n{many_snap}"
+    );
+
+    std::env::remove_var("M_AGI_CONFIG");
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&ext_ws);
+}
+
+#[test]
+fn shortcut_recorder_records_ctrl_v_when_terminal_sends_bracketed_paste() {
+    use m_agi::tui::controller::handle_paste_event;
+    use m_agi::tui::shortcuts::{ChatAction, RecordStep, ShortcutRecorder};
+    use m_agi::tui::state::SettingsTab;
+
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let bridge = LoadoutBridge::new(kit_root.clone(), kit_root);
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mut ui = UiModel::new(
+        ActiveScreen::Settings,
+        AppConfig::default_with_presets(),
+        Vec::new(),
+        state,
+    );
+    ui.settings_tab = SettingsTab::Shortcuts;
+    ui.shortcut_recorder = Some(ShortcutRecorder::new(ChatAction::PasteClipboard));
+
+    // The terminal swallowed Ctrl+V and delivered the clipboard text as a paste event.
+    handle_paste_event(&mut ui, "some clipboard text");
+
+    let rec = ui.shortcut_recorder.as_mut().expect("recorder stays open");
+    assert_eq!(rec.preview_label(), "Ctrl+V");
+    assert!(rec.notice.as_deref().is_some_and(|n| n.contains("Ctrl+V")));
+    assert!(
+        ui.input_buffer.is_empty(),
+        "paste must not leak into chat input"
+    );
+    let rec = ui.shortcut_recorder.as_mut().expect("recorder");
+    assert!(matches!(
+        rec.feed_key(crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Enter,
+            crossterm::event::KeyModifiers::NONE
+        )),
+        RecordStep::Commit(b) if b.display() == "Ctrl+V"
+    ));
+}
+
+#[test]
+fn dynamic_image_counter_per_session_model_and_ctrl_o_thinking_toggle() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::theme::{GOLD, NEON_GREEN};
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use m_agi::{ImageAttachment, StreamEvent};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws =
+        std::env::temp_dir().join(format!("m_agi_img_sess_model_think_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let tmp_cfg = ws.join("providers.toml");
+    let prev_cfg = std::env::var_os("M_AGI_CONFIG");
+    std::env::set_var("M_AGI_CONFIG", &tmp_cfg);
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-img-model-think", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(32);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let cfg = AppConfig::default_with_presets();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let send = |ui: &mut UiModel,
+                bridge: &mut LoadoutBridge,
+                ctx: &mut ContextEngine,
+                rt: &mut RuntimeState,
+                ev: KeyEvent| {
+        assert!(!handle_key_event(ui, bridge, &mem, ctx, rt, ev));
+    };
+    let type_and_enter = |ui: &mut UiModel,
+                          bridge: &mut LoadoutBridge,
+                          ctx: &mut ContextEngine,
+                          rt: &mut RuntimeState,
+                          text: &str| {
+        for ch in text.chars() {
+            assert!(!handle_key_event(
+                ui,
+                bridge,
+                &mem,
+                ctx,
+                rt,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+            ));
+        }
+        assert!(!handle_key_event(
+            ui,
+            bridge,
+            &mem,
+            ctx,
+            rt,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        ));
+    };
+    let dummy_img = |name: &str| ImageAttachment {
+        path: ws.join(name).display().to_string(),
+        filename: name.into(),
+        mime_type: "image/png".into(),
+        byte_len: 256,
+    };
+
+    // 1. Dynamic [IMAGE_N] and [PASTE_N] counter reset via Ctrl+Delete.
+    assert_eq!(ui.attach_image_chip(dummy_img("first.png")), "[IMAGE_1]");
+    assert!(ui.input_buffer.contains("[IMAGE_1]"));
+    assert_eq!(ui.chips.len(), 1);
+
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL),
+    );
+    assert!(ui.input_buffer.is_empty());
+    assert_eq!(ui.attach_image_chip(dummy_img("second.png")), "[IMAGE_1]");
+    assert_eq!(ui.chips.len(), 1);
+
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL),
+    );
+    ui.chat_log
+        .push(("USER".into(), "опиши [IMAGE_1]".into(), GOLD));
+    assert_eq!(ui.attach_image_chip(dummy_img("third.png")), "[IMAGE_2]");
+    assert_eq!(ui.chips.len(), 2);
+
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL),
+    );
+    assert_eq!(ui.attach_image_chip(dummy_img("fourth.png")), "[IMAGE_2]");
+    assert_eq!(ui.chips.len(), 2);
+
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL),
+    );
+    let big_paste = "line\n".repeat(6);
+    assert_eq!(
+        ui.paste_text_into_input(&big_paste),
+        Some("[PASTE_1]".into())
+    );
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL),
+    );
+    assert_eq!(
+        ui.paste_text_into_input(&big_paste),
+        Some("[PASTE_1]".into())
+    );
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL),
+    );
+
+    // 2. Per-session model override via /model vs base model in settings.
+    assert_eq!(ui.config.active_provider, "agy");
+    assert!(ui.active_session_model.is_none());
+    let base_snap = render_snapshot(&ui, 136, 30).expect("base_snap");
+    assert!(
+        base_snap.contains("CHAT // agy · pro") && base_snap.contains("Model: agy · pro"),
+        "expected base agy · pro in Session #1:\n{base_snap}"
+    );
+
+    type_and_enter(&mut ui, &mut bridge, &mut ctx, &mut rt, "/model codex@o3");
+    assert_eq!(ui.active_session_model.as_deref(), Some("codex@o3"));
+    assert_eq!(ui.config.active_provider, "agy");
+    let s1_codex = render_snapshot(&ui, 136, 30).expect("s1_codex");
+    assert!(
+        s1_codex.contains("CHAT // codex · o3") && s1_codex.contains("Model: codex · o3"),
+        "expected codex · o3 in Session #1:\n{s1_codex}"
+    );
+
+    // New Session #2 inherits base model (agy · pro).
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('='), KeyModifiers::ALT),
+    );
+    assert_eq!(ui.active_session_idx, 1);
+    assert!(ui.active_session_model.is_none());
+    let s2_base = render_snapshot(&ui, 136, 30).expect("s2_base");
+    assert!(
+        s2_base.contains("CHAT // agy · pro") && s2_base.contains("Model: agy · pro"),
+        "expected Session #2 to start with base agy · pro:\n{s2_base}"
+    );
+
+    type_and_enter(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        "/model claude@claude-sonnet-4-5",
+    );
+    assert_eq!(
+        ui.active_session_model.as_deref(),
+        Some("claude@claude-sonnet-4-5")
+    );
+    let s2_claude = render_snapshot(&ui, 136, 30).expect("s2_claude");
+    assert!(
+        s2_claude.contains("Model: claude · claude-sonnet-4-5"),
+        "expected claude · claude-sonnet-4-5 in Session #2:\n{s2_claude}"
+    );
+
+    // Switch back to Session #1 via Alt+1 -> still codex · o3.
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT),
+    );
+    assert_eq!(ui.active_session_idx, 0);
+    let s1_back = render_snapshot(&ui, 136, 30).expect("s1_back");
+    assert!(
+        s1_back.contains("Model: codex · o3"),
+        "expected Session #1 to preserve codex · o3:\n{s1_back}"
+    );
+
+    // /model reset ranks #1 in slash autocomplete and immediately returns Session #1 to base agy · pro.
+    type_and_enter(&mut ui, &mut bridge, &mut ctx, &mut rt, "/model reset");
+    assert!(ui.active_session_model.is_none());
+    let s1_reset = render_snapshot(&ui, 136, 30).expect("s1_reset");
+    assert!(
+        s1_reset.contains("Model: agy · pro"),
+        "expected Session #1 to reset to agy · pro:\n{s1_reset}"
+    );
+
+    // Bare /model + Enter directly opens the session picker; Esc returns straight to Chat.
+    type_and_enter(&mut ui, &mut bridge, &mut ctx, &mut rt, "/model");
+    assert_eq!(ui.screen, ActiveScreen::Settings);
+    assert!(ui.models_assign_session);
+    let picker_snap = render_snapshot(&ui, 136, 30).expect("picker_snap");
+    assert!(
+        picker_snap.contains("ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #1"),
+        "missing session picker banner:\n{picker_snap}"
+    );
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    );
+    assert_eq!(ui.screen, ActiveScreen::Chat);
+    assert!(!ui.models_assign_session);
+
+    // 3. Ctrl+O live & persisted thinking display.
+    ui.chat_log.clear();
+    ui.chat_thoughts.clear();
+    ui.chat_log
+        .push(("USER".into(), "проверь маршруты".into(), GOLD));
+    ui.chat_log.push(("glm".into(), String::new(), NEON_GREEN));
+    ui.streaming = true;
+    ui.live_action_summary = "Analyzing request and workspace context...".into();
+    rt.turn_seq = 99;
+    rt.accum = TurnAccum {
+        chat_log_idx: Some(1),
+        ..Default::default()
+    };
+
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(
+            99,
+            StreamEvent::ThinkingDelta("Шаг 1: проверяю маршруты\nШаг 2: сверяю типы".into()),
+        ),
+    );
+    assert!(!ui.show_thinking);
+    let live_collapsed = render_snapshot(&ui, 136, 32).expect("live_collapsed");
+    assert!(
+        live_collapsed.contains("THINKING")
+            && live_collapsed.contains("Шаг 2: сверяю типы")
+            && live_collapsed.contains("[Ctrl+O: thinking]")
+            && !live_collapsed.contains("Analyzing request and workspace context...")
+            && !live_collapsed.contains("Шаг 1: проверяю маршруты"),
+        "unexpected collapsed live thinking render:\n{live_collapsed}"
+    );
+
+    // Press Ctrl+O -> expands full live thinking block.
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
+    );
+    assert!(ui.show_thinking);
+    let live_expanded = render_snapshot(&ui, 136, 32).expect("live_expanded");
+    assert!(
+        live_expanded.contains("💭")
+            && live_expanded.contains("THINKING [Ctrl+O скрыть]")
+            && live_expanded.contains("Шаг 1: проверяю маршруты")
+            && live_expanded.contains("Шаг 2: сверяю типы"),
+        "expected expanded live thinking lines:\n{live_expanded}"
+    );
+
+    // Finish stream -> thinking stays persisted and visible while show_thinking == true.
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(99, StreamEvent::TextDelta("Ответ готов.".into())),
+    );
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(99, StreamEvent::Done),
+    );
+    assert!(!ui.streaming);
+    let done_expanded = render_snapshot(&ui, 136, 32).expect("done_expanded");
+    assert!(
+        done_expanded.contains("Шаг 1: проверяю маршруты")
+            && done_expanded.contains("Шаг 2: сверяю типы")
+            && done_expanded.contains("Ответ готов."),
+        "expected persisted thinking + reply after Done:\n{done_expanded}"
+    );
+
+    // Press Russian Ctrl+Щ -> hides persisted thinking while keeping reply visible.
+    send(
+        &mut ui,
+        &mut bridge,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('щ'), KeyModifiers::CONTROL),
+    );
+    assert!(!ui.show_thinking);
+    let done_hidden = render_snapshot(&ui, 136, 32).expect("done_hidden");
+    assert!(
+        !done_hidden.contains("Шаг 1: проверяю маршруты") && done_hidden.contains("Ответ готов."),
+        "expected thinking hidden and reply kept:\n{done_hidden}"
+    );
+
+    match prev_cfg {
+        Some(v) => std::env::set_var("M_AGI_CONFIG", v),
+        None => std::env::remove_var("M_AGI_CONFIG"),
+    }
+    let _ = fs::remove_dir_all(&ws);
 }

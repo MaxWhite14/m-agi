@@ -152,12 +152,11 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
     ])
     .split(area);
 
-    let active_spec = model
-        .config
-        .resolve_provider_spec(&model.config.active_provider);
+    let effective_spec = model.effective_chat_provider_spec();
+    let active_spec = model.config.resolve_provider_spec(effective_spec);
     let win = active_spec.as_ref().map_or(200_000, |p| p.context_window);
     let (active_pid, active_mdl) = active_spec.map_or_else(
-        || (model.config.active_provider.clone(), "unset".to_string()),
+        || (effective_spec.to_string(), "unset".to_string()),
         |p| (p.id, p.model),
     );
     let chat_block = if shell_mode {
@@ -189,6 +188,10 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
             chip_token: None,
         });
     }
+    let think_key = model
+        .shortcuts
+        .binding_for(ChatAction::ToggleThinking)
+        .display();
     let mut rendered_live_header = false;
     if model.chat_log.is_empty() && !model.streaming {
         logical.push(TaggedLine {
@@ -240,16 +243,23 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
             if is_active_stream_slot {
                 rendered_live_header = true;
                 append_live_progress_header(&mut logical, model);
-                if !body.trim().is_empty() {
-                    if has_live_header {
-                        logical.push(TaggedLine {
-                            line: Line::raw(""),
-                            chip_token: None,
-                        });
-                    }
-                    append_message_with_chips(&mut logical, body, content_w, &model.chips);
+            }
+            if model.show_thinking {
+                if let Some(thought_txt) = model
+                    .chat_thoughts
+                    .get(&idx)
+                    .filter(|t| !t.trim().is_empty())
+                {
+                    append_thinking_block(&mut logical, thought_txt, &think_key, 40);
                 }
-            } else if !body.trim().is_empty() {
+            }
+            if !body.trim().is_empty() {
+                if is_active_stream_slot && has_live_header {
+                    logical.push(TaggedLine {
+                        line: Line::raw(""),
+                        chip_token: None,
+                    });
+                }
                 append_message_with_chips(&mut logical, body, content_w, &model.chips);
             }
         }
@@ -270,12 +280,20 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
             .map(str::trim)
             .find(|l| !l.is_empty())
             .map(sanitize_single_line);
-        let summary = if !action.trim().is_empty() {
+        let has_active_tool = model.live_activities.iter().any(|a| !a.finished);
+        let summary = if has_active_tool && !action.is_empty() {
+            action
+        } else if let Some(t) = thought.filter(|t| !t.trim().is_empty()) {
+            t
+        } else if !action.is_empty() {
             action
         } else {
-            thought
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| "ожидание ответа модели...".to_string())
+            "ожидание ответа модели...".to_string()
+        };
+        let hint_txt = if model.show_thinking {
+            format!("  [{think_key}: скрыть]")
+        } else {
+            format!("  [{think_key}: thinking]")
         };
         logical.push(TaggedLine {
             line: Line::from(vec![
@@ -287,9 +305,28 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
                     summary,
                     Style::default().fg(cyan).add_modifier(Modifier::BOLD),
                 ),
+                Span::styled(
+                    hint_txt,
+                    Style::default().fg(steel).add_modifier(Modifier::DIM),
+                ),
             ]),
             chip_token: None,
         });
+        if model.show_thinking {
+            if !model.live_thinking_full.trim().is_empty() {
+                append_thinking_block(&mut logical, &model.live_thinking_full, &think_key, 18);
+            } else {
+                logical.push(TaggedLine {
+                    line: Line::from(Span::styled(
+                        "  │ (ожидание thinking-токенов от модели...)",
+                        Style::default()
+                            .fg(steel)
+                            .add_modifier(Modifier::DIM | Modifier::ITALIC),
+                    )),
+                    chip_token: None,
+                });
+            }
+        }
         if model.stream_elapsed_tenths >= 8 {
             logical.push(TaggedLine {
                 line: Line::from(Span::styled(
@@ -360,39 +397,15 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
     let mut session_spans: Vec<Span<'static>> = Vec::new();
     let mut session_hits: Vec<(u16, u16, u16, super::state::SessionBarHit)> = Vec::new();
     let mut x_col: u16 = 0;
-    session_spans.push(Span::styled("Sessions: ", Style::default().fg(steel)));
-    x_col += 10;
-    let spinner = spinner_frame(model.anim_tick);
     for (idx, slot) in model.sessions.iter().enumerate() {
         let num = idx + 1;
-        let key_lbl = super::shortcuts::ChatAction::for_session_index(idx)
-            .map(|a| model.shortcuts.binding_for(a).display())
-            .unwrap_or_else(|| format!("Alt+{num}"));
-        let (label, style) = if idx == model.active_session_idx {
-            let st_txt = if model.shell_running {
-                format!("{spinner} $ SHELL")
-            } else if model.streaming {
-                format!(
-                    "{spinner} {}",
-                    short_session_status(&model.live_action_summary, &model.live_activities)
-                )
-            } else {
-                "ACTIVE".to_string()
-            };
-            let lbl = format!(" [{key_lbl} ★ #{num}: {} · {st_txt}] ", slot.title);
-            let st = theme::badge(if shell_mode { neon_green } else { amber });
-            (lbl, st)
+        let label = format!(" #{num}: {} ", slot.title);
+        let style = if idx == model.active_session_idx {
+            theme::badge(if shell_mode { neon_green } else { amber })
         } else if slot.shell_running {
-            (
-                format!(" [{key_lbl} #{num}: {} · {spinner} $ SHELL] ", slot.title),
-                Style::default().fg(neon_green).add_modifier(Modifier::BOLD),
-            )
+            Style::default().fg(neon_green).add_modifier(Modifier::BOLD)
         } else if slot.streaming {
-            let st_txt = short_session_status(&slot.live_action_summary, &slot.live_activities);
-            (
-                format!(" [{key_lbl} #{num}: {} · {spinner} {st_txt}] ", slot.title),
-                Style::default().fg(cyan).add_modifier(Modifier::BOLD),
-            )
+            Style::default().fg(cyan).add_modifier(Modifier::BOLD)
         } else if slot.attention != super::state::SessionAttention::None {
             let badge_col = if slot.attention == super::state::SessionAttention::Error {
                 crimson
@@ -401,19 +414,9 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
             } else {
                 gold
             };
-            (
-                format!(
-                    " [{key_lbl} #{num}: {} · {}] ",
-                    slot.title,
-                    slot.attention.badge_ru()
-                ),
-                theme::badge(badge_col),
-            )
+            theme::badge(badge_col)
         } else {
-            (
-                format!(" [{key_lbl} #{num}: {} · IDLE] ", slot.title),
-                Style::default().fg(steel),
-            )
+            Style::default().fg(steel)
         };
         let w = label
             .chars()
@@ -695,6 +698,10 @@ fn streaming_contextual_tip(model: &UiModel) -> String {
         .shortcuts
         .binding_for(ChatAction::ToggleChips)
         .display();
+    let think = model
+        .shortcuts
+        .binding_for(ChatAction::ToggleThinking)
+        .display();
     let new_bind = model.shortcuts.binding_for(ChatAction::NewSession);
     let new_sess = if *new_bind == ChatAction::NewSession.default_binding() {
         "Alt +".to_string()
@@ -707,6 +714,21 @@ fn streaming_contextual_tip(model: &UiModel) -> String {
     } else {
         close_bind.display()
     };
+    let prev_sess = model
+        .shortcuts
+        .binding_for(ChatAction::PrevSession)
+        .display();
+    let next_sess = model
+        .shortcuts
+        .binding_for(ChatAction::NextSession)
+        .display();
+    let s1 = model.shortcuts.binding_for(ChatAction::Session1).display();
+    let s9 = model.shortcuts.binding_for(ChatAction::Session9).display();
+    let sess_range = if s1 == "Alt+1" && s9 == "Alt+9" {
+        "Alt+1..9".to_string()
+    } else {
+        format!("{s1}..{s9}")
+    };
     let cancel = model
         .shortcuts
         .binding_for(ChatAction::CancelStream)
@@ -714,8 +736,16 @@ fn streaming_contextual_tip(model: &UiModel) -> String {
 
     let tips = [
         "Tip: use ! to exec bash scripts in workspace (напр. !git status)".to_string(),
-        "Tip: use /model or F3 → 4:MODELS (/ search + Tab) to switch models".to_string(),
-        format!("Tip: [{new_sess}] новая сессия · Alt+1..3 переключение · [{close_sess}] закрыть"),
+        "Tip: /model меняет модель только этой сессии (базовая — F3 -> 4:MODELS)".to_string(),
+        format!(
+            "Tip: {think} показывает или скрывает рассуждения (thinking) модели в реальном времени"
+        ),
+        format!("Tip: [{new_sess}] новая · [{close_sess}] закрыть"),
+        format!(
+            "Tip: {sess_range} — переключение сессий, {prev_sess} / {next_sess} — соседняя сессия, клик мышью по #N"
+        ),
+        "Tip: цвет сессии — голубой: идёт ответ, зелёный: shell, жёлтый: нужен ваш ответ, красный: ошибка"
+            .to_string(),
         format!("Tip: {nl} перенос строки · {clr} очистить весь ввод"),
         format!("Tip: {wl} / {wr} прыжок курсором по словам · F3 -> 3:SHORTCUTS настройка кнопок"),
         format!(
@@ -727,32 +757,6 @@ fn streaming_contextual_tip(model: &UiModel) -> String {
     ];
     let idx = (model.chat_log.len() + (model.stream_elapsed_tenths / 70) as usize) % tips.len();
     tips[idx].clone()
-}
-
-fn truncate_with_ellipsis(raw: &str, max_chars: usize) -> String {
-    let clean = sanitize_single_line(raw);
-    let trimmed = clean.trim();
-    if trimmed.chars().count() > max_chars {
-        let head: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
-        format!("{head}…")
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn short_session_status(action_summary: &str, activities: &[ActivityEvent]) -> String {
-    if let Some(ev) = activities.iter().rev().find(|e| !e.finished) {
-        let short_target = truncate_with_ellipsis(&ev.target, 12);
-        return format!("{} {}", ev.kind.badge(), short_target);
-    }
-    let summary = action_summary.trim();
-    if !summary.is_empty() {
-        let short_summary = truncate_with_ellipsis(summary, 14);
-        if !short_summary.is_empty() {
-            return short_summary;
-        }
-    }
-    "THINKING".to_string()
 }
 
 fn chip_badge_label(chip: &InlineChip) -> String {
@@ -988,6 +992,46 @@ fn apply_row_selection(
 
 fn sanitize_single_line(raw: &str) -> String {
     super::markdown::sanitize_terminal_text(raw).replace('\n', " ")
+}
+
+fn append_thinking_block(out: &mut Vec<TaggedLine>, raw: &str, think_key: &str, max_lines: usize) {
+    let pal = theme::palette();
+    let lines: Vec<String> = raw
+        .lines()
+        .map(|l| super::markdown::sanitize_terminal_text(l.trim_end()))
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return;
+    }
+    out.push(TaggedLine {
+        line: Line::from(Span::styled(
+            format!("  💭 THINKING [{think_key} скрыть]"),
+            Style::default()
+                .fg(pal.purple)
+                .add_modifier(Modifier::DIM | Modifier::ITALIC),
+        )),
+        chip_token: None,
+    });
+    let body_style = Style::default()
+        .fg(pal.steel)
+        .add_modifier(Modifier::DIM | Modifier::ITALIC);
+    let skip = lines.len().saturating_sub(max_lines);
+    if skip > 0 {
+        out.push(TaggedLine {
+            line: Line::from(Span::styled(
+                format!("  │ … (показаны последние {max_lines} строк)"),
+                body_style,
+            )),
+            chip_token: None,
+        });
+    }
+    for l in &lines[skip..] {
+        out.push(TaggedLine {
+            line: Line::from(Span::styled(format!("  │ {l}"), body_style)),
+            chip_token: None,
+        });
+    }
 }
 
 fn append_live_progress_header(logical: &mut Vec<TaggedLine>, model: &UiModel) {

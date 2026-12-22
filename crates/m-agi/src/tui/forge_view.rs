@@ -1005,15 +1005,8 @@ fn draw_path_picker_modal(frame: &mut Frame, area: Rect, picker: &PathPickerStat
 
 fn draw_apply_modal(frame: &mut Frame, area: Rect, anim: &ApplyModalState) {
     let pal = theme::palette();
-    let (w, h) = (area.width.clamp(20, 66), area.height.clamp(8, 12));
-    let popup = Rect::new(
-        area.x + (area.width - w) / 2,
-        area.y + (area.height - h) / 2,
-        w,
-        h,
-    );
-    frame.render_widget(Clear, popup);
-    let conflict = anim.conflict_count > 0;
+    let conflict = anim.conflict_count > 0 || !anim.conflicts.is_empty();
+    let final_stage = anim.stage >= 3;
     let m = if anim.stage == 0 {
         "ANALYZING"
     } else {
@@ -1033,25 +1026,96 @@ fn draw_apply_modal(frame: &mut Frame, area: Rect, anim: &ApplyModalState) {
     } else {
         "ACCEPT"
     };
-    let hdr = match (anim.stage >= 3, conflict) {
-        (true, true) => " MAGI // CONFLICT DETECTED ",
-        (true, false) => " MAGI // 3/3 ACCEPTED ",
-        _ => " MAGI // APPLY CONSENSUS ",
+    let hdr = match (final_stage, conflict) {
+        (true, true) => {
+            let n = anim.conflicts.len().max(anim.conflict_count);
+            format!(" MAGI // CONFLICT: {n} FILE(S) ")
+        }
+        (true, false) => " MAGI // 3/3 ACCEPTED ".to_string(),
+        _ => " MAGI // APPLY CONSENSUS ".to_string(),
     };
-    let text = vec![
+    let mut text = vec![
         ln(format!("MELCHIOR-1  [{m}]"), NEON_GREEN),
         ln(
             format!("BALTHASAR-2 [{b}]"),
-            if conflict { CRIMSON } else { NEON_GREEN },
+            if conflict || anim.error.is_some() {
+                CRIMSON
+            } else {
+                NEON_GREEN
+            },
         ),
         ln(
             format!("CASPER-3    [{c}]"),
             if conflict { GOLD } else { NEON_GREEN },
         ),
         Line::raw(anim.summary.clone()),
-        ln("[Enter/Esc] Close", CYAN),
     ];
-    let border = if conflict {
+    if final_stage && conflict {
+        text.push(ln(
+            "Эти файлы вы изменили после прошлой установки — кит их не перезаписал:",
+            GOLD,
+        ));
+        for f in anim.conflicts.iter().take(8) {
+            text.push(ln(format!("  • {f}"), CRIMSON));
+        }
+        if anim.conflicts.len() > 8 {
+            text.push(ln(format!("  … и ещё {}", anim.conflicts.len() - 8), GOLD));
+        }
+    }
+    if final_stage && !anim.overwritten.is_empty() {
+        let backups_str = if anim.backups.is_empty() {
+            "нет".to_string()
+        } else if anim.backups.len() <= 4 {
+            anim.backups.join(", ")
+        } else {
+            format!(
+                "{}, … (+{})",
+                anim.backups[..4].join(", "),
+                anim.backups.len() - 4
+            )
+        };
+        text.push(ln(
+            format!(
+                "Перезаписано: {} · бэкапы: {backups_str}",
+                anim.overwritten.len()
+            ),
+            NEON_GREEN,
+        ));
+    }
+    if let Some(err) = &anim.error {
+        text.push(ln(format!("Ошибка: {err}"), CRIMSON));
+    }
+    if final_stage && conflict {
+        text.push(ln(
+            "[Enter/Esc] Оставить как есть · [o] Перезаписать версией кита (бэкап *.m-agi-bak)",
+            CYAN,
+        ));
+    } else {
+        text.push(ln("[Enter/Esc] Close", CYAN));
+    }
+
+    let has_details =
+        (final_stage && (conflict || !anim.overwritten.is_empty())) || anim.error.is_some();
+    let (w, h) = if has_details {
+        let w = area.width.min(88).max(area.width.min(20));
+        let inner_w = w.saturating_sub(2).max(1) as usize;
+        let rows: usize = text
+            .iter()
+            .map(|line| line.width().div_ceil(inner_w).max(1))
+            .sum();
+        let h = ((rows + 2) as u16).max(8).min(area.height);
+        (w, h)
+    } else {
+        (area.width.clamp(20, 66), area.height.clamp(8, 12))
+    };
+    let popup = Rect::new(
+        area.x + (area.width - w) / 2,
+        area.y + (area.height - h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+    let border = if conflict || anim.error.is_some() {
         pal.crimson
     } else {
         pal.neon_green

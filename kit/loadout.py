@@ -640,7 +640,7 @@ def plan_files(target, loadout, kit=KIT, working_context_text=None):
     )
 
 
-def preview_loadout(target, loadout, kit=KIT, working_context_text=None):
+def preview_loadout(target, loadout, kit=KIT, working_context_text=None, overwrite_conflicts=False):
     """Compute a non-destructive diff preview for applying loadout to target."""
     target = Path(target)
     kit = Path(kit)
@@ -649,15 +649,22 @@ def preview_loadout(target, loadout, kit=KIT, working_context_text=None):
     files = plan_files(target, normalized, kit=kit, working_context_text=working_context_text)
     previous = inst.load_manifest(target)
     report = inst.install_files(
-        target, files, previous, normalized["adapter"], normalized["packs"], kit=kit, dry_run=True
+        target,
+        files,
+        previous,
+        normalized["adapter"],
+        normalized["packs"],
+        kit=kit,
+        dry_run=True,
+        overwrite_conflicts=overwrite_conflicts,
     )
     wc_changed = working_context_text is not None and working_context_text != read_working_context(target)
     report["working_context_changed"] = wc_changed
     return report
 
 
-def apply_loadout(target, loadout, kit=KIT, working_context_text=None):
-    """Validate and apply loadout to target, writing kit.json, loadout.json and optional context."""
+def apply_loadout(target, loadout, kit=KIT, working_context_text=None, overwrite_conflicts=False):
+    """Validate and apply loadout to target, writing kit.json, loadout.json, and optional context."""
     target = Path(target)
     kit = Path(kit)
     inst = _install_module()
@@ -665,7 +672,14 @@ def apply_loadout(target, loadout, kit=KIT, working_context_text=None):
     files = plan_files(target, normalized, kit=kit, working_context_text=working_context_text)
     previous = inst.load_manifest(target)
     report = inst.install_files(
-        target, files, previous, normalized["adapter"], normalized["packs"], kit=kit, dry_run=False
+        target,
+        files,
+        previous,
+        normalized["adapter"],
+        normalized["packs"],
+        kit=kit,
+        dry_run=False,
+        overwrite_conflicts=overwrite_conflicts,
     )
     write_loadout(target, normalized)
     wc_changed = False
@@ -727,9 +741,11 @@ def main(argv=None):
 
     p_apply = sub.add_parser("apply")
     p_apply.add_argument("--target", type=Path, default=Path.cwd())
+    p_apply.add_argument("--overwrite-conflicts", action="store_true")
 
     p_preview = sub.add_parser("preview")
     p_preview.add_argument("--target", type=Path, default=Path.cwd())
+    p_preview.add_argument("--overwrite-conflicts", action="store_true")
 
     args = parser.parse_args(argv)
     target = args.target.expanduser().resolve()
@@ -746,10 +762,22 @@ def main(argv=None):
     loadout = payload.get("loadout") or load_project_loadout(target, kit=KIT)
     wc = payload.get("working_context")
     if args.cmd == "preview":
-        report = preview_loadout(target, loadout, kit=KIT, working_context_text=wc)
+        report = preview_loadout(
+            target,
+            loadout,
+            kit=KIT,
+            working_context_text=wc,
+            overwrite_conflicts=args.overwrite_conflicts,
+        )
         print(json.dumps(report, ensure_ascii=False))
         return 0
-    report = apply_loadout(target, loadout, kit=KIT, working_context_text=wc)
+    report = apply_loadout(
+        target,
+        loadout,
+        kit=KIT,
+        working_context_text=wc,
+        overwrite_conflicts=args.overwrite_conflicts,
+    )
     print(json.dumps(report, ensure_ascii=False))
     return 1 if report.get("conflicts") else 0
 

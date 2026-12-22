@@ -17,6 +17,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -409,9 +410,25 @@ def classify(target, files, previous):
     return result
 
 
-def apply(target, files, actions, dry_run=False):
-    """Write planned files, remove unedited orphans, and return the new manifest entries."""
+def _next_backup_path(target, relative, reserved):
+    """Return the first unused relative backup path for relative under target."""
+    base_name = f"{relative.name}.m-agi-bak"
+    candidate = relative.with_name(base_name)
+    idx = 1
+    while candidate in reserved or (target / candidate).exists() or (target / candidate).is_symlink():
+        candidate = relative.with_name(f"{base_name}.{idx}")
+        idx += 1
+    return candidate
+
+
+def _apply_actions(target, files, actions, dry_run=False, overwrite_conflicts=False):
+    """Execute create, update, remove, and optional conflict-overwrite actions."""
     written = {}
+    overwritten = []
+    backups = []
+    remaining_conflicts = []
+    reserved_backups = set()
+
     for relative in actions["create"] + actions["update"]:
         data = files[relative]
         written[relative.as_posix()] = sha256(data)
@@ -420,8 +437,25 @@ def apply(target, files, actions, dry_run=False):
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
+
+    for relative in actions["conflict"]:
+        destination = target / relative
+        if overwrite_conflicts and relative in files and destination.is_file():
+            backup_rel = _next_backup_path(target, relative, reserved_backups)
+            reserved_backups.add(backup_rel)
+            data = files[relative]
+            written[relative.as_posix()] = sha256(data)
+            overwritten.append(relative.as_posix())
+            backups.append(backup_rel.as_posix())
+            if not dry_run:
+                shutil.copy2(destination, target / backup_rel)
+                destination.write_bytes(data)
+        else:
+            remaining_conflicts.append(relative)
+
     for relative in actions["same"]:
         written[relative.as_posix()] = sha256(files[relative])
+
     if not dry_run:
         for relative in actions.get("remove", []):
             destination = target / relative
@@ -433,17 +467,29 @@ def apply(target, files, actions, dry_run=False):
                     break
                 parent.rmdir()
                 parent = parent.parent
+    return written, overwritten, backups, remaining_conflicts
+
+
+def apply(target, files, actions, dry_run=False, overwrite_conflicts=False):
+    """Write planned files, remove unedited orphans, and optionally overwrite conflicts with backups."""
+    written, _, _, _ = _apply_actions(
+        target, files, actions, dry_run=dry_run, overwrite_conflicts=overwrite_conflicts
+    )
     return written
 
 
-def install_files(target, files, previous, adapter, packs, kit=KIT, dry_run=False):
-    """Apply a planned file map, rewrite the manifest and return the report dict."""
+def install_files(
+    target, files, previous, adapter, packs, kit=KIT, dry_run=False, overwrite_conflicts=False
+):
+    """Apply a planned file map, rewrite the manifest, and return the install report dict."""
     actions = classify(target, files, previous)
-    written = apply(target, files, actions, dry_run=dry_run)
+    written, overwritten, backups, remaining_conflicts = _apply_actions(
+        target, files, actions, dry_run=dry_run, overwrite_conflicts=overwrite_conflicts
+    )
 
     # Keep entries for conflicted and seeded files so later runs still track
     # them, while dropping unedited orphans and already-missing entries.
-    conflicts_set = set(actions["conflict"])
+    conflicts_set = set(remaining_conflicts)
     merged = {k: v for k, v in previous["files"].items()
               if Path(k) in conflicts_set or is_seeded(Path(k))}
     merged.update(written)
@@ -463,7 +509,9 @@ def install_files(target, files, previous, adapter, packs, kit=KIT, dry_run=Fals
         "updated": [p.as_posix() for p in actions["update"]],
         "removed": [p.as_posix() for p in actions["remove"]],
         "unchanged": len(actions["same"]),
-        "conflicts": [p.as_posix() for p in actions["conflict"]],
+        "conflicts": [p.as_posix() for p in remaining_conflicts],
+        "overwritten": overwritten,
+        "backups": backups,
     }
 
 
@@ -479,6 +527,8 @@ def main():
     parser.add_argument("--loadout", type=Path, default=None,
                         help="Optional loadout JSON file controlling packs, disabled skills, custom skills, and LOADOUT.md")
     parser.add_argument("--dry-run", action="store_true", help="Report without writing")
+    parser.add_argument("--overwrite-conflicts", action="store_true",
+                        help="Back up conflicted files to <path>.m-agi-bak and overwrite them with kit versions")
     parser.add_argument("--json", action="store_true", help="Print the report as JSON")
     args = parser.parse_args()
 
@@ -514,7 +564,16 @@ def main():
         loadout = None
         packs = resolve_packs(args.pack, args.clear_packs, previous, avail, parser)
         files = plan(args.adapter, kit=KIT, packs=packs)
-    report = install_files(target, files, previous, args.adapter, packs, kit=KIT, dry_run=args.dry_run)
+    report = install_files(
+        target,
+        files,
+        previous,
+        args.adapter,
+        packs,
+        kit=KIT,
+        dry_run=args.dry_run,
+        overwrite_conflicts=args.overwrite_conflicts,
+    )
     if loadout is not None and not args.dry_run:
         loadout_mod.write_loadout(target, loadout)
     version = report["kit_version"]
@@ -523,10 +582,13 @@ def main():
     else:
         packs_tag = f" [packs: {', '.join(packs)}]" if packs else ""
         state = " (dry run)" if args.dry_run else ""
+        overwritten_tag = f", {len(report['overwritten'])} overwritten" if report["overwritten"] else ""
         print(f"{args.adapter} {version}{packs_tag}{state}: "
               f"{len(report['created'])} created, {len(report['updated'])} updated, "
               f"{len(report['removed'])} removed, "
-              f"{report['unchanged']} unchanged, {len(report['conflicts'])} conflicts")
+              f"{report['unchanged']} unchanged, {len(report['conflicts'])} conflicts{overwritten_tag}")
+        for path, backup in zip(report["overwritten"], report["backups"]):
+            print(f"  overwritten: {path} (backup: {backup})")
         for path in report["conflicts"]:
             print(f"  conflict: {path} — kept as is, resolve before declaring done")
         if not args.dry_run:

@@ -168,7 +168,14 @@ pub fn parse_openai_sse_data(data: &str, st: &mut SseAccum) -> Vec<StreamEvent> 
     let mut ev = Vec::new();
     if let Some(c) = val["choices"].as_array().and_then(|c| c.first()) {
         let d = &c["delta"];
-        emit(&mut ev, &d["reasoning_content"], StreamEvent::ThinkingDelta);
+        if d["reasoning_content"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+        {
+            emit(&mut ev, &d["reasoning_content"], StreamEvent::ThinkingDelta);
+        } else {
+            emit(&mut ev, &d["reasoning"], StreamEvent::ThinkingDelta);
+        }
         emit(&mut ev, &d["content"], StreamEvent::TextDelta);
         for call in d["tool_calls"].as_array().into_iter().flatten() {
             let idx = call["index"].as_u64().unwrap_or(0) as usize;
@@ -590,6 +597,34 @@ mod tests {
             g.len() == 2
                 && g[0] == StreamEvent::ThinkingDelta("t".into())
                 && g[1] == StreamEvent::TextDelta("out".into())
+        );
+    }
+
+    #[test]
+    fn parses_openai_reasoning_fallback_without_duplicates() {
+        let mut st = SseAccum::default();
+        let fallback = parse_openai_sse_data(
+            r#"{"choices":[{"delta":{"reasoning":"step 1","content":"ok"}}]}"#,
+            &mut st,
+        );
+        assert_eq!(
+            fallback,
+            [
+                StreamEvent::ThinkingDelta("step 1".into()),
+                StreamEvent::TextDelta("ok".into()),
+            ]
+        );
+
+        let both = parse_openai_sse_data(
+            r#"{"choices":[{"delta":{"reasoning_content":"rc","reasoning":"dup","content":"ok"}}]}"#,
+            &mut st,
+        );
+        assert_eq!(
+            both,
+            [
+                StreamEvent::ThinkingDelta("rc".into()),
+                StreamEvent::TextDelta("ok".into()),
+            ]
         );
     }
 

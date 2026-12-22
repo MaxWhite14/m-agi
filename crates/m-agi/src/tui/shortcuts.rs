@@ -17,6 +17,7 @@ pub enum ChatAction {
     LineEnd,
     PasteClipboard,
     ToggleChips,
+    ToggleThinking,
     CopyChat,
     ClearChat,
     CancelStream,
@@ -37,7 +38,7 @@ pub enum ChatAction {
 
 impl ChatAction {
     /// Returns all chat actions in canonical display order.
-    pub const fn all() -> [Self; 26] {
+    pub const fn all() -> [Self; 27] {
         [
             Self::ClearInput,
             Self::InsertNewline,
@@ -49,6 +50,7 @@ impl ChatAction {
             Self::LineEnd,
             Self::PasteClipboard,
             Self::ToggleChips,
+            Self::ToggleThinking,
             Self::CopyChat,
             Self::ClearChat,
             Self::CancelStream,
@@ -81,6 +83,7 @@ impl ChatAction {
             "line_end" => Some(Self::LineEnd),
             "paste_clipboard" => Some(Self::PasteClipboard),
             "toggle_chips" => Some(Self::ToggleChips),
+            "toggle_thinking" => Some(Self::ToggleThinking),
             "copy_chat" => Some(Self::CopyChat),
             "clear_chat" => Some(Self::ClearChat),
             "cancel_stream" => Some(Self::CancelStream),
@@ -114,6 +117,7 @@ impl ChatAction {
             Self::LineEnd => "line_end",
             Self::PasteClipboard => "paste_clipboard",
             Self::ToggleChips => "toggle_chips",
+            Self::ToggleThinking => "toggle_thinking",
             Self::CopyChat => "copy_chat",
             Self::ClearChat => "clear_chat",
             Self::CancelStream => "cancel_stream",
@@ -198,6 +202,7 @@ impl ChatAction {
             | Self::LineEnd => "ВВОД И КУРСОР",
             Self::PasteClipboard
             | Self::ToggleChips
+            | Self::ToggleThinking
             | Self::CopyChat
             | Self::ClearChat
             | Self::CancelStream => "ЧАТ И БУФЕР",
@@ -230,6 +235,7 @@ impl ChatAction {
             Self::LineEnd => "Курсор в конец строки",
             Self::PasteClipboard => "Вставить из буфера ([IMAGE_N] / [PASTE_N])",
             Self::ToggleChips => "Развернуть / свернуть чипы",
+            Self::ToggleThinking => "Показать / скрыть thinking",
             Self::CopyChat => "Скопировать выделение / ответ",
             Self::ClearChat => "Очистить историю текущей сессии",
             Self::CancelStream => "Остановить ответ / скрипт / сброс",
@@ -276,6 +282,9 @@ impl ChatAction {
             Self::ToggleChips => {
                 "Переключает раскрытие вложенных блоков [IMAGE_N] и [PASTE_N] в вводе или последнем сообщении."
             }
+            Self::ToggleThinking => {
+                "Разворачивает или скрывает рассуждения (thinking) модели в чате во время ответа и в истории."
+            }
             Self::CopyChat => {
                 "Копирует активное выделение текста чата или последний ответ агента в системный буфер."
             }
@@ -314,6 +323,9 @@ impl ChatAction {
                 ShortcutBinding::single(KeyCode::Char('v'), KeyModifiers::CONTROL)
             }
             Self::ToggleChips => ShortcutBinding::single(KeyCode::Char('e'), KeyModifiers::CONTROL),
+            Self::ToggleThinking => {
+                ShortcutBinding::single(KeyCode::Char('o'), KeyModifiers::CONTROL)
+            }
             Self::CopyChat => ShortcutBinding::single(KeyCode::Char('y'), KeyModifiers::CONTROL),
             Self::ClearChat => ShortcutBinding::single(KeyCode::Char('l'), KeyModifiers::CONTROL),
             Self::CancelStream => ShortcutBinding::single(KeyCode::Esc, KeyModifiers::NONE),
@@ -946,6 +958,7 @@ mod tests {
             (ChatAction::LineEnd, "line_end", "End"),
             (ChatAction::PasteClipboard, "paste_clipboard", "Ctrl+V"),
             (ChatAction::ToggleChips, "toggle_chips", "Ctrl+E"),
+            (ChatAction::ToggleThinking, "toggle_thinking", "Ctrl+O"),
             (ChatAction::CopyChat, "copy_chat", "Ctrl+Y"),
             (ChatAction::ClearChat, "clear_chat", "Ctrl+L"),
             (ChatAction::CancelStream, "cancel_stream", "Esc"),
@@ -1293,6 +1306,24 @@ mod tests {
                 KeyEvent::new(KeyCode::Char('у'), KeyModifiers::CONTROL)
             ),
             MatchOutcome::Matched(ChatAction::ToggleChips)
+        );
+        assert_eq!(
+            ChatAction::ToggleThinking.default_binding().display(),
+            "Ctrl+O"
+        );
+        assert_eq!(
+            map.match_key(
+                &mut pending,
+                KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)
+            ),
+            MatchOutcome::Matched(ChatAction::ToggleThinking)
+        );
+        assert_eq!(
+            map.match_key(
+                &mut pending,
+                KeyEvent::new(KeyCode::Char('щ'), KeyModifiers::CONTROL)
+            ),
+            MatchOutcome::Matched(ChatAction::ToggleThinking)
         );
         assert_eq!(
             map.match_key(

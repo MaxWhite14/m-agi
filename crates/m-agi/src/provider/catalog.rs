@@ -155,7 +155,48 @@ fn is_diagnostic_cli_line(line: &str) -> bool {
         || line.starts_with("ID\t")
         || lower.starts_with("error:")
         || lower.starts_with("warning:")
-        || line.chars().all(|c| c == '-' || c == '=')
+        || line.chars().all(|c| matches!(c, '-' | '=' | ' ' | '\t'))
+}
+
+fn split_cli_columns(line: &str) -> Vec<&str> {
+    let mut cols = Vec::new();
+    let mut field_start = 0;
+    let mut run_start: Option<usize> = None;
+    let mut space_count = 0usize;
+    let mut has_tab = false;
+
+    for (idx, ch) in line.char_indices() {
+        if ch == ' ' || ch == '\t' {
+            if run_start.is_none() {
+                run_start = Some(idx);
+                space_count = 0;
+                has_tab = false;
+            }
+            if ch == '\t' {
+                has_tab = true;
+            } else {
+                space_count += 1;
+            }
+        } else if let Some(rs) = run_start.take() {
+            if has_tab || space_count >= 2 {
+                let col = line[field_start..rs].trim();
+                if !col.is_empty() {
+                    cols.push(col);
+                }
+                field_start = idx;
+            }
+        }
+    }
+
+    let tail = line[field_start..].trim();
+    if !tail.is_empty() {
+        cols.push(tail);
+    }
+    cols
+}
+
+fn looks_like_display_name(col: &str) -> bool {
+    col.contains(' ') || col.contains('(')
 }
 
 /// Parses stdout from `<cli> models` for `agy`, `opencode`, or `hermes`.
@@ -184,14 +225,15 @@ pub fn parse_cli_models_output(provider_id: &str, stdout: &str) -> Vec<String> {
                 }
             }
             "agy" => {
-                let col = line
-                    .split('\t')
-                    .next()
-                    .unwrap_or(line)
-                    .split("  ")
-                    .next()
-                    .unwrap_or(line)
-                    .trim();
+                let cols = split_cli_columns(line);
+                let Some(col) = cols
+                    .iter()
+                    .copied()
+                    .find(|c| looks_like_display_name(c))
+                    .or_else(|| cols.first().copied())
+                else {
+                    continue;
+                };
                 if col.is_empty() || is_diagnostic_cli_line(col) {
                     continue;
                 }
@@ -515,7 +557,7 @@ async fn run_cli_models(bin_path: &std::path::Path, pid: &str) -> Vec<String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(3), cmd.output()).await else {
+    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(15), cmd.output()).await else {
         return Vec::new();
     };
     if output.stdout.is_empty() {
@@ -758,6 +800,31 @@ mod tests {
             parse_cli_models_output("opencode", oc_out),
             ["anthropic/claude-sonnet-4.5", "openai/o3"]
         );
+    }
+
+    #[test]
+    fn parse_cli_models_output_extracts_agy_display_names_from_id_first_table() {
+        let agy_out = "\
+gemini-4-neon-high            Gemini Neon (High)
+gemini-4-carbon-high          Gemini Carbon (High)
+gemini-helium-high            Gemini Helium (High)
+gemini-helium-xhigh           Gemini Helium (XHigh)
+gemini-pro-orchestrator       Orchestrator (Carbon)
+claude-opus-5-5-medium        Claude Opus 5.5 (Medium)
+";
+        let models = parse_cli_models_output("agy", agy_out);
+        assert_eq!(
+            models,
+            [
+                "Gemini Neon (High)",
+                "Gemini Carbon (High)",
+                "Gemini Helium (High)",
+                "Gemini Helium (XHigh)",
+                "Orchestrator (Carbon)",
+                "Claude Opus 5.5 (Medium)",
+            ]
+        );
+        assert!(!models.contains(&"gemini-helium-high".to_string()));
     }
 
     #[test]

@@ -91,7 +91,7 @@
     <text x="1175.2" y="253.8" fill="#00d8ff" xml:space="preserve">┃</text>
     <text x="1183.6" y="253.8" fill="#ff9800" xml:space="preserve">┃</text>
     <text x="16.0" y="271.8" fill="#ff9800" xml:space="preserve">┃┃</text>
-    <text x="32.8" y="271.8" fill="#8c96aa" xml:space="preserve">Dry-Run: +0 ~1 -0 (conflicts: 1)                           </text>
+    <text x="32.8" y="271.8" fill="#8c96aa" xml:space="preserve">Dry-Run: +0 ~0 -0 (conflicts: 0)                           </text>
     <text x="528.4" y="271.8" fill="#ff9800" xml:space="preserve">┃</text>
     <text x="536.8" y="271.8" fill="#00d8ff" xml:space="preserve">┃  CORE (37/37): CODE 6/6 · PLAN 5/5 · QUALITY 8/8 · DATA 4/4 · ROLES 5/5 ·</text>
     <text x="1175.2" y="271.8" fill="#00d8ff" xml:space="preserve">┃</text>
@@ -128,7 +128,7 @@
     <text x="326.8" y="379.8" fill="#00e676" xml:space="preserve">┃</text>
     <text x="335.2" y="379.8" fill="#e6ebf5" xml:space="preserve">Харнесс установлен: +18 файлов, бюджет 4820 tok, 0 конфликтов.  </text>
     <text x="872.8" y="379.8" fill="#00e676" xml:space="preserve">┃</text>
-    <text x="881.2" y="379.8" fill="#ff9800" font-weight="bold" xml:space="preserve">овлено · -0 удалено · !1</text>
+    <text x="881.2" y="379.8" fill="#ff9800" font-weight="bold" xml:space="preserve">овлено · -0 удалено · !0</text>
     <text x="1175.2" y="379.8" fill="#00d8ff" xml:space="preserve">┃</text>
     <text x="1183.6" y="379.8" fill="#ff9800" xml:space="preserve">┃</text>
     <text x="16.0" y="397.8" fill="#ff9800" xml:space="preserve">┃┃</text>
@@ -150,6 +150,7 @@
     <text x="16.0" y="451.8" fill="#ff9800" xml:space="preserve">┃┃</text>
     <text x="326.8" y="451.8" fill="#00e676" xml:space="preserve">┃</text>
     <text x="872.8" y="451.8" fill="#00e676" xml:space="preserve">┃</text>
+    <text x="881.2" y="451.8" fill="#ffd600" xml:space="preserve"> [a]), затем запускай `codex` в</text>
     <text x="1175.2" y="451.8" fill="#00d8ff" xml:space="preserve">┃</text>
     <text x="1183.6" y="451.8" fill="#ff9800" xml:space="preserve">┃</text>
     <text x="16.0" y="469.8" fill="#ff9800" xml:space="preserve">┃┃</text>
@@ -160,7 +161,6 @@
     <text x="16.0" y="487.8" fill="#ff9800" xml:space="preserve">┃┃</text>
     <text x="326.8" y="487.8" fill="#00e676" xml:space="preserve">┃</text>
     <text x="872.8" y="487.8" fill="#00e676" xml:space="preserve">┃</text>
-    <text x="881.2" y="487.8" fill="#ffd600" xml:space="preserve"> [a]), затем запускай `codex` в</text>
     <text x="1175.2" y="487.8" fill="#00d8ff" xml:space="preserve">┃</text>
     <text x="1183.6" y="487.8" fill="#ff9800" xml:space="preserve">┃</text>
     <text x="16.0" y="505.8" fill="#ff9800" xml:space="preserve">┃┃</text>

@@ -23,8 +23,9 @@ use crate::{
 
 use super::shortcuts::{ChatAction, MatchOutcome, RecordStep, ShortcutBinding, ShortcutRecorder};
 use super::state::{
-    ActiveScreen, ApplyModalState, CoreFolder, ExpHarnessTab, ModelsNav, PathPickerState,
-    SessionAttention, SessionBarHit, SessionSlot, SettingsTab, UiModel, MAX_CHAT_SESSIONS,
+    ActiveScreen, ApplyModalState, ApplySource, CoreFolder, ExpHarnessTab, ModelsNav,
+    PathPickerState, SessionAttention, SessionBarHit, SessionSlot, SettingsTab, UiModel,
+    MAX_CHAT_SESSIONS,
 };
 use super::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN};
 use super::{ParkedSessionRuntime, RuntimeBgEvent, RuntimeState, TurnAccum};
@@ -107,9 +108,7 @@ pub fn handle_key_event(
         return true;
     }
     if model.apply_modal.is_some() {
-        if matches!(key.code, KeyCode::Enter | KeyCode::Esc | KeyCode::Char(' ')) {
-            model.apply_modal = None;
-        }
+        handle_apply_modal_key(model, bridge, memory, rt, key);
         return false;
     }
     if model.theme_picker.is_some() {
@@ -146,22 +145,27 @@ pub fn handle_key_event(
     match key.code {
         KeyCode::F(1) => {
             model.pending_keys.clear();
+            model.models_assign_session = false;
             model.screen = ActiveScreen::Chat;
         }
         KeyCode::F(2) => {
             model.pending_keys.clear();
+            model.models_assign_session = false;
             model.screen = ActiveScreen::Council;
         }
         KeyCode::F(3) => {
             model.pending_keys.clear();
+            model.models_assign_session = false;
             model.screen = ActiveScreen::Settings;
         }
         KeyCode::F(4) => {
             model.pending_keys.clear();
+            model.models_assign_session = false;
             model.screen = ActiveScreen::Guide;
         }
         KeyCode::F(5) => {
             model.pending_keys.clear();
+            model.models_assign_session = false;
             if model.screen != ActiveScreen::Evolve {
                 model.exit_evolve_folder();
             }
@@ -170,6 +174,7 @@ pub fn handle_key_event(
         }
         KeyCode::F(6) => {
             model.pending_keys.clear();
+            model.models_assign_session = false;
             model.screen = ActiveScreen::ExpHarness;
             if model.exp_tab == ExpHarnessTab::Show && model.show_preview.is_none() {
                 model.show_preview = bridge.preview(&model.exp_state).ok();
@@ -177,6 +182,7 @@ pub fn handle_key_event(
         }
         KeyCode::BackTab => {
             model.pending_keys.clear();
+            model.models_assign_session = false;
             let all = ActiveScreen::all();
             model.screen = all[(model.screen.index() + 1) % all.len()];
         }
@@ -233,6 +239,9 @@ fn park_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut Ru
     slot.shell_overflow_lines = model.shell_overflow_lines;
     slot.live_activities = std::mem::take(&mut model.live_activities);
     slot.live_thought = std::mem::take(&mut model.live_thought);
+    slot.live_thinking_full = std::mem::take(&mut model.live_thinking_full);
+    slot.chat_thoughts = std::mem::take(&mut model.chat_thoughts);
+    slot.model_override = model.active_session_model.take();
     slot.live_plan_steps = std::mem::take(&mut model.live_plan_steps);
     slot.plan_from_provider = model.plan_from_provider;
     slot.live_action_summary = std::mem::take(&mut model.live_action_summary);
@@ -282,6 +291,9 @@ fn activate_session_slot(
     model.shell_overflow_lines = slot.shell_overflow_lines;
     model.live_activities = std::mem::take(&mut slot.live_activities);
     model.live_thought = std::mem::take(&mut slot.live_thought);
+    model.live_thinking_full = std::mem::take(&mut slot.live_thinking_full);
+    model.chat_thoughts = std::mem::take(&mut slot.chat_thoughts);
+    model.active_session_model = slot.model_override.take();
     model.live_plan_steps = std::mem::take(&mut slot.live_plan_steps);
     model.plan_from_provider = slot.plan_from_provider;
     model.live_action_summary = std::mem::take(&mut slot.live_action_summary);
@@ -455,6 +467,8 @@ fn clear_chat_history(model: &mut UiModel, rt: &mut RuntimeState) {
     rt.turn_seq = rt.turn_seq.wrapping_add(1);
     rt.accum = TurnAccum::default();
     super::clear_live_turn_progress(model);
+    model.live_thinking_full.clear();
+    model.chat_thoughts.clear();
     model.streaming = false;
     model.shell_running = false;
     model.shell_output_lines.clear();
@@ -515,6 +529,18 @@ fn execute_chat_action(
         }
         ChatAction::PasteClipboard => paste_from_os_clipboard(model),
         ChatAction::ToggleChips => toggle_recent_or_input_chips(model),
+        ChatAction::ToggleThinking => {
+            model.show_thinking = !model.show_thinking;
+            let key_lbl = model
+                .shortcuts
+                .binding_for(ChatAction::ToggleThinking)
+                .display();
+            model.status_msg = if model.show_thinking {
+                format!("THINKING: ON [{key_lbl}]")
+            } else {
+                format!("THINKING: OFF [{key_lbl}]")
+            };
+        }
         ChatAction::CopyChat => copy_selection_or_last_reply(model),
         ChatAction::ClearChat => clear_chat_history(model, rt),
         ChatAction::CancelStream => {
@@ -608,7 +634,10 @@ fn handle_chat_key(
             KeyCode::Enter => {
                 let idx = model.slash_cursor.min(suggestions.len() - 1);
                 let s = &suggestions[idx];
-                if s.expects_arg && !model.input_buffer.contains(' ') {
+                if s.expects_arg
+                    && !model.input_buffer.contains(' ')
+                    && !(s.display_cmd == "/model" && model.input_buffer.trim() == "/model")
+                {
                     super::input_edit::replace_input_buffer(model, s.replacement.clone());
                     model.slash_cursor = 0;
                     return false;
@@ -736,6 +765,7 @@ fn handle_slash(
             model.settings_cursor = 0;
             model.settings_drilled = None;
             model.models_assign_role = None;
+            model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
             model.shortcut_recorder = None;
@@ -748,6 +778,7 @@ fn handle_slash(
             model.settings_cursor = 0;
             model.settings_drilled = None;
             model.models_assign_role = None;
+            model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
             model.shortcut_recorder = None;
@@ -833,8 +864,21 @@ fn handle_slash(
                 }
             }
         }
-        "/models" | "/model" => open_head_model_picker(model),
-        "/models refresh" | "/model refresh" => {
+        "/model" => open_session_model_picker(model),
+        "/models" => {
+            model.screen = ActiveScreen::Settings;
+            model.settings_tab = SettingsTab::Models;
+            model.models_assign_role = None;
+            model.models_assign_session = false;
+            model.models_search = None;
+            model.custom_model_input = None;
+            model.status_msg = "SETTINGS // 4:MODELS (БАЗОВАЯ МОДЕЛЬ И РОЛИ)".into();
+        }
+        "/model refresh" => {
+            trigger_live_model_sync(model, rt);
+            open_session_model_picker(model);
+        }
+        "/models refresh" => {
             trigger_live_model_sync(model, rt);
             open_head_model_picker(model);
         }
@@ -856,7 +900,7 @@ fn handle_slash(
                     ctx.auto_compact_pct = clamped;
                     let win = model
                         .config
-                        .resolve_provider_spec(&model.config.active_provider)
+                        .resolve_provider_spec(model.effective_chat_provider_spec())
                         .map_or(200_000, |p| p.context_window);
                     let at_tok = (win * usize::from(clamped)) / 100;
                     model.status_msg = format!("AUTO-COMPACT: {at_tok} tok ({clamped} %)");
@@ -888,22 +932,36 @@ fn handle_slash(
         s if s.starts_with("/model ") => {
             let spec = s["/model ".len()..].trim();
             if spec.is_empty() {
-                open_head_model_picker(model);
-            } else if let Some(resolved) = model.config.resolve_provider_spec(spec) {
-                if let Some((base, mdl)) = spec.split_once('@').or_else(|| spec.split_once(':')) {
-                    let (base, mdl) = (base.trim(), mdl.trim());
-                    if !mdl.is_empty() {
-                        model.config.select_provider_model(base, mdl);
-                    }
-                }
-                model.config.set_role_spec(OrchestrationRole::Head, spec);
-                model.providers = discover_providers(&model.config);
-                save_cfg(&model.config);
-                model.status_msg = format!("ACTIVE: {} ({})", resolved.id, resolved.model);
+                open_session_model_picker(model);
+            } else if matches!(
+                spec.to_ascii_lowercase().as_str(),
+                "default" | "reset" | "base"
+            ) {
+                model.active_session_model = None;
+                let (id, mdl) = model
+                    .effective_chat_provider()
+                    .map(|p| (p.id, p.model))
+                    .unwrap_or_else(|| (model.config.active_provider.clone(), "base".into()));
+                let sess_num = model.active_session_idx + 1;
+                model.status_msg = format!("SESSION #{sess_num} -> BASE ({id} · {mdl})");
                 model.chat_log.push((
                     "SYSTEM".into(),
                     format!(
-                        "Hot-swapped active provider -> {} ({})",
+                        "Сессия #{sess_num} возвращена на базовую модель из настроек -> {id} ({mdl})"
+                    ),
+                    CYAN,
+                ));
+            } else if let Some(resolved) = model.config.resolve_provider_spec(spec) {
+                model.active_session_model = Some(spec.to_string());
+                let sess_num = model.active_session_idx + 1;
+                model.status_msg = format!(
+                    "SESSION #{sess_num} MODEL: {} ({})",
+                    resolved.id, resolved.model
+                );
+                model.chat_log.push((
+                    "SYSTEM".into(),
+                    format!(
+                        "Модель сессии #{sess_num} -> {} ({}) (базовая в настройках не изменена)",
                         resolved.id, resolved.model
                     ),
                     CYAN,
@@ -1050,6 +1108,21 @@ fn copy_selection_or_last_reply(model: &mut UiModel) {
 
 /// Handles terminal Bracketed Paste payloads across `1:CHAT` (`[IMAGE_N]` / `[PASTE_N]`) and input modals.
 pub fn handle_paste_event(model: &mut UiModel, pasted: &str) {
+    // Terminals turn Ctrl+V into a bracketed paste instead of a key event, so while the
+    // shortcut recorder is open a paste means the user pressed the paste chord.
+    if model.screen == ActiveScreen::Settings && model.shortcut_recorder.is_some() {
+        handle_shortcut_recorder_key(
+            model,
+            KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
+        );
+        if let Some(rec) = model.shortcut_recorder.as_mut() {
+            rec.notice = Some(
+                "Терминал прислал вставку вместо клавиш — записано как Ctrl+V. Enter — сохранить."
+                    .to_string(),
+            );
+        }
+        return;
+    }
     if model.screen == ActiveScreen::ExpHarness {
         if let Some(picker) = model.path_picker.as_mut() {
             picker.input.push_str(pasted.trim());
@@ -1518,7 +1591,7 @@ fn submit_chat_input(
     }
     let Some(profile) = model
         .config
-        .resolve_provider_spec(&model.config.active_provider)
+        .resolve_provider_spec(model.effective_chat_provider_spec())
         .or_else(|| model.config.providers.first().cloned())
     else {
         model
@@ -1689,11 +1762,131 @@ fn handle_theme_picker_key(model: &mut UiModel, key: KeyEvent) {
     model.theme_picker = Some(picker);
 }
 
+fn handle_apply_modal_key(
+    model: &mut UiModel,
+    bridge: &LoadoutBridge,
+    memory: &MemoryStore,
+    rt: &RuntimeState,
+    key: KeyEvent,
+) {
+    if matches!(key.code, KeyCode::Enter | KeyCode::Esc | KeyCode::Char(' ')) {
+        model.apply_modal = None;
+        return;
+    }
+    if !matches!(key.code, KeyCode::Char('o' | 'O' | 'щ' | 'Щ')) {
+        return;
+    }
+    let Some(modal) = model.apply_modal.as_ref() else {
+        return;
+    };
+    if modal.stage < 3 || (modal.conflict_count == 0 && modal.conflicts.is_empty()) {
+        return;
+    }
+    let source = modal.source;
+    let (kit_root, bs, signal_tag, default_target) = match source {
+        ApplySource::Settings => (
+            rt.kit_root.clone(),
+            model.bridge_state.clone(),
+            None,
+            rt.workspace.clone(),
+        ),
+        ApplySource::ExpHarness => (
+            bridge.kit_root().to_path_buf(),
+            model.exp_state.clone(),
+            Some("edit:harness"),
+            bridge.target_dir().to_path_buf(),
+        ),
+    };
+    let target_dir = if modal.target_dir.as_os_str().is_empty() {
+        default_target
+    } else {
+        modal.target_dir.clone()
+    };
+    let rerun_bridge = LoadoutBridge::new(kit_root, target_dir.clone());
+    let short_t = super::forge_view::shorten_path_display(&bs.target, 34);
+    match rerun_bridge.apply_overwrite_conflicts(&bs) {
+        Ok(r) => {
+            let summary = format!(
+                "{} -> {} | +{} ~{} -{} | Conflicts: {}",
+                r.adapter,
+                short_t,
+                r.created.len(),
+                r.updated.len(),
+                r.removed.len(),
+                r.conflicts.len()
+            );
+            let changed = r.created.len() + r.updated.len() + r.removed.len() + r.overwritten.len();
+            if changed > 0 {
+                if let Some(tag) = signal_tag {
+                    let _ = memory.record_edit_signal(tag, &summary);
+                    super::evolve_ctrl::refresh_evolve_state(model, memory);
+                }
+            }
+            match source {
+                ApplySource::Settings => {
+                    set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+                    model.context_tokens = model.bridge_state.live_startup_tokens();
+                }
+                ApplySource::ExpHarness => {
+                    model.show_preview = rerun_bridge.preview(&model.exp_state).ok();
+                }
+            }
+            model.status_msg = format!(
+                "OVERWRITTEN -> {short_t} ({} overwritten, {} conflicts)",
+                r.overwritten.len(),
+                r.conflicts.len()
+            );
+            let backups_str = if r.backups.is_empty() {
+                "нет".to_string()
+            } else {
+                r.backups.join(", ")
+            };
+            model.chat_log.push((
+                "APPLY".into(),
+                format!(
+                    "{} ({short_t}): перезаписано {} конфликтных файлов, бэкапы: {backups_str}, осталось конфликтов: {}",
+                    r.adapter,
+                    r.overwritten.len(),
+                    r.conflicts.len()
+                ),
+                if r.conflicts.is_empty() {
+                    NEON_GREEN
+                } else {
+                    GOLD
+                },
+            ));
+            model.apply_modal = Some(ApplyModalState {
+                stage: 3,
+                conflict_count: r.conflicts.len(),
+                summary,
+                conflicts: r.conflicts,
+                overwritten: r.overwritten,
+                backups: r.backups,
+                error: None,
+                target_dir,
+                source,
+            });
+        }
+        Err(e) => {
+            if let Some(m) = model.apply_modal.as_mut() {
+                m.error = Some(e.clone());
+            }
+            model.status_msg = format!("APPLY OVERWRITE ERROR: {e}");
+            model.chat_log.push((
+                "APPLY".into(),
+                format!("Ошибка перезаписи конфликтов: {e}"),
+                CRIMSON,
+            ));
+        }
+    }
+}
+
 fn apply_loadout_report(
     model: &mut UiModel,
     bridge: &LoadoutBridge,
     bs: &BridgeState,
     memory: &MemoryStore,
+    source: ApplySource,
     signal_tag: Option<&str>,
 ) -> Result<usize, String> {
     let r = bridge.apply(bs)?;
@@ -1719,6 +1912,12 @@ fn apply_loadout_report(
         stage: 1,
         conflict_count: r.conflicts.len(),
         summary,
+        conflicts: r.conflicts.clone(),
+        overwritten: r.overwritten,
+        backups: r.backups,
+        error: None,
+        target_dir: bridge.target_dir().to_path_buf(),
+        source,
     });
     Ok(r.conflicts.len())
 }
@@ -1731,7 +1930,7 @@ pub fn apply_current_project_settings(
 ) {
     let cur_bridge = LoadoutBridge::new(rt.kit_root.clone(), rt.workspace.clone());
     let bs = model.bridge_state.clone();
-    match apply_loadout_report(model, &cur_bridge, &bs, memory, None) {
+    match apply_loadout_report(model, &cur_bridge, &bs, memory, ApplySource::Settings, None) {
         Ok(_) => {
             set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
             model.context_tokens = model.bridge_state.live_startup_tokens();
@@ -1743,7 +1942,14 @@ pub fn apply_current_project_settings(
 /// Applies `F6 6:EXP.HARNESS` loadout to `bridge.target_dir()` and opens the `3/3 ACCEPTED` modal.
 pub fn apply_harness_to_target(model: &mut UiModel, bridge: &LoadoutBridge, memory: &MemoryStore) {
     let bs = model.exp_state.clone();
-    match apply_loadout_report(model, bridge, &bs, memory, Some("edit:harness")) {
+    match apply_loadout_report(
+        model,
+        bridge,
+        &bs,
+        memory,
+        ApplySource::ExpHarness,
+        Some("edit:harness"),
+    ) {
         Ok(_) => {
             model.show_preview = bridge.preview(&model.exp_state).ok();
         }
@@ -2066,6 +2272,7 @@ fn handle_settings_key(
                 % all.len()];
             (model.settings_cursor, model.settings_drilled) = (0, None);
             model.models_assign_role = None;
+            model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
         }
@@ -2076,6 +2283,7 @@ fn handle_settings_key(
                 model.settings_drilled,
             ) = (SettingsTab::all()[(c as usize) - ('1' as usize)], 0, None);
             model.models_assign_role = None;
+            model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
         }
@@ -2304,11 +2512,28 @@ fn save_cfg(cfg: &AppConfig) {
     }
 }
 
+fn open_session_model_picker(model: &mut UiModel) {
+    model.screen = ActiveScreen::Settings;
+    model.settings_tab = SettingsTab::Models;
+    model.settings_role_cursor = 0;
+    model.models_assign_role = Some(OrchestrationRole::Head);
+    model.models_assign_session = true;
+    model.models_nav = ModelsNav::Folders;
+    model.models_cursor = 0;
+    model.models_search = None;
+    model.custom_model_input = None;
+    model.status_msg = format!(
+        "MODELS // ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #{}",
+        model.active_session_idx + 1
+    );
+}
+
 fn open_head_model_picker(model: &mut UiModel) {
     model.screen = ActiveScreen::Settings;
     model.settings_tab = SettingsTab::Models;
     model.settings_role_cursor = 0;
     model.models_assign_role = Some(OrchestrationRole::Head);
+    model.models_assign_session = false;
     model.models_nav = ModelsNav::Folders;
     model.models_cursor = 0;
     model.models_search = None;
@@ -2330,6 +2555,25 @@ fn assign_role_model(
     model_name: &str,
 ) {
     let spec = format!("{provider_id}@{model_name}");
+    if model.models_assign_session {
+        model.active_session_model = Some(spec);
+        model.models_assign_session = false;
+        model.models_assign_role = None;
+        model.models_search = None;
+        model.custom_model_input = None;
+        model.models_cursor = 0;
+        model.screen = ActiveScreen::Chat;
+        let sess_num = model.active_session_idx + 1;
+        model.status_msg = format!("SESSION #{sess_num} MODEL: {provider_id} ({model_name})");
+        model.chat_log.push((
+            "SYSTEM".into(),
+            format!(
+                "Модель сессии #{sess_num} -> {provider_id} ({model_name}) (базовая в настройках не изменена)"
+            ),
+            CYAN,
+        ));
+        return;
+    }
     if role == OrchestrationRole::Head {
         model.config.select_provider_model(provider_id, model_name);
         model.config.set_role_spec(OrchestrationRole::Head, &spec);
@@ -2364,6 +2608,15 @@ fn assign_role_model(
 }
 
 fn exit_models_picker_to_roles(model: &mut UiModel) {
+    if model.models_assign_session {
+        model.models_assign_session = false;
+        model.models_assign_role = None;
+        model.models_search = None;
+        model.custom_model_input = None;
+        model.models_cursor = 0;
+        model.screen = ActiveScreen::Chat;
+        return;
+    }
     if let Some(role) = model.models_assign_role {
         if let Some(pos) = OrchestrationRole::ALL.iter().position(|&r| r == role) {
             model.settings_role_cursor = pos;
@@ -2387,6 +2640,7 @@ fn handle_models_role_list_key(model: &mut UiModel, rt: &RuntimeState, key: KeyE
         KeyCode::Enter | KeyCode::Right => {
             let role = OrchestrationRole::ALL[model.settings_role_cursor.min(max_idx)];
             model.models_assign_role = Some(role);
+            model.models_assign_session = false;
             model.models_nav = ModelsNav::Folders;
             model.models_cursor = 0;
             model.models_search = None;

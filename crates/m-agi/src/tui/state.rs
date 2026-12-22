@@ -287,12 +287,26 @@ pub struct CouncilColumnView {
     pub activities: Vec<ActivityEvent>,
 }
 
+/// Origin screen/state for an apply modal so conflict overwrite can re-run the same apply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ApplySource {
+    #[default]
+    Settings,
+    ExpHarness,
+}
+
 /// Four-stage canonical post-apply MAGI vote overlay state.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ApplyModalState {
     pub stage: u8,
     pub conflict_count: usize,
     pub summary: String,
+    pub conflicts: Vec<String>,
+    pub overwritten: Vec<String>,
+    pub backups: Vec<String>,
+    pub error: Option<String>,
+    pub target_dir: std::path::PathBuf,
+    pub source: ApplySource,
 }
 
 /// Sub-tabs inside `F3 3:SETTINGS` (`1:CORE`, `2:CTX`, `3:SHORTCUTS`, `4:MODELS`) for the current project.
@@ -442,6 +456,9 @@ pub struct SessionSlot {
     pub compacted_count: usize,
     pub last_risk_pct: u8,
     pub attention: SessionAttention,
+    pub model_override: Option<String>,
+    pub live_thinking_full: String,
+    pub chat_thoughts: std::collections::BTreeMap<usize, String>,
 }
 
 impl SessionSlot {
@@ -474,6 +491,9 @@ impl SessionSlot {
             compacted_count: 0,
             last_risk_pct: 0,
             attention: SessionAttention::None,
+            model_override: None,
+            live_thinking_full: String::new(),
+            chat_thoughts: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -543,6 +563,9 @@ pub struct UiModel {
     pub stream_elapsed_tenths: u64,
     pub live_activities: Vec<ActivityEvent>,
     pub live_thought: String,
+    pub show_thinking: bool,
+    pub live_thinking_full: String,
+    pub chat_thoughts: std::collections::BTreeMap<usize, String>,
     pub live_plan_steps: Vec<PlanStep>,
     pub plan_from_provider: bool,
     pub live_action_summary: String,
@@ -567,6 +590,8 @@ pub struct UiModel {
     pub settings_drilled: Option<CoreFolder>,
     pub settings_role_cursor: usize,
     pub models_assign_role: Option<OrchestrationRole>,
+    pub active_session_model: Option<String>,
+    pub models_assign_session: bool,
     pub shortcuts: ShortcutMap,
     pub shortcut_recorder: Option<ShortcutRecorder>,
     pub pending_keys: Vec<KeyStroke>,
@@ -666,6 +691,9 @@ impl UiModel {
             stream_elapsed_tenths: 0,
             live_activities: Vec::new(),
             live_thought: String::new(),
+            show_thinking: false,
+            live_thinking_full: String::new(),
+            chat_thoughts: std::collections::BTreeMap::new(),
             live_plan_steps: Vec::new(),
             plan_from_provider: false,
             live_action_summary: String::new(),
@@ -690,6 +718,8 @@ impl UiModel {
             settings_drilled: None,
             settings_role_cursor: 0,
             models_assign_role: None,
+            active_session_model: None,
+            models_assign_session: false,
             shortcuts,
             shortcut_recorder: None,
             pending_keys: Vec::new(),
@@ -995,10 +1025,50 @@ impl UiModel {
         self.input_history_draft.clear();
     }
 
+    fn token_referenced_in_session(&self, token: &str) -> bool {
+        self.input_buffer.contains(token)
+            || self
+                .chat_log
+                .iter()
+                .any(|(_, body, _)| body.contains(token))
+    }
+
+    /// Drops chips whose tokens were removed from both `input_buffer` and `chat_log`.
+    pub fn prune_unreferenced_chips(&mut self) {
+        let input = &self.input_buffer;
+        let log = &self.chat_log;
+        self.chips.retain(|c| {
+            input.contains(&c.token) || log.iter().any(|(_, body, _)| body.contains(&c.token))
+        });
+    }
+
+    fn next_available_chip_index(&self, prefix: &str) -> usize {
+        let mut idx = 1usize;
+        while self.token_referenced_in_session(&format!("[{prefix}_{idx}]")) {
+            idx += 1;
+        }
+        idx
+    }
+
+    /// Effective provider spec for the currently active chat session (`override` or base `HEAD`).
+    pub fn effective_chat_provider_spec(&self) -> &str {
+        self.active_session_model
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&self.config.active_provider)
+    }
+
+    /// Resolves the active chat session's provider profile (or base `HEAD` if not overridden).
+    pub fn effective_chat_provider(&self) -> Option<crate::config::ProviderProfile> {
+        self.config
+            .resolve_provider_spec(self.effective_chat_provider_spec())
+    }
+
     /// Registers an attached image as `[IMAGE_N]`, appends its token to `input_buffer`, and returns the token.
     pub fn attach_image_chip(&mut self, att: ImageAttachment) -> String {
-        let idx = self.next_image_idx;
-        self.next_image_idx += 1;
+        self.prune_unreferenced_chips();
+        let idx = self.next_available_chip_index("IMAGE");
+        self.next_image_idx = idx + 1;
         let token = format!("[IMAGE_{idx}]");
         self.chips.push(InlineChip {
             token: token.clone(),
@@ -1018,8 +1088,9 @@ impl UiModel {
         let line_count = normalized.lines().count().max(1);
         let char_count = normalized.chars().count();
         if line_count >= LARGE_PASTE_MIN_LINES || char_count >= LARGE_PASTE_MIN_CHARS {
-            let idx = self.next_paste_idx;
-            self.next_paste_idx += 1;
+            self.prune_unreferenced_chips();
+            let idx = self.next_available_chip_index("PASTE");
+            self.next_paste_idx = idx + 1;
             let token = format!("[PASTE_{idx}]");
             let byte_len = normalized.len();
             self.chips.push(InlineChip {
@@ -1171,7 +1242,11 @@ pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
         .split(inner)
     };
 
-    let active = &model.config.active_provider;
+    let active = if model.screen == ActiveScreen::Chat {
+        model.effective_chat_provider_spec()
+    } else {
+        &model.config.active_provider
+    };
     let cat = model
         .config
         .resolve_provider_spec(active)
@@ -1356,5 +1431,131 @@ mod tests {
         );
         let tabs: Vec<&str> = SettingsTab::all().iter().map(|t| t.label()).collect();
         assert_eq!(tabs, vec!["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS"]);
+    }
+
+    fn test_ui_model() -> UiModel {
+        use crate::loadout_bridge::{Budget, Loadout};
+        use std::collections::BTreeMap;
+
+        let state = BridgeState {
+            target: ".".into(),
+            adapters: Vec::new(),
+            loadout: Loadout {
+                schema_version: 1,
+                adapter: "codex".into(),
+                preset: "default".into(),
+                packs: Vec::new(),
+                disabled_skills: Vec::new(),
+                rules: BTreeMap::new(),
+                context: BTreeMap::new(),
+                custom_skills: Vec::new(),
+                custom_rules: Vec::new(),
+            },
+            working_context: String::new(),
+            budget: Budget {
+                enabled_core: 0,
+                total_core: 0,
+                enabled_pack_skills: 0,
+                total_pack_skills: 0,
+                custom_skills: 0,
+                catalog_tokens: 0,
+                policy_tokens: 0,
+                working_context_tokens: 0,
+                working_context_lines: 0,
+                total_startup_tokens: 100,
+                soft_ceiling: 1000,
+                fill_ratio: 0.1,
+                status: "OK".into(),
+            },
+            core_groups: Vec::new(),
+            packs: BTreeMap::new(),
+            rule_defs: Vec::new(),
+            context_defs: Vec::new(),
+            presets: Vec::new(),
+        };
+        UiModel::new(
+            ActiveScreen::Chat,
+            AppConfig::default_with_presets(),
+            Vec::new(),
+            state,
+        )
+    }
+
+    fn dummy_image(name: &str) -> ImageAttachment {
+        ImageAttachment {
+            path: format!("/tmp/{name}"),
+            filename: name.into(),
+            mime_type: "image/png".into(),
+            byte_len: 128,
+        }
+    }
+
+    #[test]
+    fn dynamic_image_chip_counter_resets_and_respects_chat_log() {
+        let mut model = test_ui_model();
+
+        assert_eq!(model.attach_image_chip(dummy_image("a.png")), "[IMAGE_1]");
+        assert_eq!(model.chips.len(), 1);
+
+        // Removing [IMAGE_1] from input_buffer resets next chip back to [IMAGE_1] and prunes old chip.
+        model.input_buffer.clear();
+        model.input_cursor = 0;
+        assert_eq!(model.attach_image_chip(dummy_image("b.png")), "[IMAGE_1]");
+        assert_eq!(model.chips.len(), 1);
+
+        // Sending [IMAGE_1] into chat_log keeps it reserved; next attach gets [IMAGE_2].
+        model
+            .chat_log
+            .push(("YOU".into(), "see [IMAGE_1]".into(), Color::White));
+        model.input_buffer.clear();
+        model.input_cursor = 0;
+        assert_eq!(model.attach_image_chip(dummy_image("c.png")), "[IMAGE_2]");
+        assert_eq!(model.chips.len(), 2);
+
+        // Deleting [IMAGE_2] from input_buffer and attaching again reuses [IMAGE_2], not [IMAGE_3].
+        model.input_buffer.clear();
+        model.input_cursor = 0;
+        assert_eq!(model.attach_image_chip(dummy_image("d.png")), "[IMAGE_2]");
+        assert_eq!(model.chips.len(), 2);
+    }
+
+    #[test]
+    fn dynamic_paste_chip_counter_resets_and_respects_chat_log() {
+        let mut model = test_ui_model();
+        let big = "line1\nline2\nline3\nline4\nline5";
+
+        assert_eq!(model.paste_text_into_input(big), Some("[PASTE_1]".into()));
+        assert_eq!(model.chips.len(), 1);
+
+        model.input_buffer.clear();
+        model.input_cursor = 0;
+        assert_eq!(model.paste_text_into_input(big), Some("[PASTE_1]".into()));
+        assert_eq!(model.chips.len(), 1);
+
+        model
+            .chat_log
+            .push(("YOU".into(), "see [PASTE_1]".into(), Color::White));
+        model.input_buffer.clear();
+        model.input_cursor = 0;
+        assert_eq!(model.paste_text_into_input(big), Some("[PASTE_2]".into()));
+        assert_eq!(model.chips.len(), 2);
+
+        model.input_buffer.clear();
+        model.input_cursor = 0;
+        assert_eq!(model.paste_text_into_input(big), Some("[PASTE_2]".into()));
+        assert_eq!(model.chips.len(), 2);
+    }
+
+    #[test]
+    fn effective_chat_provider_spec_uses_session_override_or_base() {
+        let mut model = test_ui_model();
+        let base = model.config.active_provider.clone();
+        assert_eq!(model.effective_chat_provider_spec(), base);
+
+        model.active_session_model = Some("   ".into());
+        assert_eq!(model.effective_chat_provider_spec(), base);
+
+        model.active_session_model = Some("OpenAI::o3".into());
+        assert_eq!(model.effective_chat_provider_spec(), "OpenAI::o3");
     }
 }

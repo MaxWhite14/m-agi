@@ -1,5 +1,7 @@
 """Tests for kit/loadout.py: catalog, token budgets, presets, validation and apply."""
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -158,8 +160,52 @@ class LoadoutEngineTests(unittest.TestCase):
         reloaded["disabled_skills"] = ["humanize"]
         second = ld.apply_loadout(self.target, reloaded, kit=KIT_ROOT)
         self.assertEqual(second["conflicts"], [])
+        self.assertEqual(second["overwritten"], [])
+        self.assertEqual(second["backups"], [])
         self.assertFalse((self.target / ".agents/skills/canary-check").exists())
         self.assertTrue((self.target / ".agents/skills/data-viz/SKILL.md").is_file())
+
+    def test_cli_apply_passes_through_overwrite_conflicts(self):
+        loadout = ld.default_loadout("codex", kit=KIT_ROOT)
+        payload = json.dumps({"loadout": loadout})
+        cli = [sys.executable, "-B", str(KIT_ROOT / "kit" / "loadout.py")]
+
+        initial = subprocess.run(
+            [*cli, "apply", "--target", str(self.target)],
+            input=payload, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(initial.returncode, 0, initial.stderr)
+        init_report = json.loads(initial.stdout)
+        self.assertEqual(init_report["conflicts"], [])
+        self.assertEqual(init_report["overwritten"], [])
+        self.assertEqual(init_report["backups"], [])
+
+        agents = self.target / "AGENTS.md"
+        kit_agents = agents.read_bytes()
+        agents.write_bytes(b"# custom local edit\n")
+
+        blocked = subprocess.run(
+            [*cli, "apply", "--target", str(self.target)],
+            input=payload, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(blocked.returncode, 1, blocked.stderr)
+        blocked_report = json.loads(blocked.stdout)
+        self.assertEqual(blocked_report["conflicts"], ["AGENTS.md"])
+        self.assertEqual(blocked_report["overwritten"], [])
+        self.assertEqual(blocked_report["backups"], [])
+        self.assertEqual(agents.read_bytes(), b"# custom local edit\n")
+
+        forced = subprocess.run(
+            [*cli, "apply", "--target", str(self.target), "--overwrite-conflicts"],
+            input=payload, capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        forced_report = json.loads(forced.stdout)
+        self.assertEqual(forced_report["conflicts"], [])
+        self.assertEqual(forced_report["overwritten"], ["AGENTS.md"])
+        self.assertEqual(forced_report["backups"], ["AGENTS.md.m-agi-bak"])
+        self.assertEqual(agents.read_bytes(), kit_agents)
+        self.assertEqual((self.target / "AGENTS.md.m-agi-bak").read_bytes(), b"# custom local edit\n")
 
 
 if __name__ == "__main__":
