@@ -561,11 +561,19 @@ pub struct ChatLayoutCache {
     pub input_chip_hits: Vec<(u16, u16, u16, String)>,
     /// `(screen_y, x_start, x_end, target)` hitboxes for clickable session bar pills.
     pub session_tab_hits: Vec<(u16, u16, u16, SessionBarHit)>,
+    /// `(screen_y, x_start, x_end, screen)` hitboxes for clickable top HUD screen tabs.
+    pub top_tab_hits: Vec<(u16, u16, u16, ActiveScreen)>,
+    /// `(screen_y, x_start, x_end, tab)` hitboxes for clickable `3:SETTINGS` sub-tabs.
+    pub settings_tab_hits: Vec<(u16, u16, u16, SettingsTab)>,
+    /// `(screen_y, x_start, x_end, tab)` hitboxes for clickable `6:EXP.HARNESS` sub-tabs.
+    pub exp_tab_hits: Vec<(u16, u16, u16, ExpHarnessTab)>,
 }
 
 /// Pure view/controller model rendered at 60 FPS by ratatui views.
 pub struct UiModel {
     pub screen: ActiveScreen,
+    pub top_nav_focused: bool,
+    pub pending_screen_switch: Option<ActiveScreen>,
     pub config: AppConfig,
     pub providers: Vec<ProviderStatus>,
     pub bridge_state: BridgeState,
@@ -700,6 +708,8 @@ impl UiModel {
         let exp_state = bridge_state.clone();
         Self {
             screen,
+            top_nav_focused: false,
+            pending_screen_switch: None,
             config,
             providers,
             bridge_state,
@@ -1275,6 +1285,12 @@ impl UiModel {
 
 /// Renders the outer Evangelion thick-bordered frame, HUD header, and footer, returning inner `Rect`.
 pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
+    {
+        let mut layout = model.chat_layout.borrow_mut();
+        layout.top_tab_hits.clear();
+        layout.settings_tab_hits.clear();
+        layout.exp_tab_hits.clear();
+    }
     let ThemePalette {
         amber,
         neon_green,
@@ -1330,28 +1346,43 @@ pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
         });
     let compact_tabs = inner.width < 112;
     let evo_attn = model.has_evolve_attention();
-    let mut tabs: Vec<Span<'static>> = ActiveScreen::all()
-        .iter()
-        .enumerate()
-        .flat_map(|(i, s)| {
+    let mut tabs: Vec<Span<'static>> = Vec::with_capacity(ActiveScreen::all().len() * 2 + 4);
+    {
+        let mut layout = model.chat_layout.borrow_mut();
+        let mut x = rows[0].x;
+        for (i, s) in ActiveScreen::all().iter().enumerate() {
             let is_evo = *s == ActiveScreen::Evolve;
             let bang = if is_evo && evo_attn { " !" } else { "" };
-            let st = if *s == model.screen {
+            let is_focused_active = model.top_nav_focused && *s == model.screen;
+            let st = if is_focused_active {
+                theme::badge(cyan)
+            } else if *s == model.screen {
                 theme::badge(amber)
             } else if is_evo && evo_attn {
                 theme::badge(gold)
             } else {
                 theme::fg(steel)
             };
+            let (pre, post) = if is_focused_active {
+                ("▸", "◂")
+            } else {
+                ("", "")
+            };
             let lbl = if compact_tabs {
                 let cb = if is_evo && evo_attn { "!" } else { "" };
-                format!("[F{}{}{cb}]", i + 1, &s.label()[1..])
+                format!("[{pre}F{}{}{cb}{post}]", i + 1, &s.label()[1..])
             } else {
-                format!("[F{} {}{bang}]", i + 1, s.label())
+                format!("[{pre}F{} {}{bang}{post}]", i + 1, s.label())
             };
-            [Span::styled(lbl, st), Span::raw(" ")]
-        })
-        .collect();
+            let w = unicode_width::UnicodeWidthStr::width(lbl.as_str()) as u16;
+            layout
+                .top_tab_hits
+                .push((rows[0].y, x, x.saturating_add(w), *s));
+            x = x.saturating_add(w).saturating_add(1);
+            tabs.push(Span::styled(lbl, st));
+            tabs.push(Span::raw(" "));
+        }
+    }
     let evo_tag = if !model.evolve_enabled {
         "EVO:OFF"
     } else if evo_attn {
@@ -1434,14 +1465,19 @@ pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
         } else {
             String::new()
         };
+        let footer_text = if model.top_nav_focused {
+            format!(
+                "{stream_prefix}←/→:Вкладки | ↓/Enter:Внутрь | 1-6:Прыжок | Клик по вкладкам | {}",
+                model.status_msg
+            )
+        } else {
+            format!(
+                "{stream_prefix}F1-F6:Screen | {hint} | {}",
+                model.status_msg
+            )
+        };
         frame.render_widget(
-            Paragraph::new(Line::styled(
-                format!(
-                    "{stream_prefix}F1-F6:Screen | {hint} | {}",
-                    model.status_msg
-                ),
-                theme::fg(fc),
-            )),
+            Paragraph::new(Line::styled(footer_text, theme::fg(fc))),
             rows[2],
         );
     }

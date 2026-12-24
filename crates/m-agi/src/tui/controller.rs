@@ -93,6 +93,52 @@ pub fn launch_council(
     });
 }
 
+/// Switches the active HUD screen and performs per-screen cleanup/refresh.
+pub fn switch_screen(
+    model: &mut UiModel,
+    bridge: &LoadoutBridge,
+    memory: &MemoryStore,
+    target: ActiveScreen,
+) {
+    if model.screen != target
+        && (model.screen == ActiveScreen::Evolve || target == ActiveScreen::Evolve)
+    {
+        model.exit_evolve_folder();
+    }
+    model.api_key_input = None;
+    model.base_url_input = None;
+    model.pending_keys.clear();
+    model.models_assign_session = false;
+    if target == ActiveScreen::Evolve {
+        super::evolve_ctrl::refresh_evolve_state(model, memory);
+    }
+    if target == ActiveScreen::ExpHarness
+        && model.exp_tab == ExpHarnessTab::Show
+        && model.show_preview.is_none()
+    {
+        model.show_preview = bridge.preview(&model.exp_state).ok();
+    }
+    model.screen = target;
+}
+
+/// Applies any queued mouse-click top-tab screen switch and refreshes `6:EXP.HARNESS` preview if needed.
+pub fn drain_pending_screen_switch(
+    model: &mut UiModel,
+    bridge: &LoadoutBridge,
+    memory: &MemoryStore,
+) {
+    if let Some(target) = model.pending_screen_switch.take() {
+        switch_screen(model, bridge, memory, target);
+        model.top_nav_focused = false;
+    }
+    if model.screen == ActiveScreen::ExpHarness
+        && model.exp_tab == ExpHarnessTab::Show
+        && model.show_preview.is_none()
+    {
+        model.show_preview = bridge.preview(&model.exp_state).ok();
+    }
+}
+
 /// Handles one key press across global, modal, and active-screen controls; returns `true` to quit.
 pub fn handle_key_event(
     model: &mut UiModel,
@@ -171,80 +217,73 @@ pub fn handle_key_event(
             }
         }
     }
-    if matches!(key.code, KeyCode::F(1..=4 | 6) | KeyCode::BackTab)
-        && model.screen == ActiveScreen::Evolve
-    {
-        model.exit_evolve_folder();
-    }
-    if matches!(key.code, KeyCode::F(1..=6) | KeyCode::BackTab) {
-        model.api_key_input = None;
-        model.base_url_input = None;
-    }
     match key.code {
-        KeyCode::F(1) => {
-            model.pending_keys.clear();
-            model.models_assign_session = false;
-            model.screen = ActiveScreen::Chat;
-        }
-        KeyCode::F(2) => {
-            model.pending_keys.clear();
-            model.models_assign_session = false;
-            model.screen = ActiveScreen::Council;
-        }
-        KeyCode::F(3) => {
-            model.pending_keys.clear();
-            model.models_assign_session = false;
-            model.screen = ActiveScreen::Settings;
-        }
-        KeyCode::F(4) => {
-            model.pending_keys.clear();
-            model.models_assign_session = false;
-            model.screen = ActiveScreen::Guide;
-        }
-        KeyCode::F(5) => {
-            model.pending_keys.clear();
-            model.models_assign_session = false;
-            if model.screen != ActiveScreen::Evolve {
-                model.exit_evolve_folder();
-            }
-            super::evolve_ctrl::refresh_evolve_state(model, memory);
-            model.screen = ActiveScreen::Evolve;
-        }
-        KeyCode::F(6) => {
-            model.pending_keys.clear();
-            model.models_assign_session = false;
-            model.screen = ActiveScreen::ExpHarness;
-            if model.exp_tab == ExpHarnessTab::Show && model.show_preview.is_none() {
-                model.show_preview = bridge.preview(&model.exp_state).ok();
-            }
+        KeyCode::F(n @ 1..=6) => {
+            let target = ActiveScreen::all()[(n - 1) as usize];
+            switch_screen(model, bridge, memory, target);
+            model.top_nav_focused = false;
+            return false;
         }
         KeyCode::BackTab => {
-            model.pending_keys.clear();
-            model.models_assign_session = false;
             let all = ActiveScreen::all();
-            model.screen = all[(model.screen.index() + 1) % all.len()];
+            let target = all[(model.screen.index() + 1) % all.len()];
+            switch_screen(model, bridge, memory, target);
+            model.top_nav_focused = false;
+            return false;
         }
-        _ => {
-            return match model.screen {
-                ActiveScreen::Chat => handle_chat_key(model, memory, ctx, rt, key),
-                ActiveScreen::Settings => handle_settings_key(model, memory, rt, key),
-                ActiveScreen::ExpHarness => handle_exp_harness_key(model, bridge, memory, key),
-                ActiveScreen::Guide => handle_guide_key(model, key),
-                ActiveScreen::Evolve => {
-                    super::evolve_ctrl::handle_evolve_key(model, memory, ctx, rt, key)
-                }
-                ActiveScreen::Council => match key.code {
-                    KeyCode::Char('q') => true,
-                    KeyCode::Esc => {
-                        model.screen = ActiveScreen::Chat;
-                        false
-                    }
-                    _ => false,
-                },
+        _ => {}
+    }
+    if model.top_nav_focused {
+        match key.code {
+            KeyCode::Left | KeyCode::Char('h') => {
+                let all = ActiveScreen::all();
+                let prev = all[(model.screen.index() + all.len() - 1) % all.len()];
+                switch_screen(model, bridge, memory, prev);
+                return false;
             }
+            KeyCode::Right | KeyCode::Char('l') => {
+                let all = ActiveScreen::all();
+                let next = all[(model.screen.index() + 1) % all.len()];
+                switch_screen(model, bridge, memory, next);
+                return false;
+            }
+            KeyCode::Char(c @ '1'..='6') => {
+                let target = ActiveScreen::all()[(c as usize) - ('1' as usize)];
+                switch_screen(model, bridge, memory, target);
+                model.top_nav_focused = false;
+                return false;
+            }
+            KeyCode::Down | KeyCode::Char('j') | KeyCode::Enter | KeyCode::Esc => {
+                model.top_nav_focused = false;
+                return false;
+            }
+            KeyCode::Up | KeyCode::Char('k') => return false,
+            KeyCode::Char('q') if model.screen != ActiveScreen::Chat => return true,
+            _ if model.screen == ActiveScreen::Chat => {
+                model.top_nav_focused = false;
+            }
+            _ => return false,
         }
     }
-    false
+    match model.screen {
+        ActiveScreen::Chat => handle_chat_key(model, memory, ctx, rt, key),
+        ActiveScreen::Settings => handle_settings_key(model, memory, rt, key),
+        ActiveScreen::ExpHarness => handle_exp_harness_key(model, bridge, memory, key),
+        ActiveScreen::Guide => handle_guide_key(model, key),
+        ActiveScreen::Evolve => super::evolve_ctrl::handle_evolve_key(model, memory, ctx, rt, key),
+        ActiveScreen::Council => match key.code {
+            KeyCode::Char('q') => true,
+            KeyCode::Esc => {
+                model.screen = ActiveScreen::Chat;
+                false
+            }
+            KeyCode::Up => {
+                model.top_nav_focused = true;
+                false
+            }
+            _ => false,
+        },
+    }
 }
 
 fn ensure_at_least_one_session(model: &mut UiModel, ctx: &ContextEngine) {
@@ -1298,6 +1337,59 @@ fn mouse_to_virtual_chat_pos(model: &UiModel, mx: u16, my: u16) -> Option<(usize
 pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
     if model.exit_confirm.is_some() || model.apply_modal.is_some() || model.theme_picker.is_some() {
         return;
+    }
+    if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
+        let (mx, my) = (mouse.column, mouse.row);
+        let top_hit = model
+            .chat_layout
+            .borrow()
+            .top_tab_hits
+            .iter()
+            .find(|&&(y, xs, xe, _)| my == y && mx >= xs && mx < xe)
+            .map(|&(_, _, _, target)| target);
+        if let Some(target) = top_hit {
+            model.pending_screen_switch = Some(target);
+            model.top_nav_focused = false;
+            return;
+        }
+        if model.screen == ActiveScreen::Settings
+            && model.shortcut_recorder.is_none()
+            && model.models_assign_role.is_none()
+            && model.api_key_input.is_none()
+            && model.base_url_input.is_none()
+            && model.custom_model_input.is_none()
+        {
+            let settings_hit = model
+                .chat_layout
+                .borrow()
+                .settings_tab_hits
+                .iter()
+                .find(|&&(y, xs, xe, _)| my == y && mx >= xs && mx < xe)
+                .map(|&(_, _, _, tab)| tab);
+            if let Some(tab) = settings_hit {
+                model.settings_tab = tab;
+                model.settings_cursor = 0;
+                model.settings_drilled = None;
+                model.top_nav_focused = false;
+                return;
+            }
+        }
+        if model.screen == ActiveScreen::ExpHarness && model.path_picker.is_none() {
+            let exp_hit = model
+                .chat_layout
+                .borrow()
+                .exp_tab_hits
+                .iter()
+                .find(|&&(y, xs, xe, _)| my == y && mx >= xs && mx < xe)
+                .map(|&(_, _, _, tab)| tab);
+            if let Some(tab) = exp_hit {
+                model.exp_tab = tab;
+                model.exp_cursor = 0;
+                model.exp_drilled = None;
+                model.top_nav_focused = false;
+                return;
+            }
+        }
     }
     if model.screen != ActiveScreen::Chat {
         match mouse.kind {
@@ -2396,7 +2488,14 @@ fn handle_settings_key(
                 handle_models_role_list_key(model, rt, key);
             }
         }
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
+            if model.settings_cursor == 0 && model.settings_drilled.is_none() {
+                model.top_nav_focused = true;
+            } else {
+                model.settings_cursor = model.settings_cursor.saturating_sub(1);
+            }
+        }
+        KeyCode::Char('k') => {
             model.settings_cursor = model.settings_cursor.saturating_sub(1);
         }
         KeyCode::Down | KeyCode::Char('j') => {
@@ -2557,7 +2656,14 @@ fn handle_exp_harness_key(
                 model.show_preview = bridge.preview(&model.exp_state).ok();
             }
         }
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
+            if model.exp_cursor == 0 && model.exp_drilled.is_none() && model.path_picker.is_none() {
+                model.top_nav_focused = true;
+            } else {
+                model.exp_cursor = model.exp_cursor.saturating_sub(1);
+            }
+        }
+        KeyCode::Char('k') => {
             model.exp_cursor = model.exp_cursor.saturating_sub(1);
         }
         KeyCode::Down | KeyCode::Char('j') => {
@@ -2776,7 +2882,14 @@ fn exit_models_picker_to_roles(model: &mut UiModel) {
 fn handle_models_role_list_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) {
     let max_idx = OrchestrationRole::ALL.len() - 1;
     match key.code {
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
+            if model.settings_role_cursor == 0 {
+                model.top_nav_focused = true;
+            } else {
+                model.settings_role_cursor -= 1;
+            }
+        }
+        KeyCode::Char('k') => {
             model.settings_role_cursor = model.settings_role_cursor.saturating_sub(1);
         }
         KeyCode::Down | KeyCode::Char('j') => {
@@ -3300,7 +3413,15 @@ fn handle_guide_key(model: &mut UiModel, key: KeyEvent) -> bool {
     match key.code {
         KeyCode::Char('q') => return true,
         KeyCode::Esc => model.screen = ActiveScreen::Chat,
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
+            if model.guide_chapter == 0 {
+                model.top_nav_focused = true;
+            } else {
+                model.guide_chapter -= 1;
+                model.guide_scroll = 0;
+            }
+        }
+        KeyCode::Char('k') => {
             model.guide_chapter = model.guide_chapter.saturating_sub(1);
             model.guide_scroll = 0;
         }

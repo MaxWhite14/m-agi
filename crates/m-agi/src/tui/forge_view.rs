@@ -130,21 +130,48 @@ fn render_split_pane(
     );
 }
 
+/// Builds `[label]` spans for a sub-tab strip while recording clickable `(y, x_start, x_end, tab)` hitboxes.
+fn build_subtab_spans<T: Copy + Eq>(
+    row: Rect,
+    items: &[T],
+    active: T,
+    label_fn: impl Fn(T) -> &'static str,
+    hits: &mut Vec<(u16, u16, u16, T)>,
+    active_color: Color,
+    idle_color: Color,
+) -> Vec<Span<'static>> {
+    hits.clear();
+    let mut tabs = Vec::with_capacity(items.len() * 2 + 2);
+    let mut x = row.x;
+    for &t in items {
+        let st = if t == active {
+            theme::badge(active_color)
+        } else {
+            theme::fg(idle_color)
+        };
+        let lbl = format!("[{}]", label_fn(t));
+        let w = unicode_width::UnicodeWidthStr::width(lbl.as_str()) as u16;
+        hits.push((row.y, x, x.saturating_add(w), t));
+        x = x.saturating_add(w).saturating_add(1);
+        tabs.push(Span::styled(lbl, st));
+        tabs.push(Span::raw(" "));
+    }
+    tabs
+}
+
 /// Draws `F3 3:SETTINGS` for the current project (`1:CORE`, `2:CTX`, `3:SHORTCUTS` + recorder, `4:MODELS`, `5:MAP`).
 pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
     let pal = theme::palette();
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
-    let mut tabs: Vec<Span<'static>> = SettingsTab::all()
-        .iter()
-        .flat_map(|t| {
-            let st = if *t == model.settings_tab {
-                theme::badge(pal.cyan)
-            } else {
-                theme::fg(pal.steel)
-            };
-            [Span::styled(format!("[{}]", t.label()), st), Span::raw(" ")]
-        })
-        .collect();
+    let mut tabs = build_subtab_spans(
+        rows[0],
+        &SettingsTab::all(),
+        model.settings_tab,
+        SettingsTab::label,
+        &mut model.chat_layout.borrow_mut().settings_tab_hits,
+        pal.cyan,
+        pal.steel,
+    );
     tabs.push(Span::styled(
         format!(
             "| PROJECT: {} | THEME: {} ",
@@ -232,17 +259,15 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
 pub fn draw_exp_harness(frame: &mut Frame, area: Rect, model: &UiModel) {
     let pal = theme::palette();
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
-    let mut tabs: Vec<Span<'static>> = ExpHarnessTab::all()
-        .iter()
-        .flat_map(|t| {
-            let st = if *t == model.exp_tab {
-                theme::badge(pal.cyan)
-            } else {
-                theme::fg(pal.steel)
-            };
-            [Span::styled(format!("[{}]", t.label()), st), Span::raw(" ")]
-        })
-        .collect();
+    let mut tabs = build_subtab_spans(
+        rows[0],
+        &ExpHarnessTab::all(),
+        model.exp_tab,
+        ExpHarnessTab::label,
+        &mut model.chat_layout.borrow_mut().exp_tab_hits,
+        pal.cyan,
+        pal.steel,
+    );
     tabs.push(Span::styled(
         format!(
             "| PATH: {} | CLI: {} ",

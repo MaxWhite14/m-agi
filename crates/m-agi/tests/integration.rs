@@ -4960,3 +4960,138 @@ fn settings_map_tab_renders_merkle_index_and_sends_proposal_to_chat() {
         "expected /update in /up suggestions: {update_suggestions:?}"
     );
 }
+
+#[test]
+fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
+    use crossterm::event::{
+        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use m_agi::tui::controller::{
+        drain_pending_screen_switch, handle_key_event, handle_mouse_event,
+    };
+    use m_agi::tui::state::SettingsTab;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_tab_nav_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+
+    struct DirCleanup(std::path::PathBuf);
+    impl Drop for DirCleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = DirCleanup(ws.clone());
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-tab-nav", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(8);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+
+    let mut ui = UiModel::new(
+        ActiveScreen::Guide,
+        AppConfig::default_with_presets(),
+        Vec::new(),
+        state,
+    );
+    ui.guide_chapter = 0;
+    let _ = render_snapshot(&ui, 120, 30).expect("render Guide snapshot");
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+    ));
+    assert!(
+        ui.top_nav_focused,
+        "expected Up from chapter 0 to focus top nav"
+    );
+    let focused_snap = render_snapshot(&ui, 120, 30).expect("render focused Guide snapshot");
+    assert!(
+        focused_snap.contains("▸"),
+        "expected top nav focus indicator '▸' in snapshot:\n{focused_snap}"
+    );
+
+    for _ in 0..3 {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            KeyEvent::new(KeyCode::Left, KeyModifiers::NONE),
+        ));
+    }
+    assert_eq!(ui.screen, ActiveScreen::Chat);
+    assert!(ui.top_nav_focused);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+    ));
+    assert!(!ui.top_nav_focused);
+
+    let (y, xs, _xe, _) = ui
+        .chat_layout
+        .borrow()
+        .top_tab_hits
+        .iter()
+        .copied()
+        .find(|&(_, _, _, s)| s == ActiveScreen::Settings)
+        .expect("Settings hitbox in top_tab_hits");
+    handle_mouse_event(
+        &mut ui,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: xs,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    drain_pending_screen_switch(&mut ui, &bridge, &mem);
+    assert_eq!(ui.screen, ActiveScreen::Settings);
+
+    let _ = render_snapshot(&ui, 120, 30).expect("render Settings snapshot");
+    let (sy, sxs, _sxe, _) = ui
+        .chat_layout
+        .borrow()
+        .settings_tab_hits
+        .iter()
+        .copied()
+        .find(|&(_, _, _, tab)| tab == SettingsTab::Map)
+        .expect("Map hitbox in settings_tab_hits");
+    handle_mouse_event(
+        &mut ui,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: sxs,
+            row: sy,
+            modifiers: KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(ui.settings_tab, SettingsTab::Map);
+}

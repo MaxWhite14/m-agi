@@ -510,7 +510,15 @@ fn handle_folder_root_key(
             }
         }
         KeyCode::Char(' ') | KeyCode::Char('t') => toggle_evolution(model, memory, None),
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
+            if model.evolve_folder_cursor == 0 {
+                model.top_nav_focused = true;
+            } else {
+                model.evolve_folder_cursor -= 1;
+                model.evolve_scroll = 0;
+            }
+        }
+        KeyCode::Char('k') => {
             model.evolve_folder_cursor = model.evolve_folder_cursor.saturating_sub(1);
             model.evolve_scroll = 0;
         }

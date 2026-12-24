@@ -1521,6 +1521,7 @@ pub async fn run_tui(
                 }
                 Event::Mouse(mouse) => {
                     controller::handle_mouse_event(&mut model, mouse);
+                    controller::drain_pending_screen_switch(&mut model, &bridge, &memory);
                     controller::drain_pending_session_action(&mut model, &mut ctx_engine, &mut rt);
                 }
                 Event::Paste(pasted) => controller::handle_paste_event(&mut model, &pasted),
