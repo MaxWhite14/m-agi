@@ -308,13 +308,17 @@ pub fn parse_models_dev_registry(val: &Value) -> BTreeMap<String, Vec<String>> {
     let anthropic = collect_models_dev_vendor(val, &["anthropic"], 24);
     let google = collect_models_dev_vendor(val, &["google"], 24);
     let deepseek = collect_models_dev_vendor(val, &["deepseek"], 24);
-    let qwen = collect_models_dev_vendor(val, &["qwen"], 24);
+    let kimi =
+        collect_models_dev_vendor(val, &["moonshotai", "moonshotai-cn", "kimi-for-coding"], 24);
+    let qwen = collect_models_dev_vendor(val, &["alibaba", "alibaba-cn", "qwen"], 24);
     let glm = collect_models_dev_vendor(val, &["zai", "zhipu", "zhipuai"], 24);
 
     insert_for_targets(&mut out, &["openai", "codex"], openai.clone());
     insert_for_targets(&mut out, &["anthropic", "claude"], anthropic.clone());
     insert_for_targets(&mut out, &["gemini-api", "gemini"], google.clone());
     insert_for_targets(&mut out, &["deepseek"], deepseek.clone());
+    insert_for_targets(&mut out, &["kimi", "kimi-api"], kimi.clone());
+    insert_for_targets(&mut out, &["qwen", "qwen-api"], qwen.clone());
     insert_for_targets(&mut out, &["glm", "zcode"], glm.clone());
 
     let mut combined = Vec::new();
@@ -323,6 +327,8 @@ pub fn parse_models_dev_registry(val: &Value) -> BTreeMap<String, Vec<String>> {
         ("openai", &openai),
         ("google", &google),
         ("deepseek", &deepseek),
+        ("moonshotai", &kimi),
+        ("alibaba", &qwen),
         ("qwen", &qwen),
         ("zai", &glm),
     ] {
@@ -354,6 +360,8 @@ pub fn parse_openrouter_public_catalog(val: &Value) -> BTreeMap<String, Vec<Stri
     let mut anthropic = Vec::new();
     let mut google = Vec::new();
     let mut deepseek = Vec::new();
+    let mut kimi = Vec::new();
+    let mut qwen = Vec::new();
     let mut glm = Vec::new();
 
     for (_, id) in rows {
@@ -369,6 +377,8 @@ pub fn parse_openrouter_public_catalog(val: &Value) -> BTreeMap<String, Vec<Stri
                 "anthropic" => Some(&mut anthropic),
                 "google" => Some(&mut google),
                 "deepseek" => Some(&mut deepseek),
+                "moonshotai" => Some(&mut kimi),
+                "qwen" => Some(&mut qwen),
                 "z-ai" => Some(&mut glm),
                 _ => None,
             };
@@ -385,6 +395,8 @@ pub fn parse_openrouter_public_catalog(val: &Value) -> BTreeMap<String, Vec<Stri
     insert_for_targets(&mut out, &["anthropic", "claude"], anthropic);
     insert_for_targets(&mut out, &["gemini-api", "gemini"], google);
     insert_for_targets(&mut out, &["deepseek"], deepseek);
+    insert_for_targets(&mut out, &["kimi", "kimi-api"], kimi);
+    insert_for_targets(&mut out, &["qwen", "qwen-api"], qwen);
     insert_for_targets(&mut out, &["glm", "zcode"], glm);
     out
 }
@@ -542,6 +554,8 @@ async fn fetch_api_provider_models(
             let extra = match profile.id.as_str() {
                 "openai" => vec!["codex"],
                 "glm" => vec!["zcode"],
+                "kimi-api" => vec!["kimi"],
+                "qwen-api" => vec!["qwen"],
                 _ => Vec::new(),
             };
             Some((extra, models))
@@ -785,6 +799,56 @@ mod tests {
         assert!(opencode.contains(&"openai/o3".to_string()));
         assert!(opencode.contains(&"anthropic/claude-sonnet-4-5".to_string()));
         assert!(opencode.contains(&"zai/glm-4.5".to_string()));
+    }
+
+    #[test]
+    fn parse_models_dev_registry_populates_kimi_and_qwen_targets() {
+        let payload = json!({
+            "moonshotai": {
+                "models": {
+                    "kimi-k2.5": {"id": "kimi-k2.5", "release_date": "2026-01-20", "modalities": {"output": ["text"]}}
+                }
+            },
+            "kimi-for-coding": {
+                "models": {
+                    "kimi-k2-thinking": {"id": "kimi-k2-thinking", "release_date": "2025-11-06", "modalities": {"output": ["text"]}}
+                }
+            },
+            "alibaba": {
+                "models": {
+                    "qwen3-coder-plus": {"id": "qwen3-coder-plus", "release_date": "2025-07-22", "modalities": {"output": ["text"]}}
+                }
+            },
+            "qwen": {
+                "models": {
+                    "qwen-max": {"id": "qwen-max", "release_date": "2025-01-28", "modalities": {"output": ["text"]}}
+                }
+            }
+        });
+        let parsed = parse_models_dev_registry(&payload);
+        let expected_kimi = ["kimi-k2.5".to_string(), "kimi-k2-thinking".to_string()];
+        assert_eq!(
+            parsed.get("kimi").map(Vec::as_slice),
+            Some(expected_kimi.as_slice())
+        );
+        assert_eq!(
+            parsed.get("kimi-api").map(Vec::as_slice),
+            Some(expected_kimi.as_slice())
+        );
+
+        let expected_qwen = ["qwen3-coder-plus".to_string(), "qwen-max".to_string()];
+        assert_eq!(
+            parsed.get("qwen").map(Vec::as_slice),
+            Some(expected_qwen.as_slice())
+        );
+        assert_eq!(
+            parsed.get("qwen-api").map(Vec::as_slice),
+            Some(expected_qwen.as_slice())
+        );
+
+        let opencode = parsed.get("opencode").expect("opencode");
+        assert!(opencode.contains(&"moonshotai/kimi-k2.5".to_string()));
+        assert!(opencode.contains(&"alibaba/qwen3-coder-plus".to_string()));
     }
 
     #[test]

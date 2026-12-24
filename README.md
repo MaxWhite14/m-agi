@@ -12,7 +12,7 @@
 curl -fsSL https://raw.githubusercontent.com/MaxWhite14/m-agi/main/install.sh | bash
 ```
 
-Скрипт `install.sh` клонирует репозиторий в `~/.m-agi`, на macOS проверяет Xcode Command Line Tools, при отсутствии `cargo` сам ставит Rust через `rustup`, собирает нативный бинарник `target/release/m-agi` и создаёт симлинк `~/.local/bin/m-agi`.
+Скрипт `install.sh` клонирует репозиторий в `~/.m-agi`, за пару секунд скачивает проверенный по SHA-256 готовый бинарник (`macOS Apple Silicon/Intel`, `Linux x86_64`) и создаёт симлинк `~/.local/bin/m-agi`. Если готовый бинарник недоступен для текущего коммита или платформы (либо задан `M_AGI_BUILD_FROM_SOURCE=1`), он автоматически ставит Rust через `rustup` при отсутствии `cargo` и собирает бинарник через `cargo build --release`.
 
 Ручная установка (с `&&`, чтобы оболочка сразу останавливалась при любой ошибке):
 

@@ -1,0 +1,109 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'crates/m-agi/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+# Least privilege for GITHUB_TOKEN; publish escalates to contents: write.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            asset: m-agi-darwin-arm64.tar.gz
+          - os: macos-14
+            target: x86_64-apple-darwin
+            asset: m-agi-darwin-x86_64.tar.gz
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            asset: m-agi-linux-x86_64.tar.gz
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: setup stable rust toolchain and target
+        run: rustup update stable --no-self-update && rustup default stable && rustup target add "${{ matrix.target }}"
+      - name: build release binary
+        run: cargo build --release --locked --target "${{ matrix.target }}" --manifest-path Cargo.toml
+      - name: package tarball
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/m-agi" dist/m-agi
+          chmod +x dist/m-agi
+          tar -C dist -czf "${{ matrix.asset }}" m-agi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          retention-days: 5
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: generate commit and checksum manifests
+        run: |
+          RUST_SHA="$(git log -n 1 --format=%H -- crates/m-agi Cargo.toml Cargo.lock || true)"
+          printf '%s\n' "${RUST_SHA:-${GITHUB_SHA}}" > release-assets/COMMIT.txt
+          (cd release-assets && sha256sum m-agi-*.tar.gz > SHA256SUMS.txt)
+          cat release-assets/COMMIT.txt
+          cat release-assets/SHA256SUMS.txt
+      - name: publish github release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="latest"
+          fi
+
+          if [[ "${TAG}" == "latest" ]]; then
+            git tag -f latest "${GITHUB_SHA}"
+            git push -f origin latest
+            if gh release view latest >/dev/null 2>&1; then
+              gh release upload latest release-assets/* --clobber
+              gh release edit latest \
+                --title "m-agi latest (${GITHUB_SHA:0:7})" \
+                --notes "Rolling prebuilt binaries for commit ${GITHUB_SHA}."
+            else
+              gh release create latest release-assets/* \
+                --title "m-agi latest (${GITHUB_SHA:0:7})" \
+                --notes "Rolling prebuilt binaries for commit ${GITHUB_SHA}."
+            fi
+          else
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              gh release upload "${TAG}" release-assets/* --clobber
+            else
+              gh release create "${TAG}" release-assets/* \
+                --generate-notes \
+                --title "m-agi ${TAG}"
+            fi
+          fi

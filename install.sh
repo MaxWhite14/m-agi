@@ -2,13 +2,16 @@
 set -euo pipefail
 
 # Bootstrap installer for m-agi (macOS + Linux).
-# Clones or updates the repo, ensures C + Rust toolchains, builds the native
-# release binary, links ~/.local/bin/m-agi, and verifies PATH.
+# Clones or updates the repo, downloads a SHA-256 verified prebuilt binary
+# when available (falling back to cargo build --release), links ~/.local/bin/m-agi,
+# and verifies PATH.
 
 M_AGI_REPO="${M_AGI_REPO:-https://github.com/MaxWhite14/m-agi.git}"
 M_AGI_DIR="${M_AGI_DIR:-}"
 M_AGI_BIN_DIR="${M_AGI_BIN_DIR:-$HOME/.local/bin}"
 M_AGI_SKIP_UPDATE="${M_AGI_SKIP_UPDATE:-0}"
+M_AGI_RELEASE_BASE="${M_AGI_RELEASE_BASE:-https://github.com/MaxWhite14/m-agi/releases/download/latest}"
+M_AGI_BUILD_FROM_SOURCE="${M_AGI_BUILD_FROM_SOURCE:-0}"
 
 die() {
     echo "Error: $*" >&2
@@ -98,6 +101,113 @@ ensure_rust() {
     fi
 }
 
+detect_platform_asset() {
+    local os arch
+    os="$(uname -s)"
+    arch="$(uname -m)"
+    case "$os:$arch" in
+        Darwin:arm64|Darwin:aarch64)
+            printf '%s\n' "m-agi-darwin-arm64.tar.gz"
+            ;;
+        Darwin:x86_64)
+            printf '%s\n' "m-agi-darwin-x86_64.tar.gz"
+            ;;
+        Linux:x86_64|Linux:amd64)
+            printf '%s\n' "m-agi-linux-x86_64.tar.gz"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+sha256_file() {
+    local file="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$file" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$file" | awk '{print $1}'
+    else
+        return 1
+    fi
+}
+
+try_install_prebuilt() {
+    local install_dir="$1"
+    if [ "$M_AGI_BUILD_FROM_SOURCE" = "1" ] \
+        || ! command -v curl >/dev/null 2>&1 \
+        || ! command -v tar >/dev/null 2>&1; then
+        return 1
+    fi
+
+    case "$M_AGI_RELEASE_BASE" in
+        https://*) ;;
+        *) return 1 ;;
+    esac
+
+    local asset
+    asset="$(detect_platform_asset)" || return 1
+
+    local tmp_dir
+    tmp_dir="$(mktemp -d)"
+
+    local base_url="${M_AGI_RELEASE_BASE%/}"
+    local local_sha release_sha expected_sha actual_sha
+
+    local_sha="$(git -C "$install_dir" log -n 1 --format=%H -- crates/m-agi Cargo.toml Cargo.lock 2>/dev/null || true)"
+    if [ -z "$local_sha" ]; then
+        local_sha="$(git -C "$install_dir" rev-parse HEAD 2>/dev/null || true)"
+    fi
+
+    if ! curl -fsSL --connect-timeout 5 --max-time 15 "$base_url/COMMIT.txt" -o "$tmp_dir/COMMIT.txt" 2>/dev/null; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    release_sha="$(tr -d '[:space:]' < "$tmp_dir/COMMIT.txt")"
+    if [ -n "$local_sha" ] && [ "$release_sha" != "$local_sha" ]; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+
+    if ! curl -fsSL --connect-timeout 5 --max-time 15 "$base_url/SHA256SUMS.txt" -o "$tmp_dir/SHA256SUMS.txt" 2>/dev/null; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    expected_sha="$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1; exit }' "$tmp_dir/SHA256SUMS.txt" | tr '[:upper:]' '[:lower:]')"
+    if ! [[ "$expected_sha" =~ ^[0-9a-f]{64}$ ]]; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+
+    if ! curl -fsSL --connect-timeout 5 --max-time 60 "$base_url/$asset" -o "$tmp_dir/$asset" 2>/dev/null; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    if ! actual_sha="$(sha256_file "$tmp_dir/$asset")"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    actual_sha="$(printf '%s' "$actual_sha" | tr '[:upper:]' '[:lower:]')"
+    if [ "$actual_sha" != "$expected_sha" ]; then
+        echo "Warning: SHA-256 mismatch for prebuilt binary ($asset)." >&2
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+
+    if ! tar -xzf "$tmp_dir/$asset" -C "$tmp_dir" m-agi 2>/dev/null || [ ! -f "$tmp_dir/m-agi" ]; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+
+    chmod +x "$tmp_dir/m-agi"
+    mkdir -p "$install_dir/target/release"
+    mv -f "$tmp_dir/m-agi" "$install_dir/target/release/m-agi"
+    rm -rf "$tmp_dir"
+
+    echo "Downloaded verified prebuilt m-agi binary ($asset)."
+    return 0
+}
+
 check_path() {
     local bin_dir="$1"
     case ":$PATH:" in
@@ -132,11 +242,13 @@ main() {
     fi
 
     sync_repo "$INSTALL_DIR"
-    check_c_toolchain
-    ensure_rust
-
-    echo "Building native m-agi release binary..."
-    cargo build --release --manifest-path "$INSTALL_DIR/Cargo.toml"
+    if ! try_install_prebuilt "$INSTALL_DIR"; then
+        echo "Prebuilt binary unavailable for this commit/platform — building from source..."
+        check_c_toolchain
+        ensure_rust
+        echo "Building native m-agi release binary..."
+        cargo build --release --manifest-path "$INSTALL_DIR/Cargo.toml"
+    fi
 
     local binary_path="$INSTALL_DIR/target/release/m-agi"
     [ -x "$binary_path" ] || die "Expected release binary missing or not executable at $binary_path"

@@ -3633,11 +3633,6 @@ fn handle_api_key_modal_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEven
 
 /// Handles keyboard input while the Base-URL editor modal is active in `4:MODELS`.
 fn handle_base_url_modal_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEvent) {
-    const GLM_BASE_URL_PRESETS: [&str; 3] = [
-        "https://api.z.ai/api/paas/v4",
-        "https://api.z.ai/api/coding/paas/v4",
-        "https://open.bigmodel.cn/api/paas/v4",
-    ];
     if key.code == KeyCode::Esc {
         model.base_url_input = None;
         model.status_msg = "BASE URL CANCELLED".into();
@@ -3665,14 +3660,17 @@ fn handle_base_url_modal_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEve
         return;
     }
     if let Some(m) = model.base_url_input.as_mut() {
-        if key.code == KeyCode::Tab && m.provider_id == "glm" {
-            let cur = m.buffer.trim().trim_end_matches('/');
-            let next_idx = GLM_BASE_URL_PRESETS
-                .iter()
-                .position(|p| *p == cur)
-                .map_or(0, |i| (i + 1) % GLM_BASE_URL_PRESETS.len());
-            m.buffer = GLM_BASE_URL_PRESETS[next_idx].to_string();
-            return;
+        if key.code == KeyCode::Tab {
+            let presets = crate::config::base_url_presets(&m.provider_id);
+            if !presets.is_empty() {
+                let cur = m.buffer.trim().trim_end_matches('/');
+                let next_idx = presets
+                    .iter()
+                    .position(|p| *p == cur)
+                    .map_or(0, |i| (i + 1) % presets.len());
+                m.buffer = presets[next_idx].to_string();
+                return;
+            }
         }
         apply_modal_text_key(&mut m.buffer, key);
     }
@@ -4149,6 +4147,106 @@ mod tests {
         ));
         assert!(model.base_url_input.is_none());
         assert_eq!(model.status_msg, "BASE URL CANNOT BE EMPTY");
+    }
+
+    #[test]
+    fn base_url_modal_cycles_presets_for_kimi_qwen_and_deepseek() {
+        let cases: &[(&str, usize, &[&str])] = &[
+            (
+                "kimi-api",
+                3,
+                &["api.moonshot.ai", "api.kimi.com/coding", "api.moonshot.cn"],
+            ),
+            (
+                "qwen-api",
+                3,
+                &[
+                    "dashscope-intl.aliyuncs.com",
+                    "dashscope.aliyuncs.com",
+                    "coding-intl.dashscope.aliyuncs.com",
+                ],
+            ),
+            (
+                "deepseek",
+                2,
+                &["api.deepseek.com/v1", "api.deepseek.com/beta"],
+            ),
+        ];
+
+        for (provider_id, expected_len, expected_hosts) in cases {
+            let presets = crate::config::base_url_presets(provider_id);
+            assert_eq!(
+                presets.len(),
+                *expected_len,
+                "preset count for {provider_id}"
+            );
+
+            let (mut model, mut bridge, memory, mut ctx, mut rt) =
+                test_fixture(&format!("base_url_{provider_id}"));
+            model.screen = ActiveScreen::Settings;
+            model.settings_tab = SettingsTab::Models;
+            model.models_assign_role = Some(OrchestrationRole::Head);
+            model.models_nav = ModelsNav::ProviderModels {
+                category: ProviderCategory::ApiToken,
+                provider_id: (*provider_id).to_string(),
+            };
+
+            assert!(!handle_key_event(
+                &mut model,
+                &mut bridge,
+                &memory,
+                &mut ctx,
+                &mut rt,
+                key(KeyCode::Char('u'))
+            ));
+            assert!(
+                model.base_url_input.is_some(),
+                "base_url modal should open for {provider_id}"
+            );
+
+            let mut seen = Vec::new();
+            for _ in 0..presets.len() {
+                assert!(!handle_key_event(
+                    &mut model,
+                    &mut bridge,
+                    &memory,
+                    &mut ctx,
+                    &mut rt,
+                    key(KeyCode::Tab)
+                ));
+                let cur = model.base_url_input.as_ref().expect("modal").buffer.clone();
+                assert!(
+                    presets.contains(&cur.as_str()),
+                    "{provider_id} Tab buffer `{cur}` not in presets {presets:?}"
+                );
+                if !seen.contains(&cur) {
+                    seen.push(cur);
+                }
+            }
+            assert_eq!(
+                seen.len(),
+                presets.len(),
+                "Tab should visit all presets for {provider_id}"
+            );
+            for host in *expected_hosts {
+                assert!(
+                    seen.iter().any(|u| u.contains(host)),
+                    "{provider_id} cycled presets {seen:?} missing `{host}`"
+                );
+            }
+
+            // One extra Tab wraps around to the first visited preset.
+            assert!(!handle_key_event(
+                &mut model,
+                &mut bridge,
+                &memory,
+                &mut ctx,
+                &mut rt,
+                key(KeyCode::Tab)
+            ));
+            let wrapped = model.base_url_input.as_ref().expect("modal").buffer.clone();
+            assert_eq!(wrapped, seen[0], "Tab should wrap around for {provider_id}");
+        }
     }
 
     #[test]

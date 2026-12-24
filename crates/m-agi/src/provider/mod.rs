@@ -128,12 +128,16 @@ const PROVIDER_PRIORITY: &[&str] = &[
     "gemini-api",
     "deepseek",
     "glm",
+    "kimi-api",
+    "qwen-api",
     "vllm",
     "triton",
     "opencode",
     "hermes",
     "gemini",
     "claude",
+    "kimi",
+    "qwen",
 ];
 
 fn provider_family(id: &str) -> &str {

@@ -271,6 +271,26 @@ pub fn apply_model_to_profile(profile: &mut ProviderProfile, model: &str) {
                 .map(String::from)
                 .collect();
         }
+        "kimi" | "qwen" => {
+            profile.cli_args = if model.is_empty() {
+                ["-p", "{prompt}", "--output-format", "stream-json"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect()
+            } else {
+                [
+                    "-m",
+                    model,
+                    "-p",
+                    "{prompt}",
+                    "--output-format",
+                    "stream-json",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect()
+            };
+        }
         _ => {}
     }
 }
@@ -396,6 +416,30 @@ impl AppConfig {
                 ),
                 128_000,
             ),
+            cli_preset(
+                "kimi",
+                "Kimi Code CLI",
+                "kimi",
+                &["-p", "{prompt}", "--output-format", "stream-json"],
+                CliProtocol::ZcodeStreamJson,
+                (
+                    "kimi-k2.5",
+                    &["kimi-k2.5", "kimi-k2-thinking", "kimi-k2-turbo-preview"],
+                ),
+                256_000,
+            ),
+            cli_preset(
+                "qwen",
+                "Qwen Code CLI",
+                "qwen",
+                &["-p", "{prompt}", "--output-format", "stream-json"],
+                CliProtocol::ZcodeStreamJson,
+                (
+                    "qwen3-coder-plus",
+                    &["qwen3-coder-plus", "qwen-plus", "qwen-max", "qwen-flash"],
+                ),
+                256_000,
+            ),
             api_preset(
                 "openrouter",
                 "OpenRouter API",
@@ -480,6 +524,41 @@ impl AppConfig {
                     &["glm-4.5", "glm-4.5-air", "glm-4-plus", "glm-z1-air"],
                 ),
                 128_000,
+            ),
+            api_preset(
+                "kimi-api",
+                "Kimi (Moonshot) API",
+                "https://api.moonshot.ai/v1",
+                "MOONSHOT_API_KEY",
+                HttpWireFormat::OpenAiCompat,
+                (
+                    "kimi-k2.5",
+                    &[
+                        "kimi-k2.5",
+                        "kimi-k2-thinking",
+                        "kimi-k2-turbo-preview",
+                        "moonshot-v1-128k",
+                    ],
+                ),
+                256_000,
+            ),
+            api_preset(
+                "qwen-api",
+                "Qwen (DashScope) API",
+                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                "DASHSCOPE_API_KEY",
+                HttpWireFormat::OpenAiCompat,
+                (
+                    "qwen3-coder-plus",
+                    &[
+                        "qwen3-coder-plus",
+                        "qwen-plus",
+                        "qwen-max",
+                        "qwen-flash",
+                        "qwq-32b",
+                    ],
+                ),
+                256_000,
             ),
             local_preset(
                 "ollama",
@@ -926,6 +1005,34 @@ pub fn api_key_env_aliases(primary: &str) -> &'static [&'static str] {
     match primary {
         "ZHIPU_API_KEY" => &["ZHIPU_API_KEY", "ZAI_API_KEY", "GLM_API_KEY"],
         "GEMINI_API_KEY" => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        "MOONSHOT_API_KEY" => &["MOONSHOT_API_KEY", "KIMI_API_KEY"],
+        "DASHSCOPE_API_KEY" => &["DASHSCOPE_API_KEY", "QWEN_API_KEY"],
+        _ => &[],
+    }
+}
+
+/// Returns known regional or coding endpoint URLs for supported API providers.
+pub fn base_url_presets(provider_id: &str) -> &'static [&'static str] {
+    match provider_id {
+        "glm" => &[
+            "https://api.z.ai/api/paas/v4",
+            "https://api.z.ai/api/coding/paas/v4",
+            "https://open.bigmodel.cn/api/paas/v4",
+        ],
+        "kimi-api" => &[
+            "https://api.moonshot.ai/v1",
+            "https://api.kimi.com/coding/v1",
+            "https://api.moonshot.cn/v1",
+        ],
+        "qwen-api" => &[
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "https://coding-intl.dashscope.aliyuncs.com/v1",
+        ],
+        "deepseek" => &[
+            "https://api.deepseek.com/v1",
+            "https://api.deepseek.com/beta",
+        ],
         _ => &[],
     }
 }
@@ -1069,6 +1176,11 @@ pub fn subscription_auth_spec(provider_id: &str) -> (&'static [&'static str], &'
             &["login"],
             "Установите Hermes CLI (`hermes`) и выполните hermes login",
         ),
+        "kimi" => (
+            &[],
+            "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash (или npm i -g @moonshot-ai/kimi-code), затем /login в kimi",
+        ),
+        "qwen" => (&[], "npm i -g @qwen-code/qwen-code, затем /auth в qwen"),
         _ => (
             &["login"],
             "Установите CLI провайдера и добавьте его в PATH",
@@ -1103,7 +1215,7 @@ mod tests {
             .collect();
         assert_eq!(
             cli_ids,
-            ["agy", "codex", "zcode", "claude", "opencode", "gemini", "hermes"]
+            ["agy", "codex", "zcode", "claude", "opencode", "gemini", "hermes", "kimi", "qwen"]
         );
         assert_eq!(
             api_ids,
@@ -1113,7 +1225,9 @@ mod tests {
                 "anthropic",
                 "gemini-api",
                 "deepseek",
-                "glm"
+                "glm",
+                "kimi-api",
+                "qwen-api"
             ]
         );
         assert_eq!(local_ids, ["ollama", "vllm", "triton", "llamacpp"]);
@@ -1163,7 +1277,7 @@ mod tests {
         let mut legacy = AppConfig::default_with_presets();
         let agy_base = legacy.provider("agy").expect("agy").clone();
         legacy.providers.retain(|p| p.id != "agy");
-        assert_eq!(legacy.providers.len(), 16);
+        assert_eq!(legacy.providers.len(), 20);
 
         let mut agy_carbon = agy_base.clone();
         agy_carbon.id = "agy-carbon".into();
@@ -1209,7 +1323,7 @@ mod tests {
         assert!(upgraded.provider("agy-carbon").is_none());
         assert!(upgraded.provider("agy-flash").is_none());
         assert!(upgraded.provider("ollama:qwen3.8-35b").is_none());
-        assert_eq!(upgraded.providers.len(), 17);
+        assert_eq!(upgraded.providers.len(), 21);
         assert!(upgraded
             .provider("agy")
             .expect("agy")
@@ -1563,5 +1677,171 @@ context_window = 1000000
         assert_eq!(mask_api_key("  abcd1234  "), "••••••••");
         assert_eq!(mask_api_key("sk-1234567890"), "sk-1••••7890");
         assert_eq!(mask_api_key("  αβγδ12345ωψχφ  "), "αβγδ••••ωψχφ");
+    }
+
+    #[test]
+    fn kimi_qwen_deepseek_presets_aliases_and_base_urls() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = EnvGuard::new(&[
+            "M_AGI_SECRETS",
+            "M_AGI_CONFIG",
+            "MOONSHOT_API_KEY",
+            "KIMI_API_KEY",
+            "DASHSCOPE_API_KEY",
+            "QWEN_API_KEY",
+        ]);
+        let secrets_path = guard.temp_secrets_path("kimi_qwen_aliases");
+        std::env::set_var("M_AGI_SECRETS", &secrets_path);
+
+        let mut cfg = AppConfig::default_with_presets();
+
+        let kimi = cfg.provider("kimi").expect("kimi preset");
+        assert_eq!(kimi.category, ProviderCategory::SubscriptionCli);
+        assert_eq!(kimi.cli_binary.as_deref(), Some("kimi"));
+        assert_eq!(kimi.cli_protocol, Some(CliProtocol::ZcodeStreamJson));
+        assert_eq!(kimi.model, "kimi-k2.5");
+        assert_eq!(kimi.context_window, 256_000);
+        assert!(kimi
+            .available_models
+            .contains(&"kimi-k2-thinking".to_string()));
+
+        let qwen = cfg.provider("qwen").expect("qwen preset");
+        assert_eq!(qwen.category, ProviderCategory::SubscriptionCli);
+        assert_eq!(qwen.cli_binary.as_deref(), Some("qwen"));
+        assert_eq!(qwen.cli_protocol, Some(CliProtocol::ZcodeStreamJson));
+        assert_eq!(qwen.model, "qwen3-coder-plus");
+        assert_eq!(qwen.context_window, 256_000);
+        assert!(qwen.available_models.contains(&"qwen-max".to_string()));
+
+        let kimi_api = cfg.provider("kimi-api").expect("kimi-api preset");
+        assert_eq!(kimi_api.category, ProviderCategory::ApiToken);
+        assert_eq!(
+            kimi_api.base_url.as_deref(),
+            Some("https://api.moonshot.ai/v1")
+        );
+        assert_eq!(kimi_api.api_key_env.as_deref(), Some("MOONSHOT_API_KEY"));
+        assert_eq!(kimi_api.wire_format, Some(HttpWireFormat::OpenAiCompat));
+        assert_eq!(kimi_api.model, "kimi-k2.5");
+        assert_eq!(kimi_api.context_window, 256_000);
+        assert!(kimi_api
+            .available_models
+            .contains(&"moonshot-v1-128k".to_string()));
+
+        let qwen_api = cfg.provider("qwen-api").expect("qwen-api preset");
+        assert_eq!(qwen_api.category, ProviderCategory::ApiToken);
+        assert_eq!(
+            qwen_api.base_url.as_deref(),
+            Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+        );
+        assert_eq!(qwen_api.api_key_env.as_deref(), Some("DASHSCOPE_API_KEY"));
+        assert_eq!(qwen_api.wire_format, Some(HttpWireFormat::OpenAiCompat));
+        assert_eq!(qwen_api.model, "qwen3-coder-plus");
+        assert_eq!(qwen_api.context_window, 256_000);
+        assert!(qwen_api.available_models.contains(&"qwq-32b".to_string()));
+
+        let deepseek = cfg.provider("deepseek").expect("deepseek preset");
+        assert_eq!(deepseek.category, ProviderCategory::ApiToken);
+        assert_eq!(
+            deepseek.base_url.as_deref(),
+            Some("https://api.deepseek.com/v1")
+        );
+        assert_eq!(deepseek.api_key_env.as_deref(), Some("DEEPSEEK_API_KEY"));
+
+        assert_eq!(
+            api_key_env_aliases("MOONSHOT_API_KEY"),
+            ["MOONSHOT_API_KEY", "KIMI_API_KEY"]
+        );
+        assert_eq!(
+            api_key_env_aliases("DASHSCOPE_API_KEY"),
+            ["DASHSCOPE_API_KEY", "QWEN_API_KEY"]
+        );
+        std::env::set_var("KIMI_API_KEY", "kimi-env-key-1122");
+        assert_eq!(
+            resolve_api_key(kimi_api).as_deref(),
+            Some("kimi-env-key-1122")
+        );
+        std::env::set_var("QWEN_API_KEY", "qwen-env-key-3344");
+        assert_eq!(
+            resolve_api_key(qwen_api).as_deref(),
+            Some("qwen-env-key-3344")
+        );
+
+        assert_eq!(
+            base_url_presets("glm"),
+            [
+                "https://api.z.ai/api/paas/v4",
+                "https://api.z.ai/api/coding/paas/v4",
+                "https://open.bigmodel.cn/api/paas/v4",
+            ]
+        );
+        assert_eq!(
+            base_url_presets("kimi-api"),
+            [
+                "https://api.moonshot.ai/v1",
+                "https://api.kimi.com/coding/v1",
+                "https://api.moonshot.cn/v1",
+            ]
+        );
+        assert_eq!(
+            base_url_presets("qwen-api"),
+            [
+                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "https://coding-intl.dashscope.aliyuncs.com/v1",
+            ]
+        );
+        assert_eq!(
+            base_url_presets("deepseek"),
+            [
+                "https://api.deepseek.com/v1",
+                "https://api.deepseek.com/beta",
+            ]
+        );
+        assert!(base_url_presets("openai").is_empty());
+
+        assert!(cfg.select_provider_model("kimi", "kimi-k2-thinking"));
+        assert_eq!(
+            cfg.provider("kimi").expect("kimi").cli_args,
+            [
+                "-m",
+                "kimi-k2-thinking",
+                "-p",
+                "{prompt}",
+                "--output-format",
+                "stream-json"
+            ]
+        );
+        assert!(cfg.select_provider_model("qwen", "qwen-max"));
+        assert_eq!(
+            cfg.provider("qwen").expect("qwen").cli_args,
+            [
+                "-m",
+                "qwen-max",
+                "-p",
+                "{prompt}",
+                "--output-format",
+                "stream-json"
+            ]
+        );
+        let mut empty_kimi = cfg.provider("kimi").expect("kimi").clone();
+        apply_model_to_profile(&mut empty_kimi, "");
+        assert_eq!(
+            empty_kimi.cli_args,
+            ["-p", "{prompt}", "--output-format", "stream-json"]
+        );
+
+        let (kimi_args, kimi_hint) = subscription_auth_spec("kimi");
+        assert!(kimi_args.is_empty());
+        assert!(kimi_hint.contains("kimi"));
+        let (qwen_args, qwen_hint) = subscription_auth_spec("qwen");
+        assert!(qwen_args.is_empty());
+        assert!(qwen_hint.contains("qwen"));
+
+        cfg.providers
+            .retain(|p| !matches!(p.id.as_str(), "kimi" | "qwen" | "kimi-api" | "qwen-api"));
+        cfg.upgrade_legacy_presets();
+        for id in ["kimi", "qwen", "kimi-api", "qwen-api"] {
+            assert!(cfg.provider(id).is_some(), "missing backfilled preset {id}");
+        }
     }
 }

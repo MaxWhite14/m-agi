@@ -928,7 +928,8 @@ fn draw_api_key_modal(frame: &mut Frame, area: Rect, modal: &super::state::ApiKe
 }
 
 fn draw_base_url_modal(frame: &mut Frame, area: Rect, modal: &super::state::BaseUrlInputModal) {
-    let height = if modal.provider_id == "glm" { 10 } else { 9 };
+    let presets = crate::config::base_url_presets(&modal.provider_id);
+    let height = if !presets.is_empty() { 10 } else { 9 };
     let Some(popup) = centered_modal_rect(area, 86, height) else {
         return;
     };
@@ -947,11 +948,15 @@ fn draw_base_url_modal(frame: &mut Frame, area: Rect, modal: &super::state::Base
         ),
         Line::raw(""),
     ];
-    if modal.provider_id == "glm" {
-        lines.push(Line::styled(
-            "[Tab] Пресеты: api.z.ai · api.z.ai/coding · open.bigmodel.cn",
-            Style::default().fg(pal.neon_green),
-        ));
+    if !presets.is_empty() {
+        let hint = match modal.provider_id.as_str() {
+            "glm" => "[Tab] Пресеты: api.z.ai · api.z.ai/coding · open.bigmodel.cn",
+            "kimi-api" => "[Tab] Пресеты: api.moonshot.ai · api.kimi.com/coding · api.moonshot.cn",
+            "qwen-api" => "[Tab] Пресеты: dashscope-intl · dashscope.cn · coding-intl",
+            "deepseek" => "[Tab] Пресеты: api.deepseek.com/v1 · api.deepseek.com/beta",
+            _ => "[Tab] Переключить пресеты Base URL",
+        };
+        lines.push(Line::styled(hint, Style::default().fg(pal.neon_green)));
     }
     lines.push(Line::styled(
         "[Ctrl+V] Вставить · [Enter] Сохранить · [Esc] Отмена",

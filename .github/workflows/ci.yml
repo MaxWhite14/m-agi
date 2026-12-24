@@ -35,7 +35,12 @@ jobs:
       - name: shell syntax
         run: |
           for f in $(git ls-files | grep -E '\.sh$|hooks/pre-commit$'); do
-            echo "checking $f"; sh -n "$f";
+            echo "checking $f"
+            if head -n 1 "$f" | grep -q 'bash'; then
+              bash -n "$f"
+            else
+              sh -n "$f"
+            fi
           done
 
   rust-m-agi:
