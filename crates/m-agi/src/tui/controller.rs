@@ -470,6 +470,7 @@ fn activate_session_slot(
     model.last_risk_pct = slot.last_risk_pct;
     model.input_tracked_len = model.input_buffer.len();
     model.set_input_cursor(saved_cursor);
+    model.sync_chat_scroll_targets();
     model.chat_sel_anchor = None;
     model.chat_sel_head = None;
     model.chat_mouse_dragging = false;
@@ -646,6 +647,7 @@ fn clear_chat_history(model: &mut UiModel, rt: &mut RuntimeState) {
     model.chat_sel_head = None;
     model.chat_mouse_dragging = false;
     model.chat_scroll = 0;
+    model.sync_chat_scroll_targets();
     model.chat_follow_tail = true;
     model.status_msg = "CHAT CLEARED".into();
 }
@@ -681,6 +683,7 @@ fn execute_chat_action(
                 super::input_edit::move_cursor_home(model);
             } else {
                 model.chat_scroll = 0;
+                model.sync_chat_scroll_targets();
                 model.chat_follow_tail = model.chat_layout.borrow().max_scroll == 0;
             }
         }
@@ -689,6 +692,7 @@ fn execute_chat_action(
                 super::input_edit::move_cursor_end(model);
             } else {
                 model.chat_scroll = model.chat_layout.borrow().max_scroll;
+                model.sync_chat_scroll_targets();
                 model.chat_follow_tail = true;
             }
         }
@@ -905,8 +909,8 @@ fn handle_chat_key(
         {
             super::input_edit::insert_char_at_cursor(model, c);
         }
-        KeyCode::PageUp => model.scroll_chat(-8),
-        KeyCode::PageDown => model.scroll_chat(8),
+        KeyCode::PageUp => model.scroll_chat_smooth(-8),
+        KeyCode::PageDown => model.scroll_chat_smooth(8),
         KeyCode::Enter if key.modifiers.is_empty() => {
             return submit_chat_input(model, memory, ctx, rt)
         }
@@ -1482,8 +1486,8 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
     if model.screen != ActiveScreen::Chat {
         match mouse.kind {
             MouseEventKind::ScrollUp => match model.screen {
-                ActiveScreen::Guide => model.guide_scroll = model.guide_scroll.saturating_sub(3),
-                ActiveScreen::Evolve => model.evolve_scroll = model.evolve_scroll.saturating_sub(3),
+                ActiveScreen::Guide => model.guide_scroll = model.guide_scroll.saturating_sub(1),
+                ActiveScreen::Evolve => model.evolve_scroll = model.evolve_scroll.saturating_sub(1),
                 ActiveScreen::Settings if model.shortcut_recorder.is_none() => {
                     if model.settings_tab == SettingsTab::Models {
                         if model.models_assign_role.is_some() {
@@ -1500,8 +1504,8 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
                 _ => {}
             },
             MouseEventKind::ScrollDown => match model.screen {
-                ActiveScreen::Guide => model.guide_scroll = model.guide_scroll.saturating_add(3),
-                ActiveScreen::Evolve => model.evolve_scroll = model.evolve_scroll.saturating_add(3),
+                ActiveScreen::Guide => model.guide_scroll = model.guide_scroll.saturating_add(1),
+                ActiveScreen::Evolve => model.evolve_scroll = model.evolve_scroll.saturating_add(1),
                 ActiveScreen::Settings if model.shortcut_recorder.is_none() => {
                     if model.settings_tab == SettingsTab::Models {
                         if model.models_assign_role.is_some() {
@@ -1537,7 +1541,7 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
     model.last_mouse_pos = (mx, my);
     match mouse.kind {
         MouseEventKind::ScrollUp => {
-            model.scroll_chat(-3);
+            model.scroll_chat_smooth(-1);
             if model.chat_mouse_dragging {
                 if let Some(pos) = mouse_to_virtual_chat_pos(model, mx, my) {
                     model.chat_sel_head = Some(pos);
@@ -1545,7 +1549,7 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
             }
         }
         MouseEventKind::ScrollDown => {
-            model.scroll_chat(3);
+            model.scroll_chat_smooth(1);
             if model.chat_mouse_dragging {
                 if let Some(pos) = mouse_to_virtual_chat_pos(model, mx, my) {
                     model.chat_sel_head = Some(pos);
@@ -1612,9 +1616,9 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
         MouseEventKind::Drag(MouseButton::Left) if model.chat_mouse_dragging => {
             let chat_rect = model.chat_layout.borrow().chat_inner;
             if my < chat_rect.y {
-                model.scroll_chat(-2);
+                model.scroll_chat_smooth(-1);
             } else if my >= chat_rect.y + chat_rect.height {
-                model.scroll_chat(2);
+                model.scroll_chat_smooth(1);
             }
             if let Some(pos) = mouse_to_virtual_chat_pos(model, mx, my) {
                 model.chat_sel_head = Some(pos);

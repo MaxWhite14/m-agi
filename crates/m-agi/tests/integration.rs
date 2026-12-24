@@ -1221,14 +1221,13 @@ fn idle_timeout_ctx_clamped_scroll_collapsible_chips_selection_and_turn_isolatio
         ),
     );
     assert!(ui.chat_mouse_dragging);
-    handle_mouse_event(
-        &mut ui,
-        mouse_ev(MouseEventKind::ScrollDown, chat_rect.x + 2, chat_rect.y + 1),
-    );
-    handle_mouse_event(
-        &mut ui,
-        mouse_ev(MouseEventKind::ScrollDown, chat_rect.x + 2, chat_rect.y + 1),
-    );
+    for _ in 0..6 {
+        handle_mouse_event(
+            &mut ui,
+            mouse_ev(MouseEventKind::ScrollDown, chat_rect.x + 2, chat_rect.y + 1),
+        );
+    }
+    while ui.tick_smooth_scroll() {}
     assert!(ui.chat_mouse_dragging);
     handle_mouse_event(
         &mut ui,
@@ -5160,4 +5159,68 @@ fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
     );
     assert_eq!(ui.settings_tab, SettingsTab::Map);
     assert_eq!(ui.nav_focus, NavFocus::Content);
+}
+
+#[test]
+fn smooth_120hz_chat_scroll_glides_and_clamps_without_overflow() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let bridge = LoadoutBridge::new(root.clone(), root);
+    let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+    let mut ui = UiModel::new(
+        ActiveScreen::Chat,
+        AppConfig::default_with_presets(),
+        Vec::new(),
+        state,
+    );
+    let sixty_lines = (1..=60)
+        .map(|i| format!("line_{i:02}: alpha beta gamma delta"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    ui.chat_log
+        .push(("M-AGI".into(), sixty_lines, m_agi::tui::theme::CYAN));
+    render_snapshot(&ui, 110, 24).expect("render 60-line chat");
+    let max_s = ui.chat_layout.borrow().max_scroll;
+    assert!(max_s >= 20, "expected max_s >= 20, got {max_s}");
+
+    ui.chat_scroll = 0;
+    ui.chat_follow_tail = false;
+    ui.sync_chat_scroll_targets();
+
+    ui.scroll_chat_smooth(12);
+    assert!(ui.is_smooth_scrolling());
+    assert!(
+        ui.chat_scroll > 0 && ui.chat_scroll < 12,
+        "expected immediate partial glide, got {}",
+        ui.chat_scroll
+    );
+
+    for _ in 0..30 {
+        if !ui.is_smooth_scrolling() {
+            break;
+        }
+        let _ = ui.tick_smooth_scroll();
+    }
+    assert!(
+        !ui.is_smooth_scrolling(),
+        "expected smooth scroll to settle"
+    );
+    assert_eq!(ui.chat_scroll, 12);
+    assert!(!ui.chat_follow_tail);
+
+    ui.scroll_chat_smooth(500);
+    for _ in 0..120 {
+        if !ui.is_smooth_scrolling() {
+            break;
+        }
+        let _ = ui.tick_smooth_scroll();
+    }
+    assert!(
+        !ui.is_smooth_scrolling(),
+        "expected clamped scroll to settle"
+    );
+    assert_eq!(ui.chat_scroll, max_s);
+    assert!(ui.chat_follow_tail);
 }

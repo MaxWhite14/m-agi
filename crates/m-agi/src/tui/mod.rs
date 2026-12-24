@@ -1481,51 +1481,75 @@ pub async fn run_tui(
         } else {
             evolve_anim_tick = Instant::now();
         }
+        let _ = model.tick_smooth_scroll();
         terminal
             .draw(|frame| draw_ui(frame, &model))
             .map_err(|e| format!("terminal draw: {e}"))?;
-        if event::poll(Duration::from_millis(16)).map_err(|e| format!("event poll: {e}"))? {
-            match event::read().map_err(|e| format!("event read: {e}"))? {
-                Event::Key(key) if key.kind != KeyEventKind::Release => {
-                    let was_modal = model.apply_modal.is_some();
-                    let was_evolve_anim = model.evolve_anim.is_some();
-                    if controller::handle_key_event(
-                        &mut model,
-                        &mut bridge,
-                        &memory,
-                        &mut ctx_engine,
-                        &mut rt,
-                        key,
-                    ) {
-                        return Ok(());
+        let poll_wait = if model.is_smooth_scrolling() {
+            Duration::from_millis(8)
+        } else {
+            Duration::from_millis(16)
+        };
+        if event::poll(poll_wait).map_err(|e| format!("event poll: {e}"))? {
+            let mut drained = 0usize;
+            loop {
+                let mut auth_handled = false;
+                match event::read().map_err(|e| format!("event read: {e}"))? {
+                    Event::Key(key) if key.kind != KeyEventKind::Release => {
+                        let was_modal = model.apply_modal.is_some();
+                        let was_evolve_anim = model.evolve_anim.is_some();
+                        if controller::handle_key_event(
+                            &mut model,
+                            &mut bridge,
+                            &memory,
+                            &mut ctx_engine,
+                            &mut rt,
+                            key,
+                        ) {
+                            return Ok(());
+                        }
+                        if let Some(auth) = model.pending_terminal_auth.take() {
+                            let res = run_suspended_terminal_auth(&auth);
+                            let _ = terminal.clear();
+                            model.providers = crate::provider::discover_providers(&model.config);
+                            spawn_live_model_sync(model.config.clone(), rt.bg_tx.clone());
+                            model.status_msg = match res {
+                                Ok(0) => format!("AUTH COMPLETE: {}", auth.provider_id),
+                                Ok(code) => {
+                                    format!("AUTH EXITED ({}) WITH CODE {code}", auth.provider_id)
+                                }
+                                Err(e) => format!("AUTH ERROR ({}): {e}", auth.provider_id),
+                            };
+                            auth_handled = true;
+                        }
+                        if !was_modal && model.apply_modal.is_some() {
+                            modal_tick = Instant::now();
+                        }
+                        if !was_evolve_anim && model.evolve_anim.is_some() {
+                            evolve_anim_tick = Instant::now();
+                        }
                     }
-                    if let Some(auth) = model.pending_terminal_auth.take() {
-                        let res = run_suspended_terminal_auth(&auth);
-                        let _ = terminal.clear();
-                        model.providers = crate::provider::discover_providers(&model.config);
-                        spawn_live_model_sync(model.config.clone(), rt.bg_tx.clone());
-                        model.status_msg = match res {
-                            Ok(0) => format!("AUTH COMPLETE: {}", auth.provider_id),
-                            Ok(code) => {
-                                format!("AUTH EXITED ({}) WITH CODE {code}", auth.provider_id)
-                            }
-                            Err(e) => format!("AUTH ERROR ({}): {e}", auth.provider_id),
-                        };
+                    Event::Mouse(mouse) => {
+                        controller::handle_mouse_event(&mut model, mouse);
+                        controller::drain_pending_screen_switch(&mut model, &bridge, &memory);
+                        controller::drain_pending_session_action(
+                            &mut model,
+                            &mut ctx_engine,
+                            &mut rt,
+                        );
                     }
-                    if !was_modal && model.apply_modal.is_some() {
-                        modal_tick = Instant::now();
-                    }
-                    if !was_evolve_anim && model.evolve_anim.is_some() {
-                        evolve_anim_tick = Instant::now();
-                    }
+                    Event::Paste(pasted) => controller::handle_paste_event(&mut model, &pasted),
+                    _ => {}
                 }
-                Event::Mouse(mouse) => {
-                    controller::handle_mouse_event(&mut model, mouse);
-                    controller::drain_pending_screen_switch(&mut model, &bridge, &memory);
-                    controller::drain_pending_session_action(&mut model, &mut ctx_engine, &mut rt);
+                if auth_handled {
+                    break;
                 }
-                Event::Paste(pasted) => controller::handle_paste_event(&mut model, &pasted),
-                _ => {}
+                drained += 1;
+                if drained >= 64
+                    || !event::poll(Duration::ZERO).map_err(|e| format!("event poll: {e}"))?
+                {
+                    break;
+                }
             }
         }
     }

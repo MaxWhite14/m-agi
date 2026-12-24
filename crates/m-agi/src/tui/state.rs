@@ -486,6 +486,9 @@ pub struct SessionSlot {
     pub next_image_idx: usize,
     pub next_paste_idx: usize,
     pub chat_scroll: u16,
+    pub chat_scroll_pos: f32,
+    pub chat_scroll_target: f32,
+    pub chat_scroll_animating: bool,
     pub chat_follow_tail: bool,
     pub streaming: bool,
     pub shell_running: bool,
@@ -521,6 +524,9 @@ impl SessionSlot {
             next_image_idx: 1,
             next_paste_idx: 1,
             chat_scroll: 0,
+            chat_scroll_pos: 0.0,
+            chat_scroll_target: 0.0,
+            chat_scroll_animating: false,
             chat_follow_tail: true,
             streaming: false,
             shell_running: false,
@@ -603,6 +609,9 @@ pub struct UiModel {
     pub next_image_idx: usize,
     pub next_paste_idx: usize,
     pub chat_scroll: u16,
+    pub chat_scroll_pos: f32,
+    pub chat_scroll_target: f32,
+    pub chat_scroll_animating: bool,
     pub chat_follow_tail: bool,
     pub chat_layout: RefCell<ChatLayoutCache>,
     pub chat_sel_anchor: Option<(usize, usize)>,
@@ -739,6 +748,9 @@ impl UiModel {
             next_image_idx: 1,
             next_paste_idx: 1,
             chat_scroll: 0,
+            chat_scroll_pos: 0.0,
+            chat_scroll_target: 0.0,
+            chat_scroll_animating: false,
             chat_follow_tail: true,
             chat_layout: RefCell::new(ChatLayoutCache::default()),
             chat_sel_anchor: None,
@@ -1061,7 +1073,77 @@ impl UiModel {
         };
         let next = (i32::from(cur) + delta).clamp(0, i32::from(max_s)) as u16;
         self.chat_scroll = next;
+        self.chat_scroll_pos = f32::from(next);
+        self.chat_scroll_target = f32::from(next);
+        self.chat_scroll_animating = false;
         self.chat_follow_tail = next >= max_s;
+    }
+
+    /// Synchronizes smooth-scroll state with `chat_scroll` after direct jumps or resets.
+    pub fn sync_chat_scroll_targets(&mut self) {
+        let pos = f32::from(self.chat_scroll);
+        self.chat_scroll_pos = pos;
+        self.chat_scroll_target = pos;
+        self.chat_scroll_animating = false;
+    }
+
+    /// Returns whether the chat smooth-scroll animation is currently active.
+    pub fn is_smooth_scrolling(&self) -> bool {
+        self.chat_scroll_animating
+    }
+
+    /// Starts or accumulates a smooth damped scroll of `1:CHAT` by `delta` visual lines.
+    pub fn scroll_chat_smooth(&mut self, delta: i32) {
+        let max_s = self.chat_layout.borrow().max_scroll;
+        let max_f = f32::from(max_s);
+        let cur = if self.chat_follow_tail {
+            max_s
+        } else {
+            self.chat_scroll.min(max_s)
+        };
+        if !self.chat_scroll_animating {
+            self.chat_scroll_pos = f32::from(cur);
+            self.chat_scroll_target = f32::from(cur);
+        }
+        self.chat_scroll_target = (self.chat_scroll_target + delta as f32).clamp(0.0, max_f);
+        if (self.chat_scroll_target - self.chat_scroll_pos).abs() <= 0.05 {
+            self.chat_scroll_pos = self.chat_scroll_target;
+            self.chat_scroll_animating = false;
+            let next = self.chat_scroll_pos.round().clamp(0.0, max_f) as u16;
+            self.chat_scroll = next;
+            self.chat_follow_tail = next >= max_s && self.chat_scroll_target >= max_f - 0.5;
+        } else {
+            self.chat_scroll_animating = true;
+            let _ = self.tick_smooth_scroll();
+        }
+    }
+
+    /// Advances the 120 Hz damped smooth-scroll animation by one tick; returns true if updated.
+    pub fn tick_smooth_scroll(&mut self) -> bool {
+        if !self.chat_scroll_animating {
+            return false;
+        }
+        let max_s = self.chat_layout.borrow().max_scroll;
+        let max_f = f32::from(max_s);
+        self.chat_scroll_pos = self.chat_scroll_pos.clamp(0.0, max_f);
+        self.chat_scroll_target = self.chat_scroll_target.clamp(0.0, max_f);
+        let diff = self.chat_scroll_target - self.chat_scroll_pos;
+        if diff.abs() <= 0.45 {
+            self.chat_scroll_pos = self.chat_scroll_target;
+            self.chat_scroll_animating = false;
+        } else {
+            let raw_step = diff * 0.28;
+            let mag = raw_step.abs().max(0.55).min(diff.abs());
+            self.chat_scroll_pos += mag.copysign(diff);
+            if (self.chat_scroll_target - self.chat_scroll_pos).abs() <= 0.45 {
+                self.chat_scroll_pos = self.chat_scroll_target;
+                self.chat_scroll_animating = false;
+            }
+        }
+        let next = self.chat_scroll_pos.round().clamp(0.0, max_f) as u16;
+        self.chat_scroll = next;
+        self.chat_follow_tail = next >= max_s && self.chat_scroll_target >= max_f - 0.5;
+        true
     }
 
     /// Returns the validated UTF-8 byte cursor in `input_buffer`, falling back to end on direct writes.
