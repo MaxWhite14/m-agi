@@ -559,6 +559,51 @@ fn clear_slot_live_progress(slot: &mut SessionSlot) {
     slot.plan_from_provider = false;
 }
 
+fn send_tool_finished_event(
+    bg: &mpsc::Sender<RuntimeBgEvent>,
+    session_uid: u64,
+    turn_seq: u64,
+    canonical_id: String,
+    name: String,
+    result: Result<String, String>,
+) {
+    let ev = RuntimeBgEvent::ToolFinished {
+        session_uid,
+        turn_seq,
+        canonical_id,
+        name,
+        result,
+    };
+    if let Err(mpsc::error::TrySendError::Full(ev)) = bg.try_send(ev) {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            let bg = bg.clone();
+            tokio::spawn(async move {
+                let _ = bg.send(ev).await;
+            });
+        }
+    }
+}
+
+fn parse_ask_session_args(arguments_json: &str) -> Result<(usize, String), String> {
+    let val: serde_json::Value = serde_json::from_str(arguments_json)
+        .map_err(|e| format!("ask_session invalid JSON args: {e}"))?;
+    let target = val
+        .get("session")
+        .and_then(|v| {
+            v.as_u64()
+                .map(|n| n as usize)
+                .or_else(|| v.as_str().and_then(controller::parse_session_ref))
+        })
+        .ok_or_else(|| "ask_session requires `session` (1..=9)".to_string())?;
+    let msg = val
+        .get("message")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "ask_session requires non-empty `message`".to_string())?;
+    Ok((target, msg.to_string()))
+}
+
 fn finish_stream(
     model: &mut UiModel,
     memory: &MemoryStore,
@@ -585,11 +630,14 @@ fn finish_stream(
             model.chat_thoughts.insert(chat_idx, a.thinking.clone());
         }
     }
+    let finished_text = a.text.clone();
+    let finished_uid = model.active_session_uid;
     record_finished_turn(ctx, a);
     clear_live_turn_progress(model);
     model.streaming = false;
     model.status_msg = "RESPONSE COMPLETE".into();
     controller::persist_active_session(model, ctx, memory);
+    controller::deliver_completed_peer_reply(model, memory, ctx, rt, finished_uid, &finished_text);
 }
 
 struct ShellTargetMut<'a> {
@@ -798,6 +846,21 @@ fn handle_active_chat_stream(
                 rt.turn_seq,
                 model.active_session_uid,
             );
+            if tname == "list_sessions" {
+                let summary = controller::format_open_sessions_summary(model, ctx);
+                send_tool_finished_event(&bg, suid, tseq, canon, tname, Ok(summary));
+                return;
+            }
+            if tname == "ask_session" {
+                let result = match parse_ask_session_args(&args) {
+                    Ok((target, msg)) => controller::dispatch_message_to_peer_session(
+                        model, memory, ctx, rt, target, &msg, 0, 1,
+                    ),
+                    Err(e) => Err(e),
+                };
+                send_tool_finished_event(&bg, suid, tseq, canon, tname, result);
+                return;
+            }
             tokio::spawn(async move {
                 let n = tname.clone();
                 let result = tokio::task::spawn_blocking(move || {
@@ -826,6 +889,9 @@ fn handle_active_chat_stream(
                 ab.abort();
             }
             rt.turn_seq = rt.turn_seq.wrapping_add(1);
+            model
+                .pending_relays
+                .retain(|r| r.target_uid != model.active_session_uid);
             let _ = memory.record_failure_signal("stream", &e);
             evolve_ctrl::refresh_evolve_state(model, memory);
             let a = std::mem::take(&mut rt.accum);
@@ -956,7 +1022,23 @@ pub fn handle_bg_event(
                 model.sessions.iter_mut().find(|s| s.uid == session_uid),
                 model.parked_runtimes.get_mut(&session_uid),
             ) {
+                let is_active_turn = turn_seq == prt.turn_seq && slot.streaming;
+                let completed_reply = (is_active_turn && matches!(event, StreamEvent::Done))
+                    .then(|| prt.accum.text.clone());
+                let errored = is_active_turn && matches!(event, StreamEvent::Error(_));
                 handle_parked_chat_stream(slot, prt, turn_seq, event);
+                if errored {
+                    model.pending_relays.retain(|r| r.target_uid != session_uid);
+                } else if let Some(reply_text) = completed_reply {
+                    controller::deliver_completed_peer_reply(
+                        model,
+                        memory,
+                        ctx,
+                        rt,
+                        session_uid,
+                        &reply_text,
+                    );
+                }
             }
         }
         RuntimeBgEvent::Shell { session_uid, event } => {

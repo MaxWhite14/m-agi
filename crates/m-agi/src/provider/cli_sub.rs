@@ -250,29 +250,22 @@ pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<Strea
             let su = &val["step_update"];
             match su["step_type"].as_str().unwrap_or("") {
                 "agent_response" => {
-                    if let Some(thought) = first_non_empty(su, &["thought_delta", "thinking_delta"])
-                    {
-                        ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
-                    }
-                    if let Some(delta) = su["text_delta"].as_str().filter(|s| !s.is_empty()) {
-                        *saw_text_delta = true;
-                        ev.push(StreamEvent::TextDelta(delta.to_string()));
-                    }
-                }
-                "thought" | "thinking" | "reasoning" => {
                     if let Some(thought) = first_non_empty(
                         su,
                         &[
                             "thought_delta",
                             "thinking_delta",
                             "reasoning_delta",
-                            "text_delta",
                             "thought",
                             "thinking",
-                            "text",
+                            "reasoning",
                         ],
                     ) {
                         ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+                    }
+                    if let Some(delta) = su["text_delta"].as_str().filter(|s| !s.is_empty()) {
+                        *saw_text_delta = true;
+                        ev.push(StreamEvent::TextDelta(delta.to_string()));
                     }
                 }
                 "tool" => {
@@ -287,7 +280,26 @@ pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<Strea
                         }
                     }
                 }
-                _ => {}
+                other => {
+                    let st = other.to_ascii_lowercase();
+                    if st.contains("thought") || st.contains("think") || st.contains("reason") {
+                        if let Some(thought) = first_non_empty(
+                            su,
+                            &[
+                                "thought_delta",
+                                "thinking_delta",
+                                "reasoning_delta",
+                                "text_delta",
+                                "thought",
+                                "thinking",
+                                "reasoning",
+                                "text",
+                            ],
+                        ) {
+                            ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+                        }
+                    }
+                }
             }
         }
         "result" => {
@@ -303,8 +315,13 @@ pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<Strea
                         status
                     });
                 ev.push(StreamEvent::Error(msg.to_string()));
-            } else if !*saw_text_delta {
-                emit_str(&mut ev, &res["response"], StreamEvent::TextDelta);
+            } else {
+                if let Some(thought) = first_non_empty(res, &["thought", "thinking", "reasoning"]) {
+                    ev.push(StreamEvent::ThinkingDelta(thought.to_string()));
+                }
+                if !*saw_text_delta {
+                    emit_str(&mut ev, &res["response"], StreamEvent::TextDelta);
+                }
             }
             push_usage(&mut ev, &res["usage"], false);
         }
@@ -1400,6 +1417,43 @@ mod tests {
         assert_eq!(
             codex_item,
             [StreamEvent::ThinkingDelta("more thought".into())]
+        );
+
+        let mut saw_planner = false;
+        let planner = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"planner_thought","text":"analyzing plan"}}"#,
+            &mut saw_planner,
+        );
+        assert_eq!(
+            planner,
+            [StreamEvent::ThinkingDelta("analyzing plan".into())]
+        );
+        assert!(!saw_planner);
+
+        let agent_reasoning = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"agent_response","reasoning":"quietly","text_delta":"hi"}}"#,
+            &mut saw_planner,
+        );
+        assert_eq!(
+            agent_reasoning,
+            [
+                StreamEvent::ThinkingDelta("quietly".into()),
+                StreamEvent::TextDelta("hi".into()),
+            ]
+        );
+        assert!(saw_planner);
+
+        let mut saw_res = false;
+        let res_thought = parse_agy_stream_line(
+            r#"{"event":"result","result":{"status":"SUCCESS","thought":"summary thought","response":"done"}}"#,
+            &mut saw_res,
+        );
+        assert_eq!(
+            res_thought,
+            [
+                StreamEvent::ThinkingDelta("summary thought".into()),
+                StreamEvent::TextDelta("done".into()),
+            ]
         );
     }
 }

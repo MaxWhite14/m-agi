@@ -363,7 +363,8 @@ fn should_enable_glm_thinking(profile: &ProviderProfile) -> bool {
 }
 
 fn should_enable_gemini_thoughts(model: &str) -> bool {
-    let m = model.trim().to_ascii_lowercase();
+    let lower = model.trim().to_ascii_lowercase();
+    let m = lower.strip_prefix("models/").unwrap_or(&lower);
     if ["image", "live", "lyria", "embedding", "tts", "translate"]
         .iter()
         .any(|kw| m.contains(kw))
@@ -376,6 +377,55 @@ fn should_enable_gemini_thoughts(model: &str) -> bool {
         || m.starts_with("gemini-helium")
         || m.starts_with("gemini-pro-latest")
         || m.starts_with("gemini-flash-latest")
+        || m.starts_with("gemini-exp")
+        || m.contains("thinking")
+}
+
+fn with_session_tools(mut tools_val: Value, openai: bool) -> Value {
+    let extra = [
+        (
+            "list_sessions",
+            "List open m-agi chat session tabs (#1..#N) with their titles, active models, and turn counts.",
+            json!({"type": "object", "properties": {}}),
+        ),
+        (
+            "ask_session",
+            "Ask the model in another open session tab and return its reply (bounded hop depth).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "session": {
+                        "type": "integer",
+                        "description": "1-based session tab number (e.g. 2 for #2)"
+                    },
+                    "message": {
+                        "type": "string",
+                        "description": "Question or task to send to the model in the target session"
+                    }
+                },
+                "required": ["session", "message"]
+            }),
+        ),
+    ];
+    if let Some(arr) = tools_val.as_array_mut() {
+        for (name, desc, schema) in extra {
+            let exists = arr.iter().any(|item| {
+                if openai {
+                    item["function"]["name"].as_str() == Some(name)
+                } else {
+                    item["name"].as_str() == Some(name)
+                }
+            });
+            if !exists {
+                arr.push(if openai {
+                    json!({"type": "function", "function": {"name": name, "description": desc, "parameters": schema}})
+                } else {
+                    json!({"name": name, "description": desc, "input_schema": schema})
+                });
+            }
+        }
+    }
+    tools_val
 }
 
 fn build_body(
@@ -433,7 +483,7 @@ fn build_body(
             b["thinking"] = json!({"type": "enabled"});
         }
         if tools {
-            b["tools"] = openai_tool_schemas();
+            b["tools"] = with_session_tools(openai_tool_schemas(), true);
         }
         return b;
     }
@@ -482,7 +532,7 @@ fn build_body(
         let mut b =
             json!({"model":p.model,"max_tokens":4096,"stream":true,"system":sys,"messages":msgs});
         if tools {
-            b["tools"] = anthropic_tool_schemas();
+            b["tools"] = with_session_tools(anthropic_tool_schemas(), false);
         }
         return b;
     }
@@ -857,6 +907,78 @@ mod tests {
             false,
         );
         assert!(bgimg.get("generationConfig").is_none());
+
+        gem.model = "models/gemini-2.5-pro".into();
+        let bg_prefixed = build_body(
+            HttpWireFormat::GeminiGenerateContent,
+            &gem,
+            "sys",
+            None,
+            &[],
+            false,
+        );
+        assert_eq!(
+            bg_prefixed["generationConfig"]["thinkingConfig"]["includeThoughts"],
+            json!(true)
+        );
+
+        gem.model = "gemini-2.0-flash-thinking-exp".into();
+        let bg_thinking = build_body(
+            HttpWireFormat::GeminiGenerateContent,
+            &gem,
+            "sys",
+            None,
+            &[],
+            false,
+        );
+        assert_eq!(
+            bg_thinking["generationConfig"]["thinkingConfig"]["includeThoughts"],
+            json!(true)
+        );
+
+        let oa_tools = build_body(
+            HttpWireFormat::OpenAiCompat,
+            &openai,
+            "sys",
+            None,
+            &[],
+            true,
+        );
+        let oa_arr = oa_tools["tools"].as_array().expect("openai tools array");
+        assert!(oa_arr
+            .iter()
+            .any(|t| t["function"]["name"] == "list_sessions"));
+        let oa_ask = oa_arr
+            .iter()
+            .find(|t| t["function"]["name"] == "ask_session")
+            .expect("openai ask_session");
+        assert_eq!(
+            oa_ask["function"]["parameters"]["required"],
+            json!(["session", "message"])
+        );
+
+        let mut ant = cfg.provider("anthropic").expect("anthropic").clone();
+        ant.model = "claude-sonnet-4-5".into();
+        let ant_tools = build_body(
+            HttpWireFormat::AnthropicMessages,
+            &ant,
+            "sys",
+            None,
+            &[],
+            true,
+        );
+        let ant_arr = ant_tools["tools"]
+            .as_array()
+            .expect("anthropic tools array");
+        assert!(ant_arr.iter().any(|t| t["name"] == "list_sessions"));
+        let ant_ask = ant_arr
+            .iter()
+            .find(|t| t["name"] == "ask_session")
+            .expect("anthropic ask_session");
+        assert_eq!(
+            ant_ask["input_schema"]["required"],
+            json!(["session", "message"])
+        );
     }
 
     #[test]

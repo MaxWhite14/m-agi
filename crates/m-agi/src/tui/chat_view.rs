@@ -564,17 +564,17 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
     }
     tel_spans.extend([
         Span::styled(
-            format!("T1:{}", model.masked_count),
+            format!("Скрыто:{}", model.masked_count),
             Style::default().fg(gold),
         ),
         Span::styled(" · ", Style::default().fg(steel)),
         Span::styled(
-            format!("T2:{frozen_tok} tok"),
+            format!("Кэш:{frozen_tok} tok"),
             Style::default().fg(neon_green),
         ),
         Span::styled(" · ", Style::default().fg(steel)),
         Span::styled(
-            format!("T3:{}", model.compacted_count),
+            format!("Сжато:{}", model.compacted_count),
             Style::default().fg(cyan),
         ),
         Span::styled(" | ", Style::default().fg(steel)),

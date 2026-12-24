@@ -475,6 +475,17 @@ pub enum SessionBarHit {
     CloseActive,
 }
 
+/// Active inter-session reply route delivering a peer session's response back to its caller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRelayRoute {
+    pub target_uid: u64,
+    pub caller_uid: u64,
+    pub caller_idx_1based: usize,
+    pub target_idx_1based: usize,
+    pub remaining_rounds: u8,
+    pub hop_depth: u8,
+}
+
 /// Generates a persistent session identifier scoped by Unix timestamp and slot UID.
 pub fn new_session_persist_id(uid: u64) -> String {
     let secs = SystemTime::now()
@@ -694,6 +705,7 @@ pub struct UiModel {
     pub next_session_uid: u64,
     pub parked_runtimes: std::collections::BTreeMap<u64, super::ParkedSessionRuntime>,
     pub pending_session_action: Option<SessionBarHit>,
+    pub pending_relays: Vec<SessionRelayRoute>,
     pub council_task: String,
     pub council_cols: [CouncilColumnView; 3],
     pub council_verdict: String,
@@ -837,6 +849,7 @@ impl UiModel {
             next_session_uid: 2,
             parked_runtimes: std::collections::BTreeMap::new(),
             pending_session_action: None,
+            pending_relays: Vec::new(),
             council_task: String::new(),
             council_cols,
             council_verdict: String::new(),
@@ -1449,19 +1462,28 @@ pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
         steel,
         ..
     } = theme::palette();
-    let ceil = model.bridge_state.budget.soft_ceiling.max(1);
+    let (ctx_used, ctx_limit) = match model.screen {
+        ActiveScreen::Chat | ActiveScreen::Council => (
+            model.context_tokens,
+            model
+                .effective_chat_provider()
+                .map_or(128_000, |p| p.context_window)
+                .max(1),
+        ),
+        ActiveScreen::Settings
+        | ActiveScreen::ExpHarness
+        | ActiveScreen::Guide
+        | ActiveScreen::Evolve => (
+            model.bridge_state.budget.total_startup_tokens,
+            model.bridge_state.budget.soft_ceiling.max(1),
+        ),
+    };
     let preset = &model.bridge_state.loadout.preset;
     let shell_chrome = model.screen == ActiveScreen::Chat && model.is_shell_mode();
     let title = if shell_chrome {
-        format!(
-            " M-AGI // $ SHELL // LOADOUT <{preset}> CONTEXT: {}/{ceil} ",
-            model.context_tokens
-        )
+        format!(" M-AGI // $ SHELL // LOADOUT <{preset}> CONTEXT: {ctx_used} / {ctx_limit} tok ")
     } else {
-        format!(
-            " M-AGI // LOADOUT <{preset}> CONTEXT: {}/{ceil} ",
-            model.context_tokens
-        )
+        format!(" M-AGI // LOADOUT <{preset}> CONTEXT: {ctx_used} / {ctx_limit} tok ")
     };
     let outer_border_color = if shell_chrome { neon_green } else { amber };
     let outer = theme::thick_block(title, outer_border_color);

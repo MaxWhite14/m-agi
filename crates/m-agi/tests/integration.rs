@@ -421,6 +421,7 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
             .expect("gemini")
             .clone();
         p.cli_binary = Some("/bin/sh".into());
+        p.cli_protocol = Some(m_agi::CliProtocol::PlainCli);
         p.cli_args = vec!["-c".into(), script.into()];
         p
     };
@@ -482,9 +483,9 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
             && !chat_bang.contains("! NEXT-GEN -> F5")
             && chat_bang.contains("Model: agy · pro")
             && chat_bang.contains("CHAT // agy · pro")
-            && chat_bang.contains("T1:")
-            && chat_bang.contains("T2:")
-            && chat_bang.contains("T3:")
+            && chat_bang.contains("Скрыто:")
+            && chat_bang.contains("Кэш:")
+            && chat_bang.contains("Сжато:")
             && chat_bang.contains("Tokens:")
             && chat_bang.contains("Auto-compact:")
             && !chat_bang.contains("Commands:")
@@ -641,6 +642,7 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
                     .map(|p| {
                         let mut c = p.clone();
                         c.cli_binary = Some("/bin/sh".into());
+                        c.cli_protocol = Some(m_agi::CliProtocol::PlainCli);
                         c.cli_args = vec![
                             "-c".into(),
                             "cat >/dev/null; printf 'OK.\\nVERDICT: ACCEPT\\n'".into(),
@@ -653,6 +655,7 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
                     .map(|p| {
                         let mut c = p.clone();
                         c.cli_binary = Some("/bin/sh".into());
+                        c.cli_protocol = Some(m_agi::CliProtocol::PlainCli);
                         c.cli_args = vec![
                             "-c".into(),
                             "cat >/dev/null; printf 'OK.\\nVERDICT: ACCEPT\\n'".into(),
@@ -665,6 +668,7 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
                     .map(|p| {
                         let mut c = p.clone();
                         c.cli_binary = Some("/bin/sh".into());
+                        c.cli_protocol = Some(m_agi::CliProtocol::PlainCli);
                         c.cli_args = vec![
                             "-c".into(),
                             "cat >/dev/null; printf 'OK.\\nVERDICT: ACCEPT\\n'".into(),
@@ -2916,10 +2920,10 @@ fn input_border_embeds_telemetry_and_streaming_shows_rotating_contextual_tips() 
     let border_line = snap.lines().nth(border_y).expect("INPUT top border");
     assert!(
         border_line.trim_start_matches('┃').starts_with('┏')
-            && border_line.contains("T1:")
-            && border_line.contains("T2:")
+            && border_line.contains("Скрыто:")
+            && border_line.contains("Кэш:")
             && border_line.contains(" tok")
-            && border_line.contains("T3:")
+            && border_line.contains("Сжато:")
             && border_line.contains("Tokens:")
             && border_line.contains("Auto-compact:")
             && border_line.contains(" %")
@@ -2951,7 +2955,7 @@ fn input_border_embeds_telemetry_and_streaming_shows_rotating_contextual_tips() 
         .expect("shell INPUT top border");
     assert!(
         shell_border_line.contains("$ SHELL MODE")
-            && shell_border_line.contains("T1:")
+            && shell_border_line.contains("Скрыто:")
             && shell_border_line.contains("Model:"),
         "missing $ SHELL MODE or telemetry in shell INPUT border:\n{shell_border_line}\nfull:\n{shell_snap}"
     );
@@ -3117,6 +3121,7 @@ async fn evolve_folders_apply_reverse_modals_colors_and_deferred_move_on_exit() 
             .expect("gemini")
             .clone();
         p.cli_binary = Some("/bin/sh".into());
+        p.cli_protocol = Some(m_agi::CliProtocol::PlainCli);
         p.cli_args = vec!["-c".into(), script.into()];
         p
     };
@@ -5334,4 +5339,164 @@ fn chat_session_autosave_and_resume_picker_restores_context_and_model() {
         Some("deep chain")
     );
     assert_eq!(ui2.active_session_model.as_deref(), Some("claude@sonnet"));
+}
+
+#[test]
+fn hud_shows_real_model_context_window_and_clear_telemetry_labels() {
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let bridge = LoadoutBridge::new(kit_root.clone(), kit_root);
+    let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+    let cfg = AppConfig::default_with_presets();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let chat_snap = render_snapshot(&ui, 118, 28).expect("render chat hud snapshot");
+    assert!(
+        chat_snap.contains("CONTEXT: ")
+            && chat_snap.contains("/ 1000000 tok")
+            && !chat_snap.contains("/12000")
+            && !chat_snap.contains("/ 12000")
+            && chat_snap.contains("Скрыто:")
+            && chat_snap.contains("Кэш:")
+            && chat_snap.contains("Сжато:"),
+        "expected real model context window and Russian telemetry labels in chat HUD:\n{chat_snap}"
+    );
+
+    ui.screen = ActiveScreen::Settings;
+    let settings_snap = render_snapshot(&ui, 118, 28).expect("render settings hud snapshot");
+    assert!(
+        settings_snap.contains("/ 12000 tok"),
+        "expected startup soft ceiling in settings HUD:\n{settings_snap}"
+    );
+}
+
+#[test]
+fn inter_session_share_reply_delivery_and_loop_guards() {
+    use m_agi::tui::controller::{
+        deliver_completed_peer_reply, dispatch_message_to_peer_session,
+        format_open_sessions_summary, share_last_reply_to_peer_session, MAX_SESSION_HOPS,
+    };
+    use m_agi::tui::state::{SessionAttention, SessionRelayRoute};
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    struct DirCleanup(std::path::PathBuf);
+    impl Drop for DirCleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_inter_session_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = DirCleanup(ws.clone());
+
+    let bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-1", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let mut ui = UiModel::new(
+        ActiveScreen::Chat,
+        AppConfig::default_with_presets(),
+        Vec::new(),
+        state,
+    );
+
+    ctx.push_turn(MessageRole::User, "Проверь diff", None);
+    ctx.push_turn(
+        MessageRole::Assistant,
+        "diff looks clean",
+        Some("pro".into()),
+    );
+
+    let share_res = share_last_reply_to_peer_session(&mut ui, &ctx, 2, "проверь");
+    assert!(share_res.is_ok(), "share failed: {share_res:?}");
+    assert_eq!(ui.sessions.len(), 2);
+    assert_eq!(ui.sessions[1].attention, SessionAttention::ReplyReady);
+    let peer_uid = ui.sessions[1].uid;
+    let parked_peer = ui
+        .parked_runtimes
+        .get(&peer_uid)
+        .expect("peer session runtime parked");
+    assert!(
+        parked_peer
+            .ctx
+            .turns
+            .iter()
+            .any(|t| t.content.contains("diff looks clean")),
+        "expected shared reply in peer session context: {:?}",
+        parked_peer.ctx.turns
+    );
+
+    let summary = format_open_sessions_summary(&ui, &ctx);
+    assert!(
+        summary.contains("#1") && summary.contains("#2"),
+        "expected open sessions summary to list #1 and #2:\n{summary}"
+    );
+
+    let self_err =
+        dispatch_message_to_peer_session(&mut ui, &mem, &mut ctx, &mut rt, 1, "ping", 0, 1);
+    assert!(self_err.is_err(), "cannot send message to self");
+
+    let hop_err = dispatch_message_to_peer_session(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        2,
+        "ping",
+        0,
+        MAX_SESSION_HOPS + 1,
+    );
+    assert!(hop_err.is_err(), "hop limit guard must reject excess hops");
+
+    ui.pending_relays.push(SessionRelayRoute {
+        target_uid: peer_uid,
+        caller_uid: ui.active_session_uid,
+        caller_idx_1based: 1,
+        target_idx_1based: 2,
+        remaining_rounds: 0,
+        hop_depth: 1,
+    });
+    deliver_completed_peer_reply(&mut ui, &mem, &mut ctx, &mut rt, peer_uid, "LGTM от #2");
+
+    assert!(ui.pending_relays.is_empty());
+    assert!(
+        ui.chat_log
+            .iter()
+            .any(|(s, b, _)| s.contains("[ОТВЕТ #2 → #1]") || b.contains("[ОТВЕТ #2 → #1]")),
+        "expected relay header in chat_log: {:?}",
+        ui.chat_log
+    );
+    assert!(
+        ui.chat_log
+            .iter()
+            .any(|(s, b, _)| s.contains("LGTM от #2") || b.contains("LGTM от #2")),
+        "expected peer reply in chat_log: {:?}",
+        ui.chat_log
+    );
+    assert!(
+        ctx.turns.iter().any(|t| t.content.contains("LGTM от #2")),
+        "expected peer reply injected into caller context: {:?}",
+        ctx.turns
+    );
 }

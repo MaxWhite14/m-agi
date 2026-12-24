@@ -266,10 +266,11 @@ pub fn apply_model_to_profile(profile: &mut ProviderProfile, model: &str) {
             .collect();
         }
         "gemini" => {
-            profile.cli_args = ["-m", model, "-p", "{prompt}"]
-                .into_iter()
-                .map(String::from)
-                .collect();
+            profile.cli_args = if model.trim().is_empty() {
+                vec!["--acp".into()]
+            } else {
+                vec!["-m".into(), model.into(), "--acp".into()]
+            };
         }
         "kimi" | "qwen" => {
             profile.cli_args = if model.is_empty() {
@@ -392,8 +393,8 @@ impl AppConfig {
                 "gemini",
                 "Gemini CLI",
                 "gemini",
-                &[],
-                CliProtocol::PlainCli,
+                &["--acp"],
+                CliProtocol::AcpStdio,
                 (
                     "gemini-2.5-pro",
                     &[
@@ -725,6 +726,28 @@ impl AppConfig {
                     }
                     if matches!(p.cli_protocol, None | Some(CliProtocol::PlainCli)) {
                         p.cli_protocol = Some(CliProtocol::ZcodeStreamJson);
+                    }
+                }
+                "gemini" => {
+                    let needs_upgrade =
+                        matches!(p.cli_protocol, None | Some(CliProtocol::PlainCli))
+                            || p.cli_args.is_empty()
+                            || p.cli_args.iter().any(|a| a == "-p" || a == "{prompt}");
+                    if needs_upgrade {
+                        let legacy_model = p
+                            .cli_args
+                            .windows(2)
+                            .find_map(|w| {
+                                (w[0] == "-m" || w[0] == "--model")
+                                    .then(|| w[1].trim())
+                                    .filter(|m| !m.is_empty())
+                            })
+                            .map(str::to_string);
+                        p.cli_args = match legacy_model {
+                            Some(m) => vec!["-m".into(), m, "--acp".into()],
+                            None => vec!["--acp".into()],
+                        };
+                        p.cli_protocol = Some(CliProtocol::AcpStdio);
                     }
                 }
                 _ => {}
@@ -1843,5 +1866,46 @@ context_window = 1000000
         for id in ["kimi", "qwen", "kimi-api", "qwen-api"] {
             assert!(cfg.provider(id).is_some(), "missing backfilled preset {id}");
         }
+    }
+
+    #[test]
+    fn gemini_defaults_to_acp_and_upgrades_from_legacy_plain_cli() {
+        let mut cfg = AppConfig::default_with_presets();
+        let gemini = cfg.provider("gemini").expect("gemini preset");
+        assert_eq!(gemini.cli_protocol, Some(CliProtocol::AcpStdio));
+        assert_eq!(gemini.cli_args, ["--acp"]);
+
+        assert!(cfg.select_provider_model("gemini", "gemini-2.5-flash"));
+        assert_eq!(
+            cfg.provider("gemini").expect("gemini").cli_args,
+            ["-m", "gemini-2.5-flash", "--acp"]
+        );
+
+        let mut empty_gem = cfg.provider("gemini").expect("gemini").clone();
+        apply_model_to_profile(&mut empty_gem, "   ");
+        assert_eq!(empty_gem.cli_args, ["--acp"]);
+
+        // Legacy bare PlainCli entry upgrades to AcpStdio + ["--acp"].
+        if let Some(p) = cfg.providers.iter_mut().find(|p| p.id == "gemini") {
+            p.cli_protocol = Some(CliProtocol::PlainCli);
+            p.cli_args.clear();
+        }
+        cfg.upgrade_legacy_presets();
+        let upgraded = cfg.provider("gemini").expect("gemini");
+        assert_eq!(upgraded.cli_protocol, Some(CliProtocol::AcpStdio));
+        assert_eq!(upgraded.cli_args, ["--acp"]);
+
+        // Legacy `-m <model> -p {prompt}` entry preserves `-m <model>`.
+        if let Some(p) = cfg.providers.iter_mut().find(|p| p.id == "gemini") {
+            p.cli_protocol = None;
+            p.cli_args = ["-m", "gemini-2.5-pro", "-p", "{prompt}"]
+                .into_iter()
+                .map(String::from)
+                .collect();
+        }
+        cfg.upgrade_legacy_presets();
+        let upgraded_model = cfg.provider("gemini").expect("gemini");
+        assert_eq!(upgraded_model.cli_protocol, Some(CliProtocol::AcpStdio));
+        assert_eq!(upgraded_model.cli_args, ["-m", "gemini-2.5-pro", "--acp"]);
     }
 }

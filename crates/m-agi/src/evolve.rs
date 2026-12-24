@@ -1056,6 +1056,7 @@ mod tests {
             .expect("gemini")
             .clone();
         p.cli_binary = Some("/bin/sh".into());
+        p.cli_protocol = Some(crate::CliProtocol::PlainCli);
         p.cli_args = vec!["-c".into(), script.into()];
         p
     }

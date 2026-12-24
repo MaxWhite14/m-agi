@@ -376,6 +376,7 @@ mod tests {
                 .expect("gemini")
                 .clone();
             p.cli_binary = Some("/bin/sh".into());
+            p.cli_protocol = Some(crate::CliProtocol::PlainCli);
             let cmd = format!("cat >/dev/null; printf 'ok\\nVERDICT: {v}\\n'");
             p.cli_args = vec!["-c".into(), cmd];
             p

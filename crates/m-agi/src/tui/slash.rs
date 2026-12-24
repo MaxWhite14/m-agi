@@ -110,6 +110,30 @@ pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
         false,
     ),
     (
+        "/ask",
+        "#<N> <запрос>",
+        "Спросить модель в сессии #N и вернуть её ответ сюда",
+        true,
+    ),
+    (
+        "/send",
+        "#<N> <сообщение>",
+        "Алиас /ask: отправить сообщение в сессию #N",
+        true,
+    ),
+    (
+        "/share",
+        "#<N> [заметка]",
+        "Передать последний ответ в контекст сессии #N",
+        true,
+    ),
+    (
+        "/relay",
+        "#<N> [раунды] <тема>",
+        "Запустить диалог между текущей сессией и #N (1..4 раунда)",
+        true,
+    ),
+    (
         "/clear",
         "",
         "Очистить историю сообщений текущего экрана чата",
@@ -385,7 +409,7 @@ mod tests {
     #[test]
     fn root_slash_and_prefixes_match() {
         let all = match_slash_suggestions("/", &[]);
-        assert_eq!(all.len(), 23);
+        assert_eq!(all.len(), 27);
         assert_eq!(all[0].display_cmd, "/model");
         assert_eq!(all[3].display_cmd, "/evolve");
         assert_eq!(all[4].display_cmd, "/harness");
@@ -397,11 +421,16 @@ mod tests {
         assert_eq!(all[10].display_cmd, "/image");
         assert_eq!(all[11].display_cmd, "/copy");
         assert_eq!(all[16].display_cmd, "/resume");
-        assert_eq!(all[18].display_cmd, "/new");
-        assert_eq!(all[19].display_cmd, "/close");
-        assert_eq!(all[20].display_cmd, "/map");
-        assert_eq!(all[21].display_cmd, "/update");
-        assert_eq!(all[22].display_cmd, "/quit");
+        assert_eq!(all[17].display_cmd, "/ask");
+        assert_eq!(all[18].display_cmd, "/send");
+        assert_eq!(all[19].display_cmd, "/share");
+        assert_eq!(all[20].display_cmd, "/relay");
+        assert_eq!(all[21].display_cmd, "/clear");
+        assert_eq!(all[22].display_cmd, "/new");
+        assert_eq!(all[23].display_cmd, "/close");
+        assert_eq!(all[24].display_cmd, "/map");
+        assert_eq!(all[25].display_cmd, "/update");
+        assert_eq!(all[26].display_cmd, "/quit");
 
         let au = match_slash_suggestions("/au", &[]);
         assert_eq!(au.len(), 1);
@@ -412,11 +441,17 @@ mod tests {
         assert_eq!(st.len(), 1);
         assert_eq!(st[0].display_cmd, "/settings");
 
-        let sh = match_slash_suggestions("/sh", &[]);
-        assert_eq!(sh.len(), 1);
-        assert_eq!(sh[0].display_cmd, "/shortcuts");
+        let sh_cmds: Vec<_> = match_slash_suggestions("/sh", &[])
+            .into_iter()
+            .map(|s| s.display_cmd)
+            .collect();
+        assert_eq!(sh_cmds, vec!["/shortcuts", "/share"]);
+
+        let sho = match_slash_suggestions("/sho", &[]);
+        assert_eq!(sho.len(), 1);
+        assert_eq!(sho[0].display_cmd, "/shortcuts");
         assert_eq!(
-            apply_tab_autocomplete("/sh", 0, &[]),
+            apply_tab_autocomplete("/sho", 0, &[]),
             Some("/shortcuts".into())
         );
 
@@ -573,6 +608,49 @@ mod tests {
         assert_eq!(
             apply_tab_autocomplete("/res", 0, &[]),
             Some("/resume".into())
+        );
+    }
+
+    #[test]
+    fn inter_session_slash_commands_autocomplete() {
+        let ask = match_slash_suggestions("/as", &[]);
+        assert_eq!(ask.len(), 1);
+        assert_eq!(ask[0].display_cmd, "/ask");
+        assert_eq!(ask[0].replacement, "/ask ");
+        assert_eq!(ask[0].args_hint, "#<N> <запрос>");
+        assert!(ask[0].expects_arg);
+        assert_eq!(apply_tab_autocomplete("/as", 0, &[]), Some("/ask ".into()));
+
+        let send = match_slash_suggestions("/sen", &[]);
+        assert_eq!(send.len(), 1);
+        assert_eq!(send[0].display_cmd, "/send");
+        assert_eq!(send[0].replacement, "/send ");
+        assert!(send[0].expects_arg);
+        assert_eq!(
+            apply_tab_autocomplete("/sen", 0, &[]),
+            Some("/send ".into())
+        );
+
+        let share = match_slash_suggestions("/sha", &[]);
+        assert_eq!(share.len(), 1);
+        assert_eq!(share[0].display_cmd, "/share");
+        assert_eq!(share[0].replacement, "/share ");
+        assert_eq!(share[0].args_hint, "#<N> [заметка]");
+        assert!(share[0].expects_arg);
+        assert_eq!(
+            apply_tab_autocomplete("/sha", 0, &[]),
+            Some("/share ".into())
+        );
+
+        let relay = match_slash_suggestions("/rel", &[]);
+        assert_eq!(relay.len(), 1);
+        assert_eq!(relay[0].display_cmd, "/relay");
+        assert_eq!(relay[0].replacement, "/relay ");
+        assert_eq!(relay[0].args_hint, "#<N> [раунды] <тема>");
+        assert!(relay[0].expects_arg);
+        assert_eq!(
+            apply_tab_autocomplete("/rel", 0, &[]),
+            Some("/relay ".into())
         );
     }
 }

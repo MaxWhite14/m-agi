@@ -25,7 +25,8 @@ use super::shortcuts::{ChatAction, MatchOutcome, RecordStep, ShortcutBinding, Sh
 use super::state::{
     ActiveScreen, ApiKeyInputModal, ApplyModalState, ApplySource, BaseUrlInputModal, CoreFolder,
     ExpHarnessTab, ModelsNav, NavFocus, PathPickerState, PendingTerminalAuth, ResumePickerState,
-    SessionAttention, SessionBarHit, SessionSlot, SettingsTab, UiModel, MAX_CHAT_SESSIONS,
+    SessionAttention, SessionBarHit, SessionRelayRoute, SessionSlot, SettingsTab, UiModel,
+    MAX_CHAT_SESSIONS,
 };
 use super::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN, STEEL};
 use super::{ParkedSessionRuntime, RuntimeBgEvent, RuntimeState, TurnAccum};
@@ -867,6 +868,503 @@ pub fn close_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &m
     close_active_session_with_memory(model, ctx, rt, None);
 }
 
+/// Maximum number of inter-session relay hops allowed per dispatch chain.
+pub const MAX_SESSION_HOPS: u8 = 2;
+
+/// Parses a 1-based session reference (`#2` or `2`) within `1..=MAX_CHAT_SESSIONS`.
+pub fn parse_session_ref(token: &str) -> Option<usize> {
+    let trimmed = token.trim();
+    let num_str = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    let n = num_str.parse::<usize>().ok()?;
+    (1..=MAX_CHAT_SESSIONS).contains(&n).then_some(n)
+}
+
+/// Formats a readable summary of all open `#1..#N` chat sessions, models, turn counts, and status.
+pub fn format_open_sessions_summary(model: &UiModel, active_ctx: &ContextEngine) -> String {
+    if model.sessions.is_empty() {
+        return "Нет открытых сессий.".into();
+    }
+    model
+        .sessions
+        .iter()
+        .enumerate()
+        .map(|(idx, slot)| {
+            let num = idx + 1;
+            let is_active = slot.uid == model.active_session_uid;
+            let spec = if is_active {
+                model.effective_chat_provider_spec()
+            } else {
+                slot.model_override
+                    .as_deref()
+                    .unwrap_or(&model.config.active_provider)
+            };
+            let turns = if is_active {
+                active_ctx.turns.len()
+            } else {
+                model
+                    .parked_runtimes
+                    .get(&slot.uid)
+                    .map_or(0, |p| p.ctx.turns.len())
+            };
+            let status = if is_active {
+                if model.streaming {
+                    "ACTIVE/STREAMING"
+                } else {
+                    "ACTIVE"
+                }
+            } else if slot.streaming {
+                "STREAMING"
+            } else {
+                "IDLE"
+            };
+            format!(
+                "#{num} \"{}\" | model={spec} | turns={turns} | {status}",
+                slot.title
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn ensure_peer_session_parked(
+    model: &mut UiModel,
+    active_ctx: &ContextEngine,
+    target_1based: usize,
+) -> Result<u64, String> {
+    if !(1..=MAX_CHAT_SESSIONS).contains(&target_1based) {
+        return Err(format!(
+            "номер сессии должен быть от 1 до {MAX_CHAT_SESSIONS}"
+        ));
+    }
+    ensure_at_least_one_session(model, active_ctx);
+    if target_1based == model.active_session_idx + 1 {
+        return Err("нельзя отправить сообщение в ту же самую сессию".into());
+    }
+    let target_idx = target_1based - 1;
+    while model.sessions.len() <= target_idx {
+        let uid = model.next_session_uid;
+        model.next_session_uid += 1;
+        let n = model.sessions.len() + 1;
+        let base_tok = active_ctx.knowledge.prefix_tokens;
+        let slot = SessionSlot::new_empty(uid, n, base_tok);
+        let persist_id = slot.persist_id.clone();
+        model.sessions.push(slot);
+        let mut new_ctx = ContextEngine::new(persist_id, active_ctx.knowledge.clone());
+        new_ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+        model.parked_runtimes.insert(
+            uid,
+            ParkedSessionRuntime {
+                ctx: new_ctx,
+                turn_seq: 0,
+                chat_abort: None,
+                accum: TurnAccum::default(),
+            },
+        );
+    }
+    let target_uid = model.sessions[target_idx].uid;
+    let persist_id = model.sessions[target_idx].persist_id.clone();
+    model.parked_runtimes.entry(target_uid).or_insert_with(|| {
+        let mut new_ctx = ContextEngine::new(persist_id, active_ctx.knowledge.clone());
+        new_ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+        ParkedSessionRuntime {
+            ctx: new_ctx,
+            turn_seq: 0,
+            chat_abort: None,
+            accum: TurnAccum::default(),
+        }
+    });
+    Ok(target_uid)
+}
+
+fn launch_parked_session_stream(
+    slot: &mut SessionSlot,
+    prt: &mut ParkedSessionRuntime,
+    profile: &ProviderProfile,
+    memory: &MemoryStore,
+    auto_compact_pct: u8,
+    action_summary: String,
+    bg_tx: &mpsc::Sender<RuntimeBgEvent>,
+) -> Result<(), String> {
+    prt.ctx.auto_compact_pct = auto_compact_pct;
+    let prep = prt.ctx.prepare_for_provider(profile, memory)?;
+    if let Some(ab) = prt.chat_abort.take() {
+        ab.abort();
+    }
+    prt.turn_seq = prt.turn_seq.wrapping_add(1);
+    let turn_seq = prt.turn_seq;
+    prt.accum = TurnAccum {
+        chat_log_idx: Some(slot.chat_log.len()),
+        active_model: Some(profile.model.clone()),
+        ..TurnAccum::default()
+    };
+    slot.chat_log
+        .push((profile.id.clone(), String::new(), NEON_GREEN));
+    slot.context_tokens = prep.estimated_input_tokens;
+    slot.masked_count += prep.masked_observations;
+    slot.compacted_count += prep.compacted_turns;
+    slot.live_activities.clear();
+    slot.live_thought.clear();
+    slot.live_thinking_full.clear();
+    slot.live_plan_steps.clear();
+    slot.live_subagents.clear();
+    slot.turn_completed_ops = 0;
+    slot.plan_from_provider = false;
+    slot.live_action_summary = action_summary;
+    slot.streaming = true;
+    slot.attention = SessionAttention::None;
+    prt.chat_abort = if tokio::runtime::Handle::try_current().is_ok() {
+        Some(spawn_chat_stream(
+            slot.uid,
+            turn_seq,
+            profile.clone(),
+            prep,
+            bg_tx.clone(),
+        ))
+    } else {
+        None
+    };
+    Ok(())
+}
+
+/// Shares the latest assistant reply from the active session into peer session `#target_1based`.
+pub fn share_last_reply_to_peer_session(
+    model: &mut UiModel,
+    active_ctx: &ContextEngine,
+    target_1based: usize,
+    note: &str,
+) -> Result<String, String> {
+    let reply = active_ctx
+        .turns
+        .iter()
+        .rev()
+        .find(|t| t.role == MessageRole::Assistant && !t.content.trim().is_empty())
+        .map(|t| t.content.trim().to_string())
+        .or_else(|| {
+            model
+                .chat_log
+                .iter()
+                .rev()
+                .find(|(spk, body, _)| {
+                    !body.trim().is_empty()
+                        && !matches!(
+                            spk.as_str(),
+                            "USER"
+                                | "SYSTEM"
+                                | "CTX"
+                                | "HELP"
+                                | "RECALL"
+                                | "ERROR"
+                                | "EVOLVE"
+                                | "M-AGI"
+                                | "SHARE"
+                                | "THEME"
+                                | "IMAGE"
+                                | "CLIPBOARD"
+                                | "SHELL"
+                        )
+                        && !spk.starts_with("TOOL")
+                        && !spk.starts_with("[В #")
+                })
+                .map(|(_, body, _)| body.trim().to_string())
+        })
+        .ok_or_else(|| "в текущей сессии ещё нет ответа для передачи".to_string())?;
+
+    let target_uid = ensure_peer_session_parked(model, active_ctx, target_1based)?;
+    let caller = model.active_session_idx + 1;
+    let trimmed_note = note.trim();
+    let body = if trimmed_note.is_empty() {
+        format!("[SHARED ИЗ #{caller}]:\n\n{reply}")
+    } else {
+        format!("[SHARED ИЗ #{caller}]: {trimmed_note}\n\n{reply}")
+    };
+    if let (Some(slot), Some(prt)) = (
+        model.sessions.iter_mut().find(|s| s.uid == target_uid),
+        model.parked_runtimes.get_mut(&target_uid),
+    ) {
+        prt.ctx.push_turn(MessageRole::User, body.clone(), None);
+        slot.chat_log.push(("SHARE".into(), body, CYAN));
+        slot.context_tokens = prt.ctx.knowledge.prefix_tokens
+            + prt.ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
+        slot.attention = SessionAttention::ReplyReady;
+    }
+    let confirm = format!("Ответ передан в сессию #{target_1based}");
+    model.chat_log.push(("SHARE".into(), confirm.clone(), CYAN));
+    model.status_msg = format!("SHARE #{caller} → #{target_1based}");
+    Ok(confirm)
+}
+
+/// Dispatches a message from the active session to peer session `#target_1based` and starts its stream.
+#[expect(clippy::too_many_arguments)]
+pub fn dispatch_message_to_peer_session(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    active_ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    target_1based: usize,
+    message: &str,
+    remaining_rounds: u8,
+    hop_depth: u8,
+) -> Result<String, String> {
+    if hop_depth > MAX_SESSION_HOPS {
+        return Err("достигнут лимит пересылки между сессиями (max 2 hops)".into());
+    }
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("сообщение не может быть пустым".into());
+    }
+    let target_uid = ensure_peer_session_parked(model, active_ctx, target_1based)?;
+    let target_spec = model
+        .sessions
+        .get(target_1based - 1)
+        .and_then(|s| s.model_override.as_deref())
+        .unwrap_or(&model.config.active_provider)
+        .to_string();
+    let profile = model
+        .config
+        .resolve_provider_spec(&target_spec)
+        .ok_or_else(|| format!("неизвестный провайдер: {target_spec}"))?;
+
+    let caller = model.active_session_idx + 1;
+    let auto_compact_pct = model.bridge_state.auto_compact_pct();
+    set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+    let (Some(slot), Some(prt)) = (
+        model.sessions.iter_mut().find(|s| s.uid == target_uid),
+        model.parked_runtimes.get_mut(&target_uid),
+    ) else {
+        return Err(format!("сессия #{target_1based} недоступна"));
+    };
+    let incoming = format!("[ИЗ #{caller} → #{target_1based}] {msg}");
+    slot.chat_log
+        .push((format!("SESSION #{caller}"), incoming.clone(), CYAN));
+    prt.ctx.push_turn(MessageRole::User, incoming, None);
+    launch_parked_session_stream(
+        slot,
+        prt,
+        &profile,
+        memory,
+        auto_compact_pct,
+        format!("Запрос из #{caller}..."),
+        &rt.bg_tx,
+    )?;
+
+    model.pending_relays.retain(|r| r.target_uid != target_uid);
+    model.pending_relays.push(SessionRelayRoute {
+        target_uid,
+        caller_uid: model.active_session_uid,
+        caller_idx_1based: caller,
+        target_idx_1based: target_1based,
+        remaining_rounds,
+        hop_depth,
+    });
+    model
+        .chat_log
+        .push((format!("[В #{target_1based}]"), msg.to_string(), CYAN));
+    model.status_msg = format!("RELAY #{caller} → #{target_1based} ({})", profile.model);
+    Ok(format!(
+        "Запрос отправлен в сессию #{target_1based} ({})",
+        profile.model
+    ))
+}
+
+/// Delivers a completed peer session reply back to its caller session and advances bounded relay rounds.
+pub fn deliver_completed_peer_reply(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    active_ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    finished_uid: u64,
+    reply_text: &str,
+) {
+    let Some(pos) = model
+        .pending_relays
+        .iter()
+        .position(|r| r.target_uid == finished_uid)
+    else {
+        return;
+    };
+    let route = model.pending_relays.remove(pos);
+    let reply = reply_text.trim();
+    if reply.is_empty() {
+        return;
+    }
+
+    let header = format!(
+        "[ОТВЕТ #{} → #{}]",
+        route.target_idx_1based, route.caller_idx_1based
+    );
+    let context_msg = format!("[ОТВЕТ ИЗ СЕССИИ #{}]\n{reply}", route.target_idx_1based);
+
+    if route.caller_uid == model.active_session_uid {
+        model.chat_log.push((header, reply.to_string(), NEON_GREEN));
+        active_ctx.push_turn(MessageRole::User, context_msg, None);
+        model.context_tokens = active_ctx.knowledge.prefix_tokens
+            + active_ctx
+                .turns
+                .iter()
+                .map(|t| t.approx_tokens)
+                .sum::<usize>();
+        model.status_msg = format!(
+            "ПОЛУЧЕН ОТВЕТ ОТ #{} → #{}",
+            route.target_idx_1based, route.caller_idx_1based
+        );
+        persist_active_session(model, active_ctx, memory);
+
+        if route.remaining_rounds > 0 && route.hop_depth < MAX_SESSION_HOPS {
+            if model.streaming || model.shell_running {
+                model.chat_log.push((
+                    "RELAY".into(),
+                    format!(
+                        "Раунд relay пропущен: сессия #{} сейчас занята",
+                        route.caller_idx_1based
+                    ),
+                    GOLD,
+                ));
+                return;
+            }
+            let spec = model.effective_chat_provider_spec().to_string();
+            let Some(profile) = model.config.resolve_provider_spec(&spec) else {
+                model.chat_log.push((
+                    "RELAY".into(),
+                    format!("Неизвестный провайдер: {spec}"),
+                    CRIMSON,
+                ));
+                return;
+            };
+            let next_hop = route.hop_depth + 1;
+            model.chat_log.push((
+                "RELAY".into(),
+                format!(
+                    "Раунд #{} → #{} (hop {next_hop}/{MAX_SESSION_HOPS})",
+                    route.caller_idx_1based, route.target_idx_1based
+                ),
+                CYAN,
+            ));
+            set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+            active_ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+            match active_ctx.prepare_for_provider(&profile, memory) {
+                Ok(prep) => {
+                    if let Some(ab) = rt.chat_abort.take() {
+                        ab.abort();
+                    }
+                    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+                    let seq = rt.turn_seq;
+                    model.masked_count += prep.masked_observations;
+                    model.compacted_count += prep.compacted_turns;
+                    model.context_tokens = prep.estimated_input_tokens;
+                    super::clear_live_turn_progress(model);
+                    model.live_action_summary =
+                        format!("Relay response to #{}...", route.target_idx_1based);
+                    rt.accum = TurnAccum {
+                        chat_log_idx: Some(model.chat_log.len()),
+                        active_model: Some(profile.model.clone()),
+                        ..TurnAccum::default()
+                    };
+                    model
+                        .chat_log
+                        .push((profile.id.clone(), String::new(), NEON_GREEN));
+                    model.streaming = true;
+                    model.status_msg = format!(
+                        "RELAY #{} → #{} ({})",
+                        route.caller_idx_1based, route.target_idx_1based, profile.model
+                    );
+                    model
+                        .pending_relays
+                        .retain(|r| r.target_uid != route.caller_uid);
+                    model.pending_relays.push(SessionRelayRoute {
+                        target_uid: route.caller_uid,
+                        caller_uid: route.target_uid,
+                        caller_idx_1based: route.target_idx_1based,
+                        target_idx_1based: route.caller_idx_1based,
+                        remaining_rounds: route.remaining_rounds - 1,
+                        hop_depth: next_hop,
+                    });
+                    rt.chat_abort = if tokio::runtime::Handle::try_current().is_ok() {
+                        Some(spawn_chat_stream(
+                            route.caller_uid,
+                            seq,
+                            profile,
+                            prep,
+                            rt.bg_tx.clone(),
+                        ))
+                    } else {
+                        None
+                    };
+                }
+                Err(e) => model.chat_log.push(("RELAY".into(), e, CRIMSON)),
+            }
+        }
+        return;
+    }
+
+    let caller_spec = model
+        .sessions
+        .iter()
+        .find(|s| s.uid == route.caller_uid)
+        .and_then(|s| s.model_override.as_deref())
+        .unwrap_or(&model.config.active_provider)
+        .to_string();
+    let auto_compact_pct = model.bridge_state.auto_compact_pct();
+    let Some((slot, prt)) = model
+        .sessions
+        .iter_mut()
+        .find(|s| s.uid == route.caller_uid)
+        .zip(model.parked_runtimes.get_mut(&route.caller_uid))
+    else {
+        return;
+    };
+    slot.chat_log.push((header, reply.to_string(), NEON_GREEN));
+    prt.ctx.push_turn(MessageRole::User, context_msg, None);
+    slot.context_tokens = prt.ctx.knowledge.prefix_tokens
+        + prt.ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
+    slot.attention = SessionAttention::ReplyReady;
+    model.status_msg = format!(
+        "ПОЛУЧЕН ОТВЕТ ОТ #{} → #{}",
+        route.target_idx_1based, route.caller_idx_1based
+    );
+
+    if route.remaining_rounds > 0
+        && route.hop_depth < MAX_SESSION_HOPS
+        && !slot.streaming
+        && !slot.shell_running
+    {
+        if let Some(profile) = model.config.resolve_provider_spec(&caller_spec) {
+            let next_hop = route.hop_depth + 1;
+            slot.chat_log.push((
+                "RELAY".into(),
+                format!(
+                    "Раунд #{} → #{} (hop {next_hop}/{MAX_SESSION_HOPS})",
+                    route.caller_idx_1based, route.target_idx_1based
+                ),
+                CYAN,
+            ));
+            set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+            if launch_parked_session_stream(
+                slot,
+                prt,
+                &profile,
+                memory,
+                auto_compact_pct,
+                format!("Relay response to #{}...", route.target_idx_1based),
+                &rt.bg_tx,
+            )
+            .is_ok()
+            {
+                model
+                    .pending_relays
+                    .retain(|r| r.target_uid != route.caller_uid);
+                model.pending_relays.push(SessionRelayRoute {
+                    target_uid: route.caller_uid,
+                    caller_uid: route.target_uid,
+                    caller_idx_1based: route.target_idx_1based,
+                    target_idx_1based: route.caller_idx_1based,
+                    remaining_rounds: route.remaining_rounds - 1,
+                    hop_depth: next_hop,
+                });
+            }
+        }
+    }
+}
+
 /// Applies any queued mouse-click session switch, `[+]`, or `[×]` action from `handle_mouse_event`.
 pub fn drain_pending_session_action(
     model: &mut UiModel,
@@ -1508,6 +2006,119 @@ fn handle_slash(
                 rt.accum = TurnAccum::default();
                 super::clear_live_turn_progress(model);
                 launch_council(model, ctx, task.to_string(), &rt.bg_tx);
+            }
+        }
+        s if s == "/ask" || s.starts_with("/ask ") || s == "/send" || s.starts_with("/send ") => {
+            let rest = s.split_once(' ').map_or("", |(_, r)| r.trim());
+            let mut parts = rest.splitn(2, char::is_whitespace);
+            let target_tok = parts.next().unwrap_or("");
+            let msg = parts.next().unwrap_or("").trim();
+            if rest.is_empty() {
+                model.chat_log.push((
+                    "SYSTEM".into(),
+                    "Использование: /ask #2 <запрос> (или /send #2 <сообщение>)".into(),
+                    GOLD,
+                ));
+            } else if let Some(target) = parse_session_ref(target_tok) {
+                if msg.is_empty() {
+                    model.chat_log.push((
+                        "SYSTEM".into(),
+                        "Укажите запрос после номера сессии: /ask #2 <запрос>".into(),
+                        GOLD,
+                    ));
+                } else if let Err(e) =
+                    dispatch_message_to_peer_session(model, memory, ctx, rt, target, msg, 0, 1)
+                {
+                    model.status_msg = format!("ASK ERROR: {e}");
+                    model.chat_log.push(("SYSTEM".into(), e, CRIMSON));
+                }
+            } else {
+                model.chat_log.push((
+                    "SYSTEM".into(),
+                    format!(
+                        "Неверный номер сессии '{target_tok}'. Укажите #1..#{MAX_CHAT_SESSIONS}: /ask #2 <запрос>"
+                    ),
+                    CRIMSON,
+                ));
+            }
+        }
+        s if s == "/share" || s.starts_with("/share ") => {
+            let rest = s.split_once(' ').map_or("", |(_, r)| r.trim());
+            if rest.is_empty() {
+                model.chat_log.push((
+                    "SYSTEM".into(),
+                    "Использование: /share #2 [заметка]".into(),
+                    GOLD,
+                ));
+            } else {
+                let mut parts = rest.splitn(2, char::is_whitespace);
+                let target_tok = parts.next().unwrap_or("");
+                let note = parts.next().unwrap_or("").trim();
+                if let Some(target) = parse_session_ref(target_tok) {
+                    if let Err(e) = share_last_reply_to_peer_session(model, ctx, target, note) {
+                        model.status_msg = format!("SHARE ERROR: {e}");
+                        model.chat_log.push(("SHARE".into(), e, CRIMSON));
+                    }
+                } else {
+                    model.chat_log.push((
+                        "SHARE".into(),
+                        format!(
+                            "Неверный номер сессии '{target_tok}'. Укажите #1..#{MAX_CHAT_SESSIONS}: /share #2 [заметка]"
+                        ),
+                        CRIMSON,
+                    ));
+                }
+            }
+        }
+        s if s == "/relay" || s.starts_with("/relay ") => {
+            let rest = s.split_once(' ').map_or("", |(_, r)| r.trim());
+            if rest.is_empty() {
+                model.chat_log.push((
+                    "SYSTEM".into(),
+                    "Использование: /relay #2 [раунды 1..4] <тема>".into(),
+                    GOLD,
+                ));
+            } else {
+                let mut parts = rest.splitn(2, char::is_whitespace);
+                let target_tok = parts.next().unwrap_or("");
+                let after_target = parts.next().unwrap_or("").trim();
+                if let Some(target) = parse_session_ref(target_tok) {
+                    let mut sub = after_target.splitn(2, char::is_whitespace);
+                    let first = sub.next().unwrap_or("");
+                    let tail = sub.next().unwrap_or("").trim();
+                    let (rounds, topic) = if let Ok(n) = first.parse::<u8>() {
+                        (n.clamp(1, 4), tail)
+                    } else {
+                        (2, after_target)
+                    };
+                    if topic.is_empty() {
+                        model.chat_log.push((
+                            "SYSTEM".into(),
+                            "Укажите тему для диалога: /relay #2 [раунды 1..4] <тема>".into(),
+                            GOLD,
+                        ));
+                    } else if let Err(e) = dispatch_message_to_peer_session(
+                        model,
+                        memory,
+                        ctx,
+                        rt,
+                        target,
+                        topic,
+                        rounds.saturating_sub(1),
+                        1,
+                    ) {
+                        model.status_msg = format!("RELAY ERROR: {e}");
+                        model.chat_log.push(("RELAY".into(), e, CRIMSON));
+                    }
+                } else {
+                    model.chat_log.push((
+                        "RELAY".into(),
+                        format!(
+                            "Неверный номер сессии '{target_tok}'. Укажите #1..#{MAX_CHAT_SESSIONS}: /relay #2 [раунды] <тема>"
+                        ),
+                        CRIMSON,
+                    ));
+                }
             }
         }
         s if s == "/evolve" || s.starts_with("/evolve ") => {
