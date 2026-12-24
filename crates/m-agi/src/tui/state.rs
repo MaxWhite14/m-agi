@@ -336,23 +336,30 @@ pub struct ApplyModalState {
     pub source: ApplySource,
 }
 
-/// Sub-tabs inside `F3 3:SETTINGS` (`1:CORE`, `2:CTX`, `3:SHORTCUTS`, `4:MODELS`) for the current project.
+/// Sub-tabs inside `F3 3:SETTINGS` (`1:CORE`, `2:CTX`, `3:SHORTCUTS`, `4:MODELS`, `5:MAP`) for the current project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     Core,
     Ctx,
     Shortcuts,
     Models,
+    Map,
 }
 
 impl SettingsTab {
-    /// Returns all four SETTINGS sub-tabs in display order.
-    pub const fn all() -> [Self; 4] {
-        [Self::Core, Self::Ctx, Self::Shortcuts, Self::Models]
+    /// Returns all five SETTINGS sub-tabs in display order.
+    pub const fn all() -> [Self; 5] {
+        [
+            Self::Core,
+            Self::Ctx,
+            Self::Shortcuts,
+            Self::Models,
+            Self::Map,
+        ]
     }
     /// Returns compact sub-tab label.
     pub const fn label(self) -> &'static str {
-        ["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS"][self as usize]
+        ["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS", "5:MAP"][self as usize]
     }
 }
 
@@ -616,6 +623,8 @@ pub struct UiModel {
     pub settings_cursor: usize,
     pub settings_drilled: Option<CoreFolder>,
     pub settings_role_cursor: usize,
+    pub code_index: Option<crate::code_index::IndexReport>,
+    pub code_index_loading: bool,
     pub models_assign_role: Option<OrchestrationRole>,
     pub active_session_model: Option<String>,
     pub models_assign_session: bool,
@@ -748,6 +757,8 @@ impl UiModel {
             settings_cursor: 0,
             settings_drilled: None,
             settings_role_cursor: 0,
+            code_index: None,
+            code_index_loading: false,
             models_assign_role: None,
             active_session_model: None,
             models_assign_session: false,
@@ -1492,7 +1503,10 @@ mod tests {
             ]
         );
         let tabs: Vec<&str> = SettingsTab::all().iter().map(|t| t.label()).collect();
-        assert_eq!(tabs, vec!["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS"]);
+        assert_eq!(
+            tabs,
+            vec!["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS", "5:MAP"]
+        );
     }
 
     fn test_ui_model() -> UiModel {

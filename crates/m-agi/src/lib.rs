@@ -1,5 +1,6 @@
 //! Canonical runtime types, provider configuration, and loadout bridge for M-AGI.
 
+pub mod code_index;
 pub mod config;
 pub mod context;
 pub mod council;
@@ -12,6 +13,7 @@ pub mod memory;
 pub mod provider;
 pub mod tools;
 pub mod tui;
+pub mod updater;
 
 use serde::{Deserialize, Serialize};
 

@@ -143,6 +143,7 @@ fn parse_args() -> Result<CliArgs, String> {
                         "chat"
                             | "settings"
                             | "models"
+                            | "map"
                             | "harness"
                             | "forge"
                             | "config"
@@ -150,6 +151,7 @@ fn parse_args() -> Result<CliArgs, String> {
                             | "evolve"
                             | "providers"
                             | "install"
+                            | "update"
                             | "guide"
                             | "help-ui"
                     )
@@ -171,17 +173,19 @@ fn parse_args() -> Result<CliArgs, String> {
 
 fn print_help() {
     println!(
-        "Usage: m-agi [chat|settings|models|harness|guide|magi \"<task>\"|install <adapter>|providers] [OPTIONS]\n\
+        "Usage: m-agi [chat|settings|models|map|harness|guide|magi \"<task>\"|install <adapter>|update|providers] [OPTIONS]\n\
          \n\
          Commands:\n\
            m-agi                           Launch interactive chat + HUD\n\
-           m-agi settings                  Open current-project SETTINGS (CORE, CTX, SHORTCUTS, MODELS) [F3]\n\
+           m-agi settings                  Open current-project SETTINGS (CORE, CTX, SHORTCUTS, MODELS, MAP) [F3]\n\
            m-agi models                    Open SETTINGS -> 4:MODELS role/model selector [F3]\n\
+           m-agi map                       Open SETTINGS -> 5:MAP workspace code map & structure audit [F3]\n\
            m-agi harness                   Open EXP. HARNESS project exporter (alias: forge) [F6]\n\
            m-agi guide                     Open built-in Russian manual (alias: help-ui) [F4]\n\
            m-agi magi \"<task>\"             Run 3-node MAGI council consensus\n\
            m-agi evolve [--cycles N --goal \"...\"] [--on|--off]  Open 5:EVOLVE or run recursive evolution\n\
            m-agi install <adapter> [--pack ml,golang]  Install workflow kit without UI\n\
+           m-agi update                    Check git upstream for M-AGI updates and rebuild release binary\n\
            m-agi -p \"<prompt>\"             Run a single headless completion to stdout\n\
          \n\
          Options:\n\
@@ -305,11 +309,68 @@ async fn run_headless_prompt(
     }
 }
 
+fn print_update_outcome(outcome: &m_agi::updater::UpdateOutcome) -> u8 {
+    use m_agi::updater::UpdateOutcome;
+    match outcome {
+        UpdateOutcome::UpToDate { sha } => {
+            println!("m-agi уже актуален (коммит {sha}).");
+            0
+        }
+        UpdateOutcome::Updated {
+            old_sha,
+            new_sha,
+            behind,
+            binary_path,
+        } => {
+            println!(
+                "m-agi обновлён: {old_sha} -> {new_sha} (+{behind} коммитов). Бинарник: {}",
+                binary_path.display()
+            );
+            0
+        }
+        UpdateOutcome::SkippedDirty => {
+            println!("Обновление пропущено: в репозитории есть незакоммиченные изменения.");
+            0
+        }
+        UpdateOutcome::SkippedNotGit => {
+            println!("Обновление пропущено: каталог kit_root не является git-репозиторием.");
+            0
+        }
+        UpdateOutcome::SkippedNoUpstream => {
+            println!("Обновление пропущено: не настроен upstream-трекинг ветки.");
+            0
+        }
+        UpdateOutcome::SkippedDisabled => {
+            println!("Обновление пропущено: обновление отключено настройками.");
+            0
+        }
+        UpdateOutcome::SkippedLocked => {
+            println!("Обновление пропущено: уже выполняется другой процесс обновления.");
+            0
+        }
+        UpdateOutcome::OfflineOrFetchFailed(reason) => {
+            eprintln!("Не удалось проверить обновления (офлайн или ошибка git fetch): {reason}");
+            1
+        }
+        UpdateOutcome::Failed(reason) => {
+            eprintln!("Ошибка обновления m-agi: {reason}");
+            1
+        }
+    }
+}
+
 async fn run_cli() -> Result<u8, String> {
     let args = parse_args()?;
     if args.help {
         print_help();
         return Ok(0);
+    }
+    if args.subcommand.as_deref() == Some("update") {
+        let kit_root = kit_root_from_exe_or_env();
+        let outcome =
+            m_agi::updater::check_and_update(&kit_root, m_agi::updater::UpdateOptions::explicit())
+                .await;
+        return Ok(print_update_outcome(&outcome));
     }
     if args.subcommand.as_deref() == Some("install") {
         let adapter = args.adapter.as_deref().ok_or_else(|| {
@@ -389,7 +450,7 @@ async fn run_cli() -> Result<u8, String> {
     let screen = match args.subcommand.as_deref() {
         Some("magi") => ActiveScreen::Council,
         Some("evolve") => ActiveScreen::Evolve,
-        Some("settings" | "config" | "models") => ActiveScreen::Settings,
+        Some("settings" | "config" | "models" | "map") => ActiveScreen::Settings,
         Some("harness" | "forge") => ActiveScreen::ExpHarness,
         Some("guide" | "help-ui") => ActiveScreen::Guide,
         Some("chat") => ActiveScreen::Chat,
@@ -476,6 +537,8 @@ async fn run_cli() -> Result<u8, String> {
     let mut ui_model = UiModel::new(screen, cfg, providers, bridge_state);
     if args.subcommand.as_deref() == Some("models") {
         ui_model.settings_tab = m_agi::tui::state::SettingsTab::Models;
+    } else if args.subcommand.as_deref() == Some("map") {
+        ui_model.settings_tab = m_agi::tui::state::SettingsTab::Map;
     }
     refresh_evolve_state(&mut ui_model, &memory);
     if screen == ActiveScreen::Council && !args.magi_task.is_empty() {
@@ -485,6 +548,18 @@ async fn run_cli() -> Result<u8, String> {
     if args.snapshot {
         println!("{}", render_snapshot(&ui_model, args.width, args.height)?);
         return Ok(0);
+    }
+
+    if m_agi::updater::auto_update_enabled() && std::io::IsTerminal::is_terminal(&std::io::stdout())
+    {
+        let kit_root = kit_root_from_exe_or_env();
+        if let m_agi::updater::UpdateOutcome::Updated { binary_path, .. } =
+            m_agi::updater::check_and_update(&kit_root, m_agi::updater::UpdateOptions::prelaunch())
+                .await
+        {
+            eprintln!("m-agi: перезапускаю новую версию...");
+            let _ = m_agi::updater::reexec_updated_binary(&binary_path);
+        }
     }
 
     let knowledge = build_knowledge_prefix(&args.target);

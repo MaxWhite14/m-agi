@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
+use crate::code_index::{ProjectKind, ProposalSeverity};
 use crate::loadout_bridge::{BridgeState, ContextDef, SkillEntry};
 
 use super::shortcuts::{ChatAction, ShortcutMap, ShortcutRecorder};
@@ -14,6 +15,9 @@ use super::state::{
     ApplyModalState, CoreFolder, ExpHarnessTab, PathPickerState, SettingsTab, UiModel,
 };
 use super::theme::{self, AMBER, CRIMSON, CYAN, GOLD, NEON_GREEN, PURPLE, STEEL};
+
+/// Maximum number of indexed workspace files listed in `F3 -> 5:MAP`.
+pub const MAP_MAX_VISIBLE_FILES: usize = 80;
 
 type ForgePane = (Vec<(String, Color)>, Vec<Line<'static>>);
 
@@ -126,7 +130,7 @@ fn render_split_pane(
     );
 }
 
-/// Draws `F3 3:SETTINGS` for the current project (`1:CORE`, `2:CTX`, `3:SHORTCUTS` + recorder, `4:MODELS`).
+/// Draws `F3 3:SETTINGS` for the current project (`1:CORE`, `2:CTX`, `3:SHORTCUTS` + recorder, `4:MODELS`, `5:MAP`).
 pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
     let pal = theme::palette();
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
@@ -187,6 +191,24 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
                 )
             }
             SettingsTab::Models => unreachable!(),
+            SettingsTab::Map => {
+                let left_title = if model.code_index_loading {
+                    " 5:MAP // ИНДЕКСАЦИЯ MERKLE-ДЕРЕВА... ".into()
+                } else if let Some(ref rep) = model.code_index {
+                    let short_root: String = rep.merkle_root.chars().take(8).collect();
+                    format!(
+                        " 5:MAP // MERKLE:{short_root} · {} files · {} sym ",
+                        rep.total_files, rep.total_symbols
+                    )
+                } else {
+                    " 5:MAP // КАРТА ФАЙЛОВ И СТРУКТУРА ".into()
+                };
+                (
+                    left_title,
+                    " STRUCTURE AUDIT & REPO MAP ",
+                    build_settings_map_pane(model),
+                )
+            }
         };
         render_split_pane(
             frame,
@@ -618,6 +640,164 @@ fn build_settings_ctx_pane(model: &UiModel) -> ForgePane {
     } else {
         Vec::new()
     };
+    (rows, detail)
+}
+
+fn severity_badge(severity: ProposalSeverity) -> (&'static str, Color) {
+    match severity {
+        ProposalSeverity::High => ("[HIGH] ", CRIMSON),
+        ProposalSeverity::Medium => ("[MED] ", GOLD),
+        ProposalSeverity::Info => ("[INFO] ", NEON_GREEN),
+    }
+}
+
+fn join_capped(items: &[String], limit: usize, suffix_unit: &str) -> String {
+    if items.is_empty() {
+        return "—".to_string();
+    }
+    let shown: Vec<&str> = items.iter().take(limit).map(String::as_str).collect();
+    if items.len() > limit {
+        let extra = items.len() - limit;
+        if suffix_unit.is_empty() {
+            format!("{} (+{extra})", shown.join(", "))
+        } else {
+            format!("{} (+{extra} {suffix_unit})", shown.join(", "))
+        }
+    } else {
+        shown.join(", ")
+    }
+}
+
+fn build_settings_map_pane(model: &UiModel) -> ForgePane {
+    let Some(ref rep) = model.code_index else {
+        let rows = if model.code_index_loading {
+            vec![("  Индексация Merkle-дерева и символов...".to_string(), GOLD)]
+        } else {
+            vec![(
+                "  Индекс ещё не собран — нажмите [r] для сканирования".to_string(),
+                STEEL,
+            )]
+        };
+        let detail = vec![
+            bld("MERKLE CODE INDEX & STRUCTURE AUDIT", AMBER),
+            Line::raw("Локальный Merkle-индекс (в стиле Cursor) вычисляет SHA-256 хеши файлов,"),
+            Line::raw("извлекает символы/импорты и сохраняет их в SQLite FTS5."),
+            Line::raw(""),
+            Line::raw(
+                "Аудит структуры определяет тип проекта (новый / существующий), стек и стиль,",
+            ),
+            Line::raw("а также формирует предложения по реструктуризации каталогов."),
+            Line::raw(""),
+            ln("[r] Переиндексировать рабочее пространство", NEON_GREEN),
+            ln("[g] Обновить .project-context/code-map.md", CYAN),
+        ];
+        return (rows, detail);
+    };
+
+    let mut rows: Vec<(String, Color)> = rep
+        .audit
+        .proposals
+        .iter()
+        .map(|prop| {
+            let (prefix, color) = severity_badge(prop.severity);
+            (format!("{prefix}{}", prop.title), color)
+        })
+        .collect();
+    for f in rep.files.iter().take(MAP_MAX_VISIBLE_FILES) {
+        let color = if f.symbol_count > 0 { CYAN } else { STEEL };
+        rows.push((
+            format!("  {} ({} lines · {} sym)", f.path, f.lines, f.symbol_count),
+            color,
+        ));
+    }
+
+    let kind_label = match rep.audit.project_kind {
+        ProjectKind::New => "NEW (новый)",
+        ProjectKind::Existing => "EXISTING (существующий)",
+    };
+    let stack = if rep.audit.detected_stack.is_empty() {
+        "—".to_string()
+    } else {
+        rep.audit.detected_stack.join(", ")
+    };
+    let merkle_short: String = rep.merkle_root.chars().take(12).collect();
+
+    let mut detail = vec![
+        bld(
+            format!(
+                "PROJECT: {kind_label} · STYLE: {}",
+                rep.audit.detected_style
+            ),
+            AMBER,
+        ),
+        ln(format!("STACK: {stack}"), CYAN),
+        ln(
+            format!(
+                "MERKLE: {merkle_short} · {} files · {} sym (diff: +{} / skip {} / -{})",
+                rep.total_files,
+                rep.total_symbols,
+                rep.indexed_now,
+                rep.skipped_unchanged,
+                rep.removed_files
+            ),
+            STEEL,
+        ),
+        ln(
+            "[r] Re-index · [g] Write code-map.md · [Enter] В чат (реструктуризация)",
+            NEON_GREEN,
+        ),
+        Line::raw(""),
+    ];
+
+    if rows.is_empty() {
+        return (rows, detail);
+    }
+
+    let cur = model.settings_cursor.min(rows.len() - 1);
+    let prop_count = rep.audit.proposals.len();
+    if let Some(prop) = rep.audit.proposals.get(cur) {
+        let (_, title_color) = severity_badge(prop.severity);
+        detail.push(bld(prop.title.clone(), title_color));
+        detail.push(ln(format!("WHY: {}", prop.reason), CYAN));
+        detail.push(ln(format!("BEFORE: {}", prop.before_layout), STEEL));
+        detail.push(ln(format!("AFTER: {}", prop.after_layout), NEON_GREEN));
+        detail.push(ln(
+            format!(
+                "AFFECTED: {}",
+                join_capped(&prop.affected_files, 6, "files")
+            ),
+            STEEL,
+        ));
+        detail.push(Line::raw(""));
+        detail.push(ln(
+            "Нажмите Enter — план реструктуризации подставится в 1:CHAT",
+            GOLD,
+        ));
+    } else if let Some(file) = rep.files.get(cur - prop_count) {
+        detail.push(bld(format!("FILE: {}", file.path), CYAN));
+        detail.push(ln(format!("LANG: {}", file.lang), AMBER));
+        detail.push(ln(format!("HASH: {}", file.content_hash), STEEL));
+        detail.push(ln(
+            format!("SIZE: {} lines · {} sym", file.lines, file.symbol_count),
+            NEON_GREEN,
+        ));
+        detail.push(ln(
+            format!("IMPORTS: {}", join_capped(&file.imports, 8, "")),
+            STEEL,
+        ));
+        let top_dirs = if rep.top_dirs.is_empty() {
+            "—".to_string()
+        } else {
+            rep.top_dirs
+                .iter()
+                .take(5)
+                .map(|(dir, files, lines)| format!("{dir} ({files} files · {lines} lines)"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        detail.push(ln(format!("TOP DIRS: {top_dirs}"), GOLD));
+    }
+
     (rows, detail)
 }
 

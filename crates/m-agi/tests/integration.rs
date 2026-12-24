@@ -4883,3 +4883,80 @@ async fn slash_model_shows_subscriptions_first_and_auth_modals_manage_keys_urls_
         ui.status_msg
     );
 }
+
+#[test]
+fn settings_map_tab_renders_merkle_index_and_sends_proposal_to_chat() {
+    use m_agi::code_index::index_workspace;
+    use m_agi::tui::slash::match_slash_suggestions;
+    use m_agi::tui::state::SettingsTab;
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_map_tab_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(ws.join("src")).expect("mkdir src");
+    fs::create_dir_all(ws.join("utils")).expect("mkdir utils");
+
+    struct DirCleanup(std::path::PathBuf);
+    impl Drop for DirCleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = DirCleanup(ws.clone());
+
+    let mut god_body = String::new();
+    for i in 0..540 {
+        god_body.push_str(&format!("def fn_{i}():\n    return {i}\n"));
+    }
+    fs::write(ws.join("src/monolith.py"), god_body).expect("write god file");
+    for name in ["a.py", "b.py", "c.py", "d.py"] {
+        fs::write(ws.join("utils").join(name), "def helper():\n    return 1\n")
+            .expect("write util file");
+    }
+
+    let memory = MemoryStore::open_for_workspace(&ws).expect("open mem");
+    let report = index_workspace(&ws, &memory).expect("index workspace");
+    assert!(
+        !report.audit.proposals.is_empty(),
+        "expected structure proposals"
+    );
+
+    let cfg = AppConfig::default_with_presets();
+    let bridge = LoadoutBridge::new(kit_root, ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mut ui = UiModel::new(ActiveScreen::Settings, cfg, Vec::new(), state);
+    ui.settings_tab = SettingsTab::Map;
+    ui.code_index = Some(report.clone());
+
+    let snap = render_snapshot(&ui, 114, 30).expect("render 5:MAP snapshot");
+    for needle in ["5:MAP", "MERKLE:", "STRUCTURE AUDIT & REPO MAP"] {
+        assert!(
+            snap.contains(needle),
+            "missing {needle:?} in 5:MAP snapshot:\n{snap}"
+        );
+    }
+    assert!(
+        report
+            .audit
+            .proposals
+            .iter()
+            .any(|p| snap.contains(&p.title)),
+        "expected at least one proposal title in 5:MAP snapshot:\n{snap}"
+    );
+
+    let map_suggestions = match_slash_suggestions("/ma", &[]);
+    assert!(
+        map_suggestions.iter().any(|s| s.display_cmd == "/map"),
+        "expected /map in /ma suggestions: {map_suggestions:?}"
+    );
+    let update_suggestions = match_slash_suggestions("/up", &[]);
+    assert!(
+        update_suggestions
+            .iter()
+            .any(|s| s.display_cmd == "/update"),
+        "expected /update in /up suggestions: {update_suggestions:?}"
+    );
+}

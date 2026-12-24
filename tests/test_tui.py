@@ -51,7 +51,13 @@ class NativeLauncherTests(unittest.TestCase):
 
         # Real PTY interactive launch + drill-down + quit
         master, slave = pty.openpty()
-        env = dict(os.environ, TERM="xterm-256color", COLUMNS="104", LINES="28")
+        env = dict(
+            os.environ,
+            TERM="xterm-256color",
+            COLUMNS="104",
+            LINES="28",
+            M_AGI_AUTO_UPDATE="0",
+        )
         proc = subprocess.Popen(
             [str(LAUNCHER), "--target", str(self.target)],
             stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True,

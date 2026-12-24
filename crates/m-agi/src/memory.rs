@@ -106,7 +106,27 @@ impl MemoryStore {
                   council_summary TEXT NOT NULL,
                   token_delta INTEGER NOT NULL,
                   snapshot_json TEXT NOT NULL,
-                  created_at_epoch INTEGER NOT NULL);",
+                  created_at_epoch INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS code_index_meta
+                 (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS code_files
+                 (path TEXT PRIMARY KEY,
+                  content_hash TEXT NOT NULL,
+                  lang TEXT NOT NULL,
+                  lines INTEGER NOT NULL,
+                  symbol_count INTEGER NOT NULL,
+                  imports_json TEXT NOT NULL,
+                  updated_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS code_symbols
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  path TEXT NOT NULL,
+                  name TEXT NOT NULL,
+                  kind TEXT NOT NULL,
+                  line INTEGER NOT NULL,
+                  signature TEXT NOT NULL);
+             CREATE VIRTUAL TABLE IF NOT EXISTS code_symbols_fts
+                 USING fts5(path, name, kind, signature, content='code_symbols', content_rowid='id');
+             CREATE INDEX IF NOT EXISTS idx_code_symbols_path ON code_symbols(path);",
         )
         .map_err(|e| format!("failed to initialize memory schema: {e}"))?;
         Ok(Self {
@@ -127,6 +147,15 @@ impl MemoryStore {
 
     fn lock(&self) -> Result<MutexGuard<'_, Connection>, String> {
         self.conn.lock().map_err(|e| format!("mutex poisoned: {e}"))
+    }
+
+    /// Executes `f` while holding an exclusive lock on the SQLite connection.
+    pub fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let conn = self.lock()?;
+        f(&conn)
     }
 
     /// Redacts secrets in `source_label` and `raw_text`, stores them in `recall_fts`, and returns rowid.

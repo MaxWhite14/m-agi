@@ -830,6 +830,43 @@
         "name": "stays a valid skill",
         "kind": "structure"
       }
+    ],
+    "project-structure": [
+      {
+        "name": "triggers on designing new project file layout",
+        "kind": "trigger",
+        "keywords": [
+          "new projects",
+          "project layout"
+        ]
+      },
+      {
+        "name": "triggers on restructuring existing repositories",
+        "kind": "trigger",
+        "keywords": [
+          "restructuring",
+          "reorganizing"
+        ]
+      },
+      {
+        "name": "does not own security scanning",
+        "kind": "negative",
+        "keywords": [
+          "security scanner"
+        ]
+      },
+      {
+        "name": "enforces Vertical Slice + Shared Core and Before -> After plan",
+        "kind": "contains",
+        "lines": [
+          "Vertical Slice",
+          "Before -> After"
+        ]
+      },
+      {
+        "name": "stays a valid skill",
+        "kind": "structure"
+      }
     ]
   }
 }

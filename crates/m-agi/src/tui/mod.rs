@@ -164,6 +164,8 @@ pub enum RuntimeBgEvent {
     Council(CouncilEvent),
     Evolve(EvolveEvent),
     ModelsRefreshed(std::collections::BTreeMap<String, Vec<String>>),
+    CodeIndexReady(Result<crate::code_index::IndexReport, String>),
+    UpdateFinished(crate::updater::UpdateOutcome),
 }
 
 /// Spawns a non-blocking background task that queries live provider model catalogs and notifies the TUI.
@@ -171,6 +173,32 @@ pub fn spawn_live_model_sync(cfg: crate::config::AppConfig, bg_tx: mpsc::Sender<
     tokio::spawn(async move {
         let catalogs = crate::provider::catalog::fetch_live_model_catalogs(&cfg).await;
         let _ = bg_tx.send(RuntimeBgEvent::ModelsRefreshed(catalogs)).await;
+    });
+}
+
+/// Spawns a blocking background task that incrementally indexes `workspace` and notifies the TUI.
+pub fn spawn_code_index(
+    workspace: PathBuf,
+    memory: Arc<MemoryStore>,
+    bg_tx: mpsc::Sender<RuntimeBgEvent>,
+) {
+    tokio::spawn(async move {
+        let res = tokio::task::spawn_blocking(move || {
+            crate::code_index::index_workspace(&workspace, &memory)
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("code index join error: {e}")));
+        let _ = bg_tx.send(RuntimeBgEvent::CodeIndexReady(res)).await;
+    });
+}
+
+/// Spawns a background task that runs `check_and_update` with explicit options and notifies the TUI.
+pub fn spawn_manual_update(kit_root: PathBuf, bg_tx: mpsc::Sender<RuntimeBgEvent>) {
+    tokio::spawn(async move {
+        let outcome =
+            crate::updater::check_and_update(&kit_root, crate::updater::UpdateOptions::explicit())
+                .await;
+        let _ = bg_tx.send(RuntimeBgEvent::UpdateFinished(outcome)).await;
     });
 }
 
@@ -1096,6 +1124,78 @@ pub fn handle_bg_event(
                 );
             }
         }
+        RuntimeBgEvent::CodeIndexReady(res) => {
+            model.code_index_loading = false;
+            let on_map = model.screen == ActiveScreen::Settings
+                && model.settings_tab == state::SettingsTab::Map;
+            match res {
+                Ok(report) => {
+                    if on_map {
+                        let short_root = &report.merkle_root[..report.merkle_root.len().min(8)];
+                        model.status_msg = format!(
+                            "MAP: {} files · {} sym (Merkle {short_root})",
+                            report.total_files, report.total_symbols
+                        );
+                    }
+                    model.code_index = Some(report);
+                }
+                Err(err) => {
+                    if on_map {
+                        model.status_msg = format!("MAP ERROR: {err}");
+                    }
+                }
+            }
+        }
+        RuntimeBgEvent::UpdateFinished(outcome) => {
+            use crate::updater::UpdateOutcome;
+            let (msg, color) = match outcome {
+                UpdateOutcome::Updated {
+                    old_sha,
+                    new_sha,
+                    behind,
+                    ..
+                } => (
+                    format!(
+                        "Обновление установлено ({old_sha} -> {new_sha}, +{behind} коммитов). Перезапустите m-agi для запуска новой версии."
+                    ),
+                    NEON_GREEN,
+                ),
+                UpdateOutcome::UpToDate { sha } => {
+                    (format!("m-agi уже актуален (коммит {sha})."), NEON_GREEN)
+                }
+                UpdateOutcome::SkippedDirty => (
+                    "Обновление пропущено: в репозитории есть незакоммиченные изменения.".into(),
+                    GOLD,
+                ),
+                UpdateOutcome::SkippedNotGit => (
+                    "Обновление пропущено: каталог kit_root не является git-репозиторием.".into(),
+                    GOLD,
+                ),
+                UpdateOutcome::SkippedNoUpstream => (
+                    "Обновление пропущено: не настроен upstream-трекинг ветки.".into(),
+                    GOLD,
+                ),
+                UpdateOutcome::SkippedDisabled => (
+                    "Обновление пропущено: обновление отключено настройками.".into(),
+                    GOLD,
+                ),
+                UpdateOutcome::SkippedLocked => (
+                    "Обновление пропущено: уже выполняется другой процесс обновления.".into(),
+                    GOLD,
+                ),
+                UpdateOutcome::OfflineOrFetchFailed(reason) => (
+                    format!(
+                        "Не удалось проверить обновления (офлайн или ошибка git fetch): {reason}"
+                    ),
+                    CRIMSON,
+                ),
+                UpdateOutcome::Failed(reason) => {
+                    (format!("Ошибка обновления m-agi: {reason}"), CRIMSON)
+                }
+            };
+            model.status_msg = msg.clone();
+            model.chat_log.push(("SYSTEM".into(), msg, color));
+        }
     }
 }
 
@@ -1334,6 +1434,8 @@ pub async fn run_tui(
         accum: TurnAccum::default(),
     };
     spawn_live_model_sync(model.config.clone(), bg_tx.clone());
+    model.code_index_loading = true;
+    spawn_code_index(rt.workspace.clone(), Arc::clone(&memory), bg_tx.clone());
     if model.screen == ActiveScreen::Council && !model.council_task.trim().is_empty() {
         let task = model.council_task.clone();
         controller::launch_council(&mut model, &ctx_engine, task, &bg_tx);

@@ -121,6 +121,18 @@ pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
         "Закрыть текущую сессию чата (если открыто больше одной)",
         false,
     ),
+    (
+        "/map",
+        "",
+        "Открыть карту файлов, Merkle-индекс и аудит структуры (F3 -> 5:MAP)",
+        false,
+    ),
+    (
+        "/update",
+        "",
+        "Проверить и установить обновления m-agi (git pull + cargo build)",
+        false,
+    ),
     ("/quit", "", "Выйти из терминала M-AGI", false),
 ];
 
@@ -367,7 +379,7 @@ mod tests {
     #[test]
     fn root_slash_and_prefixes_match() {
         let all = match_slash_suggestions("/", &[]);
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 22);
         assert_eq!(all[0].display_cmd, "/model");
         assert_eq!(all[3].display_cmd, "/evolve");
         assert_eq!(all[4].display_cmd, "/harness");
@@ -380,7 +392,9 @@ mod tests {
         assert_eq!(all[11].display_cmd, "/copy");
         assert_eq!(all[17].display_cmd, "/new");
         assert_eq!(all[18].display_cmd, "/close");
-        assert_eq!(all[19].display_cmd, "/quit");
+        assert_eq!(all[19].display_cmd, "/map");
+        assert_eq!(all[20].display_cmd, "/update");
+        assert_eq!(all[21].display_cmd, "/quit");
 
         let au = match_slash_suggestions("/au", &[]);
         assert_eq!(au.len(), 1);
@@ -414,7 +428,7 @@ mod tests {
             .into_iter()
             .map(|s| s.display_cmd)
             .collect();
-        assert_eq!(m_cmds, vec!["/model", "/models", "/magi"]);
+        assert_eq!(m_cmds, vec!["/model", "/models", "/magi", "/map"]);
 
         let ev = match_slash_suggestions("/ev", &[]);
         assert_eq!(ev.len(), 1);
@@ -515,5 +529,29 @@ mod tests {
         let sub = match_slash_suggestions("/model sub", &specs);
         assert!(!sub.is_empty());
         assert!(sub.iter().all(|s| s.description_ru.contains("[SUB]")));
+    }
+
+    #[test]
+    fn map_and_update_autocomplete_cleanly() {
+        let ma = match_slash_suggestions("/ma", &[]);
+        let ma_cmds: Vec<&str> = ma.iter().map(|s| s.display_cmd.as_str()).collect();
+        assert_eq!(ma_cmds, vec!["/magi", "/map"]);
+
+        let map_exact = match_slash_suggestions("/map", &[]);
+        assert_eq!(map_exact.len(), 1);
+        assert_eq!(map_exact[0].display_cmd, "/map");
+        assert_eq!(map_exact[0].replacement, "/map");
+        assert!(!map_exact[0].expects_arg);
+        assert_eq!(apply_tab_autocomplete("/map", 0, &[]), Some("/map".into()));
+
+        let up = match_slash_suggestions("/up", &[]);
+        assert_eq!(up.len(), 1);
+        assert_eq!(up[0].display_cmd, "/update");
+        assert_eq!(up[0].replacement, "/update");
+        assert!(!up[0].expects_arg);
+        assert_eq!(
+            apply_tab_autocomplete("/up", 0, &[]),
+            Some("/update".into())
+        );
     }
 }

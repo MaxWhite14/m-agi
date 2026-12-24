@@ -919,6 +919,33 @@ fn handle_slash(
             model.base_url_input = None;
             model.status_msg = "SETTINGS // 4:MODELS (БАЗОВАЯ МОДЕЛЬ И РОЛИ)".into();
         }
+        "/map" => {
+            model.screen = ActiveScreen::Settings;
+            model.settings_tab = SettingsTab::Map;
+            model.settings_cursor = 0;
+            model.settings_drilled = None;
+            model.models_assign_role = None;
+            model.models_assign_session = false;
+            model.models_search = None;
+            model.custom_model_input = None;
+            model.api_key_input = None;
+            model.base_url_input = None;
+            model.shortcut_recorder = None;
+            if model.code_index.is_none() && !model.code_index_loading {
+                model.code_index_loading = true;
+                super::spawn_code_index(rt.workspace.clone(), Arc::clone(memory), rt.bg_tx.clone());
+            }
+            model.status_msg = "F3 -> 5:MAP // Карта файлов и структура проекта".into();
+        }
+        "/update" => {
+            super::spawn_manual_update(rt.kit_root.clone(), rt.bg_tx.clone());
+            model.status_msg = "UPDATE: проверяю обновления в git...".into();
+            model.chat_log.push((
+                "SYSTEM".into(),
+                "Проверяю обновления m-agi (git fetch + pull + cargo build)...".into(),
+                GOLD,
+            ));
+        }
         "/model refresh" => {
             trigger_live_model_sync(model, rt);
             open_session_model_picker(model);
@@ -1713,6 +1740,9 @@ fn settings_item_count(model: &UiModel) -> usize {
         SettingsTab::Ctx => 1 + model.bridge_state.context_defs.len(),
         SettingsTab::Shortcuts => ChatAction::all().len(),
         SettingsTab::Models => OrchestrationRole::ALL.len(),
+        SettingsTab::Map => model.code_index.as_ref().map_or(0, |r| {
+            r.audit.proposals.len() + r.files.len().min(super::forge_view::MAP_MAX_VISIBLE_FILES)
+        }),
     }
 }
 
@@ -2303,7 +2333,7 @@ fn handle_shortcut_recorder_key(model: &mut UiModel, key: KeyEvent) {
 
 fn handle_settings_key(
     model: &mut UiModel,
-    memory: &MemoryStore,
+    memory: &Arc<MemoryStore>,
     rt: &RuntimeState,
     key: KeyEvent,
 ) -> bool {
@@ -2343,7 +2373,7 @@ fn handle_settings_key(
             model.api_key_input = None;
             model.base_url_input = None;
         }
-        KeyCode::Char(c @ '1'..='4') => {
+        KeyCode::Char(c @ '1'..='5') => {
             (
                 model.settings_tab,
                 model.settings_cursor,
@@ -2376,12 +2406,17 @@ fn handle_settings_key(
             }
         }
         KeyCode::Char('a') => apply_current_project_settings(model, rt, memory),
-        _ => apply_settings_tab_action(model, rt, key.code),
+        _ => apply_settings_tab_action(model, memory, rt, key.code),
     }
     false
 }
 
-fn apply_settings_tab_action(model: &mut UiModel, rt: &RuntimeState, code: KeyCode) {
+fn apply_settings_tab_action(
+    model: &mut UiModel,
+    memory: &Arc<MemoryStore>,
+    rt: &RuntimeState,
+    code: KeyCode,
+) {
     let cur = model.settings_cursor;
     match model.settings_tab {
         SettingsTab::Core => {
@@ -2458,6 +2493,39 @@ fn apply_settings_tab_action(model: &mut UiModel, rt: &RuntimeState, code: KeyCo
             }
         }
         SettingsTab::Models => {}
+        SettingsTab::Map => match code {
+            KeyCode::Char('r' | 'к') => {
+                model.code_index_loading = true;
+                super::spawn_code_index(rt.workspace.clone(), Arc::clone(memory), rt.bg_tx.clone());
+                model.status_msg = "MAP: переиндексация Merkle-дерева...".into();
+            }
+            KeyCode::Char('g' | 'п') => {
+                if let Some(ref rep) = model.code_index {
+                    match crate::code_index::write_code_map_md(&rt.workspace, rep, memory) {
+                        Ok(_) => {
+                            model.status_msg = "MAP: .project-context/code-map.md обновлён".into();
+                        }
+                        Err(err) => {
+                            model.status_msg = format!("MAP ERROR: {err}");
+                        }
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(ref rep) = model.code_index {
+                    if let Some(prop) = rep.audit.proposals.get(cur) {
+                        let title = prop.title.clone();
+                        let prompt = prop.chat_prompt.clone();
+                        super::input_edit::replace_input_buffer(model, prompt);
+                        model.screen = ActiveScreen::Chat;
+                        model.status_msg = format!(
+                            "План реструктуризации '{title}' подставлен в чат — нажмите Enter"
+                        );
+                    }
+                }
+            }
+            _ => {}
+        },
     }
 }
 

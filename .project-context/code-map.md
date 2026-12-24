@@ -1,9 +1,9 @@
-# Code map — built against 7ba4fca9c51e6c27e29fdcdac2acafa8c330df27
+# Code map — built against 2354ade16766c1b122f889aeda1a77ceff7ec567
 
 ## Module boundaries
 - `crates/m-agi/` — native Rust Knowledge-First model aggregator, 3-tier SQLite FTS5 context compressor, parallel 3-node MAGI Council, and 60 FPS `ratatui` TUI (`Cargo.toml:1`)
 - `bin/` — executable POSIX shell launcher (`bin/m-agi:1`) dispatching via `exec` to native Rust `target/release/m-agi` (auto-builds with `cargo` if missing); `install.sh` bootstraps dependencies and symlink
-- `shared/` — canonical policies, 37 core skills (`skills_folder/`), profiles, templates and shared scripts (`scripts/`)
+- `shared/` — canonical policies, 38 core skills (`skills_folder/`), profiles, templates and shared scripts (`scripts/`)
 - `packs/` — opt-in domain packs (`ml/`, `golang/`, `office/`) with profiles, routing and skills
 - `adapters/` — 6 host adapters (`codex/`, `claude_code/`, `cursor/`, `glm/`, `antigravity/`, `opencode/`)
 - `scripts/` — kit generator (`sync_kit.py`), validator (`validate_kit.py`) and canonical security/anti-cheat scripts (`scripts/security/`)
@@ -13,7 +13,9 @@
 - `tests/` — Python unittest suite for kit generation, validation, installer, OpenCode and security scripts
 
 ## Rust M-AGI runtime (`crates/m-agi`)
-- `crates/m-agi/src/main.rs:1` — CLI parser (`chat`, `forge`, `magi`, `providers`, `--apply`, `--list-presets`, `--snapshot`) and async runtime entry — launched by `bin/m-agi:11`
+- `crates/m-agi/src/main.rs:1` — CLI parser (`chat`, `settings`, `models`, `map`, `update`, `forge`, `magi`, `providers`, `--apply`, `--list-presets`, `--snapshot`), pre-launch auto-update and async runtime entry — launched by `bin/m-agi:1`
+- `crates/m-agi/src/code_index.rs:1` — Cursor-style incremental Merkle-tree file/symbol indexer (14 languages + SQLite FTS5), project structure analyzer (`New`/`Existing` proposals) and `.project-context/code-map.md` generator
+- `crates/m-agi/src/updater.rs:1` — pre-launch and on-demand `git fetch`/`pull --ff-only` + `cargo build --release` self-updater with stale-safe lockfile and atomic re-exec
 - `crates/m-agi/src/lib.rs:1` — canonical IR (`IrTurn`, `MessageRole`, `CanonicalToolCall`), `ProviderCategory`, `StreamEvent`, `MagiNodeRole`, `NodeDecision` and `CouncilEvent`
 - `crates/m-agi/src/config.rs:42` — `AppConfig`: 16 presets across Subscription CLIs, API keys and Local endpoints + `providers.toml` persistence without secret leakage
 - `crates/m-agi/src/loadout_bridge.rs:95` — `LoadoutBridge`: JSON bridge to `kit/loadout.py` + single-pack-skill toggle isolation and `risk_threshold()`
@@ -34,7 +36,7 @@
 - `crates/m-agi/src/tui/controller.rs:1` — keyboard/slash-command controller (`/model`, `/magi`, `/evolve`, `/settings`, `/shortcuts`, `/harness`, `/guide`, `/compact`, `/recall`, `/quit`, 3-level `MODELS` drill-down and `/` autocomplete)
 - `crates/m-agi/src/tui/evolve_ctrl.rs:1` — `5:EVOLVE` master ON/OFF toggle, `/evolve` subcommands and generation switch/rollback/edit/fork/delete handlers
 - `crates/m-agi/src/tui/evolve_view.rs:1` — `F5 5:EVOLVE` evolved-fix manager (`Accepted`/`Reversed`/`Awaiting` folders, green/red/gray 1–5 word rows, Why/Skills/Before→After card, `YES/NO` apply/reverse modals with `DONE` animation)
-- `crates/m-agi/src/tui/forge_view.rs:1` — `F3 3:SETTINGS` (`1:CORE` groups/packs/rules/builds, `2:CTX` theme/limits/timeout, `3:SHORTCUTS` <=3-key recorder, `4:MODELS` via `models_view.rs` orchestration-role list + model picker) and `F6 6:EXP.HARNESS` (`1:CORE`, `2:TARGET` `PATH` + `TARGET CLI`, `3:SHOW` summary & `APPLY TO PROJECT`)
+- `crates/m-agi/src/tui/forge_view.rs:1` — `F3 3:SETTINGS` (`1:CORE` groups/packs/rules/builds, `2:CTX` theme/limits/timeout, `3:SHORTCUTS` <=3-key recorder, `4:MODELS` via `models_view.rs` orchestration-role list + model picker, `5:MAP` Merkle file index & structure restructuring audit) and `F6 6:EXP.HARNESS` (`1:CORE`, `2:TARGET` `PATH` + `TARGET CLI`, `3:SHOW` summary & `APPLY TO PROJECT`)
 - `crates/m-agi/src/tui/chat_view.rs:1` — `F1 1:CHAT` live transcript, multi-line input (`Shift+Enter`), configurable shortcuts, `[IMAGE_N]`/`[PASTE_N]` chips, `0/N steps` progress, spawned subagents (`❖`), `/` slash popup and telemetry bar
 - `crates/m-agi/src/tui/shortcuts.rs:1` — `ChatAction` bindings, multi-stroke/chord matcher (`<= 3` keys), live `EDIT` key recorder and `providers.toml` persistence
 - `crates/m-agi/src/tui/progress.rs:1` — live plan-step extractor (`0/N steps`), human-readable tool/skill action summarizer and subagent swarm tracker

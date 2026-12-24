@@ -26,6 +26,8 @@ RULE_DEFS = (
      "description": "Revert and switch root-cause hypothesis after 2 failed attempts."},
     {"key": "swarm_delegation", "label": "Swarm Delegation", "default": True,
      "description": "Split substantive work into bounded small-model worker slices."},
+    {"key": "project_structure_guard", "label": "Project Structure Guard", "default": True,
+     "description": "Maintain Vertical Slice + Shared Core layout on new projects and map-first restructuring on existing repos."},
 )
 
 CONTEXT_DEFS = (
@@ -63,7 +65,7 @@ CORE_GROUPS = (
         "id": "PLAN",
         "title": "Planning & Architecture",
         "description": "Project kickoff, context onboarding, code maps, interviews and research.",
-        "skills": ("start", "project-context", "code-map", "grill-me", "browse"),
+        "skills": ("start", "project-context", "code-map", "project-structure", "grill-me", "browse"),
     },
     {
         "id": "QUALITY",
