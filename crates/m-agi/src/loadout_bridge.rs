@@ -158,9 +158,15 @@ pub fn kit_root_from_exe_or_env() -> PathBuf {
             return p;
         }
     }
-    for seed in [std::env::current_exe().ok(), std::env::current_dir().ok()]
-        .into_iter()
-        .flatten()
+    for seed in [
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.canonicalize().ok()),
+        std::env::current_exe().ok(),
+        std::env::current_dir().ok(),
+    ]
+    .into_iter()
+    .flatten()
     {
         if let Some(found) = seed
             .ancestors()

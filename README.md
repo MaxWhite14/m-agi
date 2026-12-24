@@ -6,13 +6,20 @@
 
 ## Установка и симлинк
 
-Требования: Rust toolchain (`cargo`), Python 3.9+ (для установщика кита) и каталог `~/.local/bin` в `PATH`.
+Быстрая автоматическая установка одной командой (macOS и Linux):
 
 ```bash
-git clone https://github.com/MaxWhite14/m-agi.git ~/.m-agi
-cd ~/.m-agi && cargo build --release
-mkdir -p ~/.local/bin && ln -sf ~/.m-agi/bin/m-agi ~/.local/bin/m-agi
-m-agi
+curl -fsSL https://raw.githubusercontent.com/MaxWhite14/m-agi/main/install.sh | bash
+```
+
+Скрипт `install.sh` клонирует репозиторий в `~/.m-agi`, на macOS проверяет Xcode Command Line Tools, при отсутствии `cargo` сам ставит Rust через `rustup`, собирает нативный бинарник `target/release/m-agi` и создаёт симлинк `~/.local/bin/m-agi`.
+
+Ручная установка (с `&&`, чтобы оболочка сразу останавливалась при любой ошибке):
+
+```bash
+git clone https://github.com/MaxWhite14/m-agi.git ~/.m-agi \
+  && cd ~/.m-agi \
+  && ./install.sh
 ```
 
 Если `~/.local/bin` ещё не в `PATH`, добавьте в `~/.zshrc` или `~/.bashrc`:
@@ -21,12 +28,14 @@ m-agi
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Скрипт `bin/m-agi` запускает собранный бинарник `target/release/m-agi`, а если он ещё не скомпилирован — автоматически откатывается на Python TUI (`kit/tui.py`).
+Скрипт `bin/m-agi` запускает только скомпилированный нативный Rust-бинарник `target/release/m-agi` (автоматически собирает его при наличии `cargo`, либо завершается с понятной ошибкой).
 
 Обновление до свежей версии:
 
 ```bash
 cd ~/.m-agi && git pull && cargo build --release
+# или
+~/.m-agi/install.sh
 ```
 
 ### Установка в проект без UI

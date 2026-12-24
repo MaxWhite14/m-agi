@@ -1,14 +1,14 @@
-# Code map — built against 703009d6568cdf8c64ea2196e33afb2628353ee6
+# Code map — built against 7ba4fca9c51e6c27e29fdcdac2acafa8c330df27
 
 ## Module boundaries
 - `crates/m-agi/` — native Rust Knowledge-First model aggregator, 3-tier SQLite FTS5 context compressor, parallel 3-node MAGI Council, and 60 FPS `ratatui` TUI (`Cargo.toml:1`)
-- `bin/` — executable terminal launcher (`bin/m-agi:1`) dispatching via `os.execv` to `target/release/m-agi` (fallback: `kit/tui.py`)
+- `bin/` — executable POSIX shell launcher (`bin/m-agi:1`) dispatching via `exec` to native Rust `target/release/m-agi` (auto-builds with `cargo` if missing); `install.sh` bootstraps dependencies and symlink
 - `shared/` — canonical policies, 37 core skills (`skills_folder/`), profiles, templates and shared scripts (`scripts/`)
 - `packs/` — opt-in domain packs (`ml/`, `golang/`, `office/`) with profiles, routing and skills
 - `adapters/` — 6 host adapters (`codex/`, `claude_code/`, `cursor/`, `glm/`, `antigravity/`, `opencode/`)
 - `scripts/` — kit generator (`sync_kit.py`), validator (`validate_kit.py`) and canonical security/anti-cheat scripts (`scripts/security/`)
 - `docs/` — architecture, install, scenarios and walkthrough docs (`HOW_IT_WORKS.md`, `SCENARIOS.md`, `EXAMPLE_RUN.md`, `INSTALL.md`)
-- `kit/` — portable target-project installer (`install.py`), loadout JSON bridge (`loadout.py`) and Python curses fallback (`tui.py`)
+- `kit/` — portable target-project installer (`install.py`) and loadout JSON bridge (`loadout.py`)
 - `evals/` — skill trigger/structure evaluations (`run.py`) and code-map freshness check (`check_code_map.py`)
 - `tests/` — Python unittest suite for kit generation, validation, installer, OpenCode and security scripts
 

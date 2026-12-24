@@ -17,13 +17,16 @@ python3 -B kit/install.py --target <project> --adapter <codex|claude|cursor|zcod
 ./bin/m-agi --target <project>
 ```
 
-Для сборки нативного бинарника `target/release/m-agi` (60 FPS `ratatui` TUI,
+Для установки и сборки нативного бинарника `target/release/m-agi` (60 FPS `ratatui` TUI,
 консенсус `MELCHIOR-1 / BALTHASAR-2 / CASPER-3`, 3-уровневое сжатие контекста
-и SQLite FTS5 память) и глобального запуска:
+и SQLite FTS5 память) используйте `./install.sh` (или одну команду
+`curl -fsSL https://raw.githubusercontent.com/MaxWhite14/m-agi/main/install.sh | bash`),
+либо ручную сборку и глобальный симлинк:
 
 ```sh
-cargo build --release --manifest-path Cargo.toml
-mkdir -p ~/.local/bin && ln -sf "$PWD/bin/m-agi" ~/.local/bin/m-agi
+./install.sh
+# или вручную:
+cargo build --release --manifest-path Cargo.toml && mkdir -p ~/.local/bin && ln -sf "$PWD/bin/m-agi" ~/.local/bin/m-agi
 ```
 
 Провайдеры моделей для `m-agi` настраиваются в `~/.config/m-agi/providers.toml`
@@ -35,7 +38,7 @@ mkdir -p ~/.local/bin && ln -sf "$PWD/bin/m-agi" ~/.local/bin/m-agi
 - **Локальные серверы:** OpenAI-совместимые endpoint-ы `Ollama`, `vLLM`,
   `NVIDIA Triton`, `llama.cpp` (`base_url` в `providers.toml`).
 
-Интерактивный терминал `m-agi` (или `./bin/m-agi`, либо fallback `python3 -B kit/tui.py`)
+Интерактивный терминал `m-agi` (или `./bin/m-agi`)
 содержит 6 вкладок (`F1..F6`):
 - `1:CHAT` — чат с живой анимацией `THINKING [сек]`, деревом активированных
   скиллов (`◈ SKILL`) и инструментов (`▸ READ / EDIT / EXEC / AGENT`), а также

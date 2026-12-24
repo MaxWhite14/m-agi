@@ -495,7 +495,7 @@ def render_loadout_md(loadout, working_context_lines=0):
     lines = [
         "# Active workflow loadout",
         "",
-        "Generated from `.agent-workflow/loadout.json` (edit via `kit/tui.py` or `bin/m-agi`).",
+        "Generated from `.agent-workflow/loadout.json` (edit via `m-agi`).",
         "",
         f"- Adapter: `{loadout.get('adapter', 'antigravity')}`",
         f"- Build preset: `{loadout.get('preset', 'custom')}`",

@@ -1,27 +1,47 @@
-#!/usr/bin/env python3
-"""Native M-AGI launcher: execs compiled Rust target/release/m-agi (fallback: kit/tui.py)."""
-import importlib.util
-import os
-import sys
-from pathlib import Path
+#!/usr/bin/env sh
+set -eu
 
-sys.dont_write_bytecode = True
+SOURCE="$0"
+while [ -L "$SOURCE" ]; do
+  DIR="$(CDPATH= cd -- "$(dirname -- "$SOURCE")" && pwd -P)"
+  LINK="$(readlink -- "$SOURCE")"
+  case "$LINK" in
+    /*) SOURCE="$LINK" ;;
+    *) SOURCE="$DIR/$LINK" ;;
+  esac
+done
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$SOURCE")" && pwd -P)"
+KIT_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd -P)"
 
+M_AGI_KIT_ROOT="${M_AGI_KIT_ROOT:-$KIT_ROOT}"
+export M_AGI_KIT_ROOT
 
-def _run():
-    kit_root = Path(__file__).resolve().parent.parent
-    os.environ.setdefault("M_AGI_KIT_ROOT", str(kit_root))
-    native = kit_root / "target" / "release" / "m-agi"
-    if native.is_file() and os.access(native, os.X_OK):
-        os.execv(str(native), [str(native), *sys.argv[1:]])
+NATIVE="$KIT_ROOT/target/release/m-agi"
+if [ -x "$NATIVE" ]; then
+  exec "$NATIVE" "$@"
+fi
 
-    tui_path = kit_root / "kit" / "tui.py"
-    spec = importlib.util.spec_from_file_location("kit_tui", tui_path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["kit_tui"] = mod
-    spec.loader.exec_module(mod)
-    return mod.main()
+CARGO_BIN="$(command -v cargo 2>/dev/null || true)"
+if [ -z "$CARGO_BIN" ] && [ -n "${HOME:-}" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then
+  CARGO_BIN="$HOME/.cargo/bin/cargo"
+fi
 
+if [ -n "$CARGO_BIN" ] && [ "${M_AGI_NO_AUTOBUILD:-0}" != "1" ]; then
+  printf '%s\n' "m-agi: target/release/m-agi not found — building native Rust binary..." >&2
+  if [ "$(uname -s)" = "Darwin" ]; then
+    if ! command -v cc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
+      printf '%s\n' "m-agi: C compiler (cc/clang) not found — run: xcode-select --install" >&2
+      exit 1
+    fi
+  fi
+  "$CARGO_BIN" build --release --manifest-path "$KIT_ROOT/Cargo.toml"
+  if [ -x "$NATIVE" ]; then
+    exec "$NATIVE" "$@"
+  fi
+fi
 
-if __name__ == "__main__":
-    sys.exit(_run())
+printf '%s\n' "m-agi: native Rust binary not found at $NATIVE" >&2
+printf '%s\n' "m-agi: run \"$KIT_ROOT/install.sh\" or:" >&2
+printf '%s\n' "  curl -fsSL https://raw.githubusercontent.com/MaxWhite14/m-agi/main/install.sh | bash" >&2
+printf '%s\n' "(which installs Rust if missing and compiles m-agi)." >&2
+exit 1
