@@ -664,13 +664,13 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
     frame.render_widget(input_para, chunks[2]);
 
     if shell_mode {
-        if !model.shell_running && model.theme_picker.is_none() {
+        if !model.shell_running && model.theme_picker.is_none() && model.resume_picker.is_none() {
             let sh_hist = model.matching_shell_history();
             if !sh_hist.is_empty() {
                 draw_shell_history_popup(frame, area, chunks[2], &sh_hist, model.slash_cursor);
             }
         }
-    } else if model.theme_picker.is_none() {
+    } else if model.theme_picker.is_none() && model.resume_picker.is_none() {
         let specs = model.provider_autocomplete_specs();
         let suggestions = super::slash::match_slash_suggestions(&model.input_buffer, &specs);
         if !suggestions.is_empty() {

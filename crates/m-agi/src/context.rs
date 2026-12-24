@@ -52,6 +52,14 @@ impl AnchoredSlots {
     }
 }
 
+/// Serializable snapshot of conversation turns and anchored compaction slots.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSnapshot {
+    pub turns: Vec<IrTurn>,
+    pub anchored: AnchoredSlots,
+    pub next_turn_id: u64,
+}
+
 /// Provider-ready prompt payload produced by [`ContextEngine::prepare_for_provider`].
 #[derive(Debug, Clone)]
 pub struct PreparedPrompt {
@@ -129,6 +137,25 @@ impl ContextEngine {
             verbatim_tail_tokens: 15_000,
             auto_compact_pct: 75,
         }
+    }
+
+    /// Exports a serializable snapshot of turns, anchored slots, and next turn ID.
+    pub fn export_snapshot(&self) -> ContextSnapshot {
+        ContextSnapshot {
+            turns: self.turns.clone(),
+            anchored: self.anchored.clone(),
+            next_turn_id: self.next_turn_id,
+        }
+    }
+
+    /// Restores turns, anchored slots, and monotonic turn ID counter from a snapshot.
+    pub fn restore_snapshot(&mut self, snap: ContextSnapshot) {
+        let max_id = snap.turns.iter().map(|t| t.id).max().unwrap_or(0);
+        self.turns = snap.turns;
+        self.anchored = snap.anchored;
+        self.next_turn_id = snap.next_turn_id.max(max_id.saturating_add(1)).max(1);
+        self.vendor_to_canonical.clear();
+        self.canonical_to_vendor.clear();
     }
 
     /// Appends a plain text/reasoning turn and returns its assigned monotonic turn ID.
@@ -520,5 +547,34 @@ mod tests {
             .unwrap_or("")
             .contains("<evolved_context>"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn context_snapshot_export_and_restore_preserves_turns_and_resets_tool_maps() {
+        let mut eng = ContextEngine::new("s-snap", snap(10));
+        eng.push_turn(MessageRole::User, "first", None);
+        eng.anchored.intent_and_constraints = "keep deterministic".into();
+        let _ = eng.register_vendor_tool_id("gemini-api", "vendor_call_1");
+
+        let exported = eng.export_snapshot();
+        assert_eq!(exported.turns.len(), 1);
+        assert_eq!(exported.next_turn_id, 2);
+
+        let mut restored = ContextEngine::new("s-snap-2", snap(10));
+        let _ = restored.register_vendor_tool_id("openai", "stale_vendor_call");
+        restored.restore_snapshot(ContextSnapshot {
+            next_turn_id: 0,
+            ..exported.clone()
+        });
+        assert_eq!(restored.turns, exported.turns);
+        assert_eq!(restored.anchored, exported.anchored);
+        assert_eq!(
+            restored.push_turn(MessageRole::Assistant, "second", None),
+            2
+        );
+        assert_eq!(
+            restored.vendor_tool_id_for("openai", "call_00000001"),
+            "call_00000001"
+        );
     }
 }

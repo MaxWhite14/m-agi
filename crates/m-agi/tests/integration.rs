@@ -5224,3 +5224,114 @@ fn smooth_120hz_chat_scroll_glides_and_clamps_without_overflow() {
     assert_eq!(ui.chat_scroll, max_s);
     assert!(ui.chat_follow_tail);
 }
+
+#[test]
+fn chat_session_autosave_and_resume_picker_restores_context_and_model() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::{handle_key_event, persist_active_session};
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    struct DirCleanup(std::path::PathBuf);
+    impl Drop for DirCleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_resume_e2e_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = DirCleanup(ws.clone());
+
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+
+    let mut ctx = ContextEngine::new("sess-1", build_knowledge_prefix(&ws));
+    ctx.push_turn(MessageRole::User, "Implement safe session resume", None);
+    ctx.push_turn(
+        MessageRole::Assistant,
+        "Added SQLite snapshot persistence.",
+        Some("claude-sonnet-4-6".into()),
+    );
+    ctx.anchored.intent_and_constraints = "Keep API stable".into();
+
+    let mut ui = UiModel::new(
+        ActiveScreen::Chat,
+        AppConfig::default_with_presets(),
+        Vec::new(),
+        state.clone(),
+    );
+    ui.chat_log.push((
+        "YOU".into(),
+        "Implement safe session resume".into(),
+        m_agi::tui::theme::CYAN,
+    ));
+    ui.chat_log.push((
+        "claude".into(),
+        "Added SQLite snapshot persistence.".into(),
+        m_agi::tui::theme::NEON_GREEN,
+    ));
+    ui.chat_thoughts.insert(1, "deep chain".into());
+    ui.active_session_model = Some("claude@sonnet".into());
+    persist_active_session(&ui, &ctx, &mem);
+
+    let mut ui2 = UiModel::new(
+        ActiveScreen::Chat,
+        AppConfig::default_with_presets(),
+        Vec::new(),
+        state,
+    );
+    let mut ctx2 = ContextEngine::new("sess-fresh", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(8);
+    let mut rt2 = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+
+    ui2.input_buffer = "/resume".into();
+    ui2.input_cursor = ui2.input_buffer.len();
+    assert!(!handle_key_event(
+        &mut ui2,
+        &mut bridge,
+        &mem,
+        &mut ctx2,
+        &mut rt2,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert!(ui2.resume_picker.is_some());
+    let snap = render_snapshot(&ui2, 110, 28).expect("render resume picker snapshot");
+    assert!(
+        snap.contains("RESUME SESSION"),
+        "expected RESUME SESSION modal in:\n{snap}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui2,
+        &mut bridge,
+        &mem,
+        &mut ctx2,
+        &mut rt2,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert!(ui2.resume_picker.is_none());
+    assert_eq!(ctx2.turns.len(), 2);
+    assert_eq!(ctx2.anchored.intent_and_constraints, "Keep API stable");
+    assert!(ui2.chat_log.len() >= 2);
+    assert_eq!(
+        ui2.chat_thoughts.get(&1).map(String::as_str),
+        Some("deep chain")
+    );
+    assert_eq!(ui2.active_session_model.as_deref(), Some("claude@sonnet"));
+}

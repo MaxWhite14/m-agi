@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::{EvolutionGeneration, FailureSignal, GenerationStatus, MutationKind, NodeDecision};
 
@@ -56,6 +57,45 @@ pub struct RecallHit {
     pub session_id: String,
     pub source_label: String,
     pub snippet: String,
+}
+
+/// Single persisted UI chat log entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedLogEntry {
+    pub role: String,
+    pub text: String,
+    pub color_tag: String,
+}
+
+/// Full serializable chat session snapshot stored in SQLite.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedChatSession {
+    pub schema_version: u32,
+    pub session_id: String,
+    pub title: String,
+    pub model_override: Option<String>,
+    pub updated_epoch: u64,
+    pub turns: Vec<crate::IrTurn>,
+    pub anchored: crate::context::AnchoredSlots,
+    pub next_turn_id: u64,
+    pub chat_log: Vec<PersistedLogEntry>,
+    pub chat_thoughts: std::collections::BTreeMap<usize, String>,
+    pub context_tokens: usize,
+    pub masked_count: usize,
+    pub compacted_count: usize,
+    pub last_risk_pct: u8,
+}
+
+/// Lightweight listing metadata for a persisted chat session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSessionSummary {
+    pub session_id: String,
+    pub title: String,
+    pub active_provider: String,
+    pub model_override: Option<String>,
+    pub updated_epoch: u64,
+    pub turn_count: usize,
+    pub preview: String,
 }
 
 /// Persistent SQLite WAL + FTS5 store for masked tool outputs and session snapshots.
@@ -237,6 +277,101 @@ impl MemoryStore {
             .query_row(sql, params![session_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()
             .map_err(|e| format!("failed to load session {session_id}: {e}"))
+    }
+
+    /// Serializes and persists a chat session (with automatic secret redaction).
+    pub fn save_chat_session(
+        &self,
+        active_provider: &str,
+        session: &PersistedChatSession,
+    ) -> Result<(), String> {
+        let json = serde_json::to_string(session).map_err(|e| {
+            format!(
+                "failed to serialize chat session {}: {e}",
+                session.session_id
+            )
+        })?;
+        self.save_session(&session.session_id, active_provider, &json)
+    }
+
+    /// Loads `(active_provider, PersistedChatSession)` if `session_id` holds valid chat JSON.
+    pub fn load_chat_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<(String, PersistedChatSession)>, String> {
+        let Some((provider, json)) = self.load_session(session_id)? else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_str::<PersistedChatSession>(&json)
+            .ok()
+            .map(|session| (provider, session)))
+    }
+
+    /// Lists persisted chat sessions newest-first (ignoring legacy non-chat rows).
+    pub fn list_chat_sessions(&self, limit: usize) -> Result<Vec<SavedSessionSummary>, String> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare("SELECT session_id, active_provider, state_json FROM sessions")
+            .map_err(|e| format!("prepare list_chat_sessions failed: {e}"))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| format!("list_chat_sessions query failed: {e}"))?;
+        let mut summaries = Vec::new();
+        for row in rows {
+            let (session_id, active_provider, json) =
+                row.map_err(|e| format!("failed to read session row: {e}"))?;
+            let Ok(session) = serde_json::from_str::<PersistedChatSession>(&json) else {
+                continue;
+            };
+            let preview = session_preview(&session);
+            summaries.push(SavedSessionSummary {
+                session_id,
+                title: session.title,
+                active_provider,
+                model_override: session.model_override,
+                updated_epoch: session.updated_epoch,
+                turn_count: session.turns.len(),
+                preview,
+            });
+        }
+        summaries.sort_by(|a, b| {
+            b.updated_epoch
+                .cmp(&a.updated_epoch)
+                .then_with(|| b.session_id.cmp(&a.session_id))
+        });
+        summaries.truncate(limit);
+        Ok(summaries)
+    }
+
+    /// Loads the most recently updated persisted chat session, if any.
+    pub fn load_latest_chat_session(
+        &self,
+    ) -> Result<Option<(String, PersistedChatSession)>, String> {
+        let Some(latest) = self.list_chat_sessions(1)?.into_iter().next() else {
+            return Ok(None);
+        };
+        self.load_chat_session(&latest.session_id)
+    }
+
+    /// Deletes a persisted session row by `session_id`; returns `true` if a row was removed.
+    pub fn delete_session(&self, session_id: &str) -> Result<bool, String> {
+        let affected = self
+            .lock()?
+            .execute(
+                "DELETE FROM sessions WHERE session_id = ?1",
+                params![session_id],
+            )
+            .map_err(|e| format!("failed to delete session {session_id}: {e}"))?;
+        Ok(affected > 0)
     }
 
     /// Returns whether recursive self-improvement is enabled for this workspace (default `true`).
@@ -599,6 +734,21 @@ impl MemoryStore {
     }
 }
 
+fn session_preview(session: &PersistedChatSession) -> String {
+    let raw = session
+        .turns
+        .iter()
+        .find(|t| t.role == crate::MessageRole::User && !t.content.trim().is_empty())
+        .map(|t| t.content.as_str())
+        .unwrap_or(session.title.as_str());
+    raw.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(64)
+        .collect()
+}
+
 fn now_epoch() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -762,6 +912,129 @@ mod tests {
         assert!(store.delete_generation(id1).expect("delete g1"));
         let g2_loaded = store.get_generation(id2).expect("get g2").expect("exists");
         assert_eq!(g2_loaded.parent_id, None);
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn chat_session_save_list_load_and_delete_roundtrip() {
+        use std::collections::BTreeMap;
+
+        use crate::context::AnchoredSlots;
+        use crate::{IrTurn, MessageRole};
+
+        let ws = temp_workspace("chat_sessions");
+        let store = MemoryStore::open_for_workspace(&ws).expect("open store");
+
+        // Legacy non-chat JSON row should be ignored by chat loaders/listers.
+        store
+            .save_session("legacy-1", "openai", "{\"legacy\":true}")
+            .expect("save legacy");
+        assert!(store
+            .load_chat_session("legacy-1")
+            .expect("load legacy")
+            .is_none());
+
+        let secret = ["sk", "ant", "api03", "1234567890abcdef1234567890"].join("-");
+        let older = PersistedChatSession {
+            schema_version: 1,
+            session_id: "chat-1".into(),
+            title: "First chat".into(),
+            model_override: None,
+            updated_epoch: 100,
+            turns: vec![IrTurn {
+                id: 1,
+                role: MessageRole::User,
+                content: format!("  hello\n   world token={secret}  "),
+                attachments: Vec::new(),
+                origin_model: None,
+                thinking: None,
+                opaque_signature: None,
+                tool_calls: Vec::new(),
+                tool_result: None,
+                approx_tokens: 12,
+            }],
+            anchored: AnchoredSlots::default(),
+            next_turn_id: 2,
+            chat_log: vec![PersistedLogEntry {
+                role: "user".into(),
+                text: format!("auth {secret}"),
+                color_tag: "cyan".into(),
+            }],
+            chat_thoughts: BTreeMap::from([(0usize, "thinking".into())]),
+            context_tokens: 120,
+            masked_count: 1,
+            compacted_count: 0,
+            last_risk_pct: 15,
+        };
+        let newer = PersistedChatSession {
+            schema_version: 1,
+            session_id: "chat-2".into(),
+            title: "Second chat title fallback".into(),
+            model_override: Some("claude-sonnet".into()),
+            updated_epoch: 200,
+            turns: Vec::new(),
+            anchored: AnchoredSlots {
+                intent_and_constraints: "Stay fast".into(),
+                ..AnchoredSlots::default()
+            },
+            next_turn_id: 1,
+            chat_log: Vec::new(),
+            chat_thoughts: BTreeMap::new(),
+            context_tokens: 64,
+            masked_count: 0,
+            compacted_count: 1,
+            last_risk_pct: 5,
+        };
+
+        store
+            .save_chat_session("anthropic", &older)
+            .expect("save older");
+        store
+            .save_chat_session("claude", &newer)
+            .expect("save newer");
+
+        let listed = store.list_chat_sessions(10).expect("list");
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].session_id, "chat-2");
+        assert_eq!(listed[0].preview, "Second chat title fallback");
+        assert_eq!(listed[0].turn_count, 0);
+        assert_eq!(listed[1].session_id, "chat-1");
+        assert!(listed[1]
+            .preview
+            .starts_with("hello world token=[REDACTED]"));
+        assert_eq!(listed[1].turn_count, 1);
+
+        let (latest_prov, latest) = store
+            .load_latest_chat_session()
+            .expect("load latest")
+            .expect("exists");
+        assert_eq!(latest_prov, "claude");
+        assert_eq!(latest.session_id, "chat-2");
+        assert_eq!(latest.model_override.as_deref(), Some("claude-sonnet"));
+
+        let (prov1, loaded1) = store
+            .load_chat_session("chat-1")
+            .expect("load chat-1")
+            .expect("exists");
+        assert_eq!(prov1, "anthropic");
+        assert!(!loaded1.turns[0].content.contains(&secret));
+        assert!(loaded1.turns[0].content.contains("[REDACTED]"));
+        assert!(!loaded1.chat_log[0].text.contains(&secret));
+        assert!(loaded1.chat_log[0].text.contains("[REDACTED]"));
+        assert_eq!(
+            loaded1.chat_thoughts.get(&0).map(String::as_str),
+            Some("thinking")
+        );
+
+        assert!(store.delete_session("chat-2").expect("delete chat-2"));
+        assert!(!store.delete_session("chat-2").expect("delete missing"));
+        assert_eq!(
+            store
+                .load_latest_chat_session()
+                .expect("latest after delete")
+                .map(|(_, s)| s.session_id),
+            Some("chat-1".into())
+        );
         let _ = fs::remove_dir_all(&ws);
     }
 }

@@ -41,7 +41,29 @@ struct CliArgs {
     evolve_toggle: Option<bool>,
     json: bool,
     providers: bool,
+    resume: Option<String>,
     help: bool,
+}
+
+fn is_known_subcommand(s: &str) -> bool {
+    matches!(
+        s,
+        "chat"
+            | "settings"
+            | "models"
+            | "map"
+            | "update"
+            | "harness"
+            | "forge"
+            | "config"
+            | "magi"
+            | "evolve"
+            | "providers"
+            | "install"
+            | "guide"
+            | "help-ui"
+            | "resume"
+    )
 }
 
 fn take_val(it: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
@@ -70,10 +92,11 @@ fn parse_args() -> Result<CliArgs, String> {
         evolve_toggle: None,
         json: false,
         providers: false,
+        resume: None,
         help: false,
     };
     let mut task_parts = Vec::new();
-    let mut it = env::args().skip(1);
+    let mut it = env::args().skip(1).peekable();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "-h" | "--help" => args.help = true,
@@ -135,32 +158,37 @@ fn parse_args() -> Result<CliArgs, String> {
             "--off" => args.evolve_toggle = Some(false),
             "--json" => args.json = true,
             "--providers" => args.providers = true,
+            "-r" | "--resume" => {
+                if it
+                    .peek()
+                    .is_some_and(|next| !next.starts_with('-') && !is_known_subcommand(next))
+                {
+                    args.resume = it.next();
+                } else {
+                    args.resume = Some(String::new());
+                }
+            }
+            s if s.starts_with("--resume=") => {
+                args.resume = Some(s["--resume=".len()..].to_string());
+            }
+            s if s.starts_with("-r=") => {
+                args.resume = Some(s["-r=".len()..].to_string());
+            }
             s if s.starts_with('-') => return Err(format!("unknown option: {s}")),
             pos => {
-                if args.subcommand.is_none()
-                    && matches!(
-                        pos,
-                        "chat"
-                            | "settings"
-                            | "models"
-                            | "map"
-                            | "harness"
-                            | "forge"
-                            | "config"
-                            | "magi"
-                            | "evolve"
-                            | "providers"
-                            | "install"
-                            | "update"
-                            | "guide"
-                            | "help-ui"
-                    )
-                {
+                if args.subcommand.is_none() && is_known_subcommand(pos) {
                     args.subcommand = Some(pos.to_string());
+                    if pos == "resume" {
+                        args.resume = Some(String::new());
+                    }
                 } else if matches!(args.subcommand.as_deref(), Some("magi" | "evolve")) {
                     task_parts.push(pos.to_string());
                 } else if args.subcommand.as_deref() == Some("install") && args.adapter.is_none() {
                     args.adapter = Some(pos.to_string());
+                } else if args.subcommand.as_deref() == Some("resume")
+                    && args.resume.as_deref() == Some("")
+                {
+                    args.resume = Some(pos.to_string());
                 } else {
                     return Err(format!("unexpected positional argument: {pos}"));
                 }
@@ -173,10 +201,12 @@ fn parse_args() -> Result<CliArgs, String> {
 
 fn print_help() {
     println!(
-        "Usage: m-agi [chat|settings|models|map|harness|guide|magi \"<task>\"|install <adapter>|update|providers] [OPTIONS]\n\
+        "Usage: m-agi [chat|resume [ID]|settings|models|map|harness|guide|magi \"<task>\"|install <adapter>|update|providers] [OPTIONS]\n\
          \n\
          Commands:\n\
            m-agi                           Launch interactive chat + HUD\n\
+           m-agi resume [ID]               Resume latest (or specified) saved chat session in workspace\n\
+           m-agi --resume [ID]             Alias for `m-agi resume [ID]`\n\
            m-agi settings                  Open current-project SETTINGS (CORE, CTX, SHORTCUTS, MODELS, MAP) [F3]\n\
            m-agi models                    Open SETTINGS -> 4:MODELS role/model selector [F3]\n\
            m-agi map                       Open SETTINGS -> 5:MAP workspace code map & structure audit [F3]\n\
@@ -196,6 +226,7 @@ fn print_help() {
            --preset <ID>       Load a named loadout preset\n\
            --provider <ID>     Override active provider profile\n\
            -p, --prompt <TEXT> Run a single headless completion to stdout and exit\n\
+           -r, --resume [ID]   Resume latest (or specified) saved chat session and launch TUI\n\
            --apply             Apply loadout to target and exit\n\
            --list-presets      List available presets and exit\n\
            --snapshot          Render headless TUI snapshot and exit\n\
@@ -453,7 +484,8 @@ async fn run_cli() -> Result<u8, String> {
         Some("settings" | "config" | "models" | "map") => ActiveScreen::Settings,
         Some("harness" | "forge") => ActiveScreen::ExpHarness,
         Some("guide" | "help-ui") => ActiveScreen::Guide,
-        Some("chat") => ActiveScreen::Chat,
+        Some("chat" | "resume") => ActiveScreen::Chat,
+        _ if args.resume.is_some() => ActiveScreen::Chat,
         _ if args.target_explicit || args.preset.is_some() || args.snapshot => {
             ActiveScreen::ExpHarness
         }
@@ -563,7 +595,30 @@ async fn run_cli() -> Result<u8, String> {
     }
 
     let knowledge = build_knowledge_prefix(&args.target);
-    let ctx_engine = ContextEngine::new("default", knowledge);
+    let mut ctx_engine = ContextEngine::new("default", knowledge);
+    if let Some(ref target_id) = args.resume {
+        if target_id.is_empty() {
+            match m_agi::tui::controller::restore_latest_chat_session(
+                &mut ui_model,
+                &mut ctx_engine,
+                &memory,
+            ) {
+                Ok(Some(title)) => ui_model.status_msg = format!("RESUMED: {title}"),
+                Ok(None) => ui_model.status_msg = "RESUME: нет сохранённых сессий".into(),
+                Err(e) => ui_model.status_msg = format!("RESUME ERROR: {e}"),
+            }
+        } else {
+            match m_agi::tui::controller::restore_chat_session_into_active(
+                &mut ui_model,
+                &mut ctx_engine,
+                &memory,
+                target_id,
+            ) {
+                Ok(title) => ui_model.status_msg = format!("RESUMED: {title}"),
+                Err(e) => return Err(e),
+            }
+        }
+    }
     run_tui(ui_model, bridge, memory, ctx_engine).await?;
     Ok(0)
 }

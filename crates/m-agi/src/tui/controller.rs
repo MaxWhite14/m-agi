@@ -7,14 +7,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use tokio::sync::mpsc;
 
 use crate::config::{AppConfig, OrchestrationRole, ProviderProfile};
-use crate::context::{ContextEngine, PreparedPrompt};
+use crate::context::{ContextEngine, ContextSnapshot, PreparedPrompt};
 use crate::council;
 use crate::loadout_bridge::{BridgeState, LoadoutBridge};
 use crate::media::{
     copy_text_to_clipboard, expand_path_str, extract_pasted_image_paths, load_image_attachment,
     paste_image_from_clipboard, read_clipboard_any, ClipboardContent,
 };
-use crate::memory::MemoryStore;
+use crate::memory::{MemoryStore, PersistedChatSession, PersistedLogEntry};
 use crate::provider::{self, discover_providers, set_idle_timeout_secs};
 use crate::{
     MagiNodeRole, MessageRole, NodeDecision, ProviderCategory, StreamEvent, SubagentStatus,
@@ -24,10 +24,10 @@ use crate::{
 use super::shortcuts::{ChatAction, MatchOutcome, RecordStep, ShortcutBinding, ShortcutRecorder};
 use super::state::{
     ActiveScreen, ApiKeyInputModal, ApplyModalState, ApplySource, BaseUrlInputModal, CoreFolder,
-    ExpHarnessTab, ModelsNav, NavFocus, PathPickerState, PendingTerminalAuth, SessionAttention,
-    SessionBarHit, SessionSlot, SettingsTab, UiModel, MAX_CHAT_SESSIONS,
+    ExpHarnessTab, ModelsNav, NavFocus, PathPickerState, PendingTerminalAuth, ResumePickerState,
+    SessionAttention, SessionBarHit, SessionSlot, SettingsTab, UiModel, MAX_CHAT_SESSIONS,
 };
-use super::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN};
+use super::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN, STEEL};
 use super::{ParkedSessionRuntime, RuntimeBgEvent, RuntimeState, TurnAccum};
 
 /// Launches a parallel 3-node MAGI council run and switches to `ActiveScreen::Council`.
@@ -193,6 +193,10 @@ pub fn handle_key_event(
         handle_theme_picker_key(model, key);
         return false;
     }
+    if model.resume_picker.is_some() {
+        handle_resume_picker_key(model, memory, ctx, key);
+        return false;
+    }
     if model.screen == ActiveScreen::Settings && model.shortcut_recorder.is_some() {
         handle_shortcut_recorder_key(model, key);
         return false;
@@ -212,7 +216,7 @@ pub fn handle_key_event(
         let mut tmp_pending = Vec::new();
         if let MatchOutcome::Matched(act) = model.shortcuts.match_key(&mut tmp_pending, key) {
             if act.is_session_action() {
-                execute_chat_action(act, model, ctx, rt);
+                execute_chat_action(act, model, memory, ctx, rt);
                 return false;
             }
         }
@@ -385,11 +389,229 @@ fn ensure_at_least_one_session(model: &mut UiModel, ctx: &ContextEngine) {
     }
 }
 
+fn now_epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn resolve_persisted_title(current_title: &str, turns: &[crate::IrTurn]) -> String {
+    if current_title.starts_with("Сессия ") {
+        if let Some(first_user) = turns
+            .iter()
+            .find(|t| t.role == MessageRole::User && !t.content.trim().is_empty())
+        {
+            let cleaned = first_user
+                .content
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !cleaned.is_empty() {
+                return if cleaned.chars().count() > 32 {
+                    let head: String = cleaned.chars().take(31).collect();
+                    format!("{head}…")
+                } else {
+                    cleaned
+                };
+            }
+        }
+    }
+    current_title.to_string()
+}
+
+struct PersistedSessionSource<'a> {
+    session_id: &'a str,
+    title: &'a str,
+    model_override: Option<&'a str>,
+    ctx: &'a ContextEngine,
+    chat_log: &'a [(String, String, ratatui::style::Color)],
+    chat_thoughts: &'a std::collections::BTreeMap<usize, String>,
+    context_tokens: usize,
+    masked_count: usize,
+    compacted_count: usize,
+    last_risk_pct: u8,
+}
+
+fn save_session_source(
+    src: PersistedSessionSource<'_>,
+    active_provider: &str,
+    memory: &MemoryStore,
+) {
+    if src.ctx.turns.is_empty() && src.chat_log.is_empty() {
+        return;
+    }
+    let snap = src.ctx.export_snapshot();
+    let title = resolve_persisted_title(src.title, &snap.turns);
+    let chat_log = src
+        .chat_log
+        .iter()
+        .map(|(role, text, color)| PersistedLogEntry {
+            role: role.clone(),
+            text: text.clone(),
+            color_tag: super::state::color_to_tag(*color).to_string(),
+        })
+        .collect();
+    let persisted = PersistedChatSession {
+        schema_version: 1,
+        session_id: src.session_id.to_string(),
+        title,
+        model_override: src.model_override.map(str::to_string),
+        updated_epoch: now_epoch_secs(),
+        turns: snap.turns,
+        anchored: snap.anchored,
+        next_turn_id: snap.next_turn_id,
+        chat_log,
+        chat_thoughts: src.chat_thoughts.clone(),
+        context_tokens: src.context_tokens,
+        masked_count: src.masked_count,
+        compacted_count: src.compacted_count,
+        last_risk_pct: src.last_risk_pct,
+    };
+    let _ = memory.save_chat_session(active_provider, &persisted);
+}
+
+/// Serializes and auto-saves the active chat session to SQLite if non-empty.
+pub fn persist_active_session(model: &UiModel, ctx: &ContextEngine, memory: &MemoryStore) {
+    let default_title = format!("Сессия {}", model.active_session_idx + 1);
+    let title = model
+        .sessions
+        .get(model.active_session_idx)
+        .map_or(default_title.as_str(), |s| s.title.as_str());
+    save_session_source(
+        PersistedSessionSource {
+            session_id: &model.active_persist_id,
+            title,
+            model_override: model.active_session_model.as_deref(),
+            ctx,
+            chat_log: &model.chat_log,
+            chat_thoughts: &model.chat_thoughts,
+            context_tokens: model.context_tokens,
+            masked_count: model.masked_count,
+            compacted_count: model.compacted_count,
+            last_risk_pct: model.last_risk_pct,
+        },
+        &model.config.active_provider,
+        memory,
+    );
+}
+
+/// Serializes and auto-saves the active session and all non-empty parked sessions to SQLite.
+pub fn persist_all_sessions(model: &UiModel, ctx: &ContextEngine, memory: &MemoryStore) {
+    persist_active_session(model, ctx, memory);
+    for slot in &model.sessions {
+        if slot.uid == model.active_session_uid {
+            continue;
+        }
+        let Some(prt) = model.parked_runtimes.get(&slot.uid) else {
+            continue;
+        };
+        save_session_source(
+            PersistedSessionSource {
+                session_id: &slot.persist_id,
+                title: &slot.title,
+                model_override: slot.model_override.as_deref(),
+                ctx: &prt.ctx,
+                chat_log: &slot.chat_log,
+                chat_thoughts: &slot.chat_thoughts,
+                context_tokens: slot.context_tokens,
+                masked_count: slot.masked_count,
+                compacted_count: slot.compacted_count,
+                last_risk_pct: slot.last_risk_pct,
+            },
+            &model.config.active_provider,
+            memory,
+        );
+    }
+}
+
+/// Restores a persisted chat session (by exact or prefix `session_id`) into the active slot.
+pub fn restore_chat_session_into_active(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    memory: &MemoryStore,
+    session_id: &str,
+) -> Result<String, String> {
+    let query = session_id.trim();
+    if query.is_empty() {
+        return Err(format!("сессия '{session_id}' не найдена"));
+    }
+    let loaded = match memory.load_chat_session(query)? {
+        Some(hit) => Some(hit),
+        None => {
+            let sessions = memory.list_chat_sessions(50)?;
+            if let Some(first) = sessions
+                .into_iter()
+                .find(|s| s.session_id.starts_with(query))
+            {
+                memory.load_chat_session(&first.session_id)?
+            } else {
+                None
+            }
+        }
+    };
+    let Some((saved_provider, sess)) = loaded else {
+        return Err(format!("сессия '{session_id}' не найдена"));
+    };
+
+    ctx.restore_snapshot(ContextSnapshot {
+        turns: sess.turns,
+        anchored: sess.anchored,
+        next_turn_id: sess.next_turn_id,
+    });
+    ctx.session_id = sess.session_id.clone();
+
+    model.active_persist_id = sess.session_id.clone();
+    model.chat_log = sess
+        .chat_log
+        .into_iter()
+        .map(|e| (e.role, e.text, super::state::tag_to_color(&e.color_tag)))
+        .collect();
+    model.chat_thoughts = sess.chat_thoughts;
+    model.context_tokens = sess.context_tokens.max(ctx.knowledge.prefix_tokens);
+    model.masked_count = sess.masked_count;
+    model.compacted_count = sess.compacted_count;
+    model.last_risk_pct = sess.last_risk_pct;
+    model.active_session_model = sess.model_override.or_else(|| {
+        (!saved_provider.is_empty() && saved_provider != model.config.active_provider)
+            .then_some(saved_provider)
+    });
+
+    model.streaming = false;
+    super::clear_live_turn_progress(model);
+    model.chat_sel_anchor = None;
+    model.chat_sel_head = None;
+    model.chat_mouse_dragging = false;
+
+    if let Some(slot) = model.sessions.get_mut(model.active_session_idx) {
+        slot.persist_id = sess.session_id.clone();
+        slot.title = sess.title.clone();
+        slot.attention = SessionAttention::None;
+    }
+
+    model.chat_follow_tail = true;
+    model.chat_scroll = model.chat_layout.borrow().max_scroll;
+    model.sync_chat_scroll_targets();
+    Ok(sess.title)
+}
+
+/// Restores the most recently updated persisted chat session into the active slot, if one exists.
+pub fn restore_latest_chat_session(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    memory: &MemoryStore,
+) -> Result<Option<String>, String> {
+    let Some((_, sess)) = memory.load_latest_chat_session()? else {
+        return Ok(None);
+    };
+    restore_chat_session_into_active(model, ctx, memory, &sess.session_id).map(Some)
+}
+
 fn park_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeState) {
     let cur_idx = model.active_session_idx.min(model.sessions.len() - 1);
     let cur_uid = model.active_session_uid;
     let cursor = model.effective_input_cursor();
     let slot = &mut model.sessions[cur_idx];
+    slot.persist_id = model.active_persist_id.clone();
     slot.chat_log = std::mem::take(&mut model.chat_log);
     slot.input_buffer = std::mem::take(&mut model.input_buffer);
     slot.input_cursor = cursor;
@@ -442,6 +664,7 @@ fn activate_session_slot(
     slot.attention = SessionAttention::None;
     model.active_session_idx = target_idx;
     model.active_session_uid = target_uid;
+    model.active_persist_id = slot.persist_id.clone();
     model.chat_log = std::mem::take(&mut slot.chat_log);
     model.input_buffer = std::mem::take(&mut slot.input_buffer);
     let saved_cursor = slot.input_cursor;
@@ -493,11 +716,11 @@ fn activate_session_slot(
     }
 }
 
-/// Switches to `target_idx` (creating intermediate empty sessions up to `MAX_CHAT_SESSIONS`).
-pub fn switch_or_create_session(
+fn switch_or_create_session_with_memory(
     model: &mut UiModel,
     ctx: &mut ContextEngine,
     rt: &mut RuntimeState,
+    memory: Option<&MemoryStore>,
     target_idx: usize,
 ) {
     ensure_at_least_one_session(model, ctx);
@@ -527,6 +750,9 @@ pub fn switch_or_create_session(
             },
         );
     }
+    if let Some(mem) = memory {
+        persist_active_session(model, ctx, mem);
+    }
     park_active_session(model, ctx, rt);
     activate_session_slot(model, ctx, rt, target_idx);
     model.screen = ActiveScreen::Chat;
@@ -537,11 +763,21 @@ pub fn switch_or_create_session(
     );
 }
 
-/// Creates and switches to a new chat session (optionally named `custom_title`).
-pub fn create_new_session(
+/// Switches to `target_idx` (creating intermediate empty sessions up to `MAX_CHAT_SESSIONS`).
+pub fn switch_or_create_session(
     model: &mut UiModel,
     ctx: &mut ContextEngine,
     rt: &mut RuntimeState,
+    target_idx: usize,
+) {
+    switch_or_create_session_with_memory(model, ctx, rt, None, target_idx);
+}
+
+fn create_new_session_with_memory(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    memory: Option<&MemoryStore>,
     custom_title: Option<&str>,
 ) -> bool {
     ensure_at_least_one_session(model, ctx);
@@ -557,7 +793,7 @@ pub fn create_new_session(
         return false;
     }
     let new_idx = model.sessions.len();
-    switch_or_create_session(model, ctx, rt, new_idx);
+    switch_or_create_session_with_memory(model, ctx, rt, memory, new_idx);
     if let Some(title) = custom_title.map(str::trim).filter(|t| !t.is_empty()) {
         model.sessions[new_idx].title = title.to_string();
         model.status_msg = format!(
@@ -569,11 +805,25 @@ pub fn create_new_session(
     true
 }
 
-/// Closes the active chat session (or resets session #1 if it is the only open session).
-pub fn close_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeState) {
+/// Creates and switches to a new chat session (optionally named `custom_title`).
+pub fn create_new_session(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    custom_title: Option<&str>,
+) -> bool {
+    create_new_session_with_memory(model, ctx, rt, None, custom_title)
+}
+
+fn close_active_session_with_memory(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    memory: Option<&MemoryStore>,
+) {
     ensure_at_least_one_session(model, ctx);
     if model.sessions.len() <= 1 {
-        clear_chat_history(model, rt);
+        clear_chat_history_with_memory(model, ctx, rt, memory);
         super::input_edit::clear_input_buffer(model);
         let mut fresh_ctx = ContextEngine::new(
             format!("sess-{}", model.active_session_uid),
@@ -589,6 +839,9 @@ pub fn close_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &m
         model.sessions[0].attention = SessionAttention::None;
         model.status_msg = "SESSION #1 RESET".into();
         return;
+    }
+    if let Some(mem) = memory {
+        persist_active_session(model, ctx, mem);
     }
     if let Some(ab) = rt.chat_abort.take() {
         ab.abort();
@@ -609,6 +862,11 @@ pub fn close_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &m
     );
 }
 
+/// Closes the active chat session (or resets session #1 if it is the only open session).
+pub fn close_active_session(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeState) {
+    close_active_session_with_memory(model, ctx, rt, None);
+}
+
 /// Applies any queued mouse-click session switch, `[+]`, or `[×]` action from `handle_mouse_event`.
 pub fn drain_pending_session_action(
     model: &mut UiModel,
@@ -626,7 +884,15 @@ pub fn drain_pending_session_action(
     }
 }
 
-fn clear_chat_history(model: &mut UiModel, rt: &mut RuntimeState) {
+fn clear_chat_history_with_memory(
+    model: &mut UiModel,
+    ctx: &ContextEngine,
+    rt: &mut RuntimeState,
+    memory: Option<&MemoryStore>,
+) {
+    if let Some(mem) = memory {
+        persist_active_session(model, ctx, mem);
+    }
     if let Some(ab) = rt.chat_abort.take() {
         ab.abort();
     }
@@ -649,12 +915,17 @@ fn clear_chat_history(model: &mut UiModel, rt: &mut RuntimeState) {
     model.chat_scroll = 0;
     model.sync_chat_scroll_targets();
     model.chat_follow_tail = true;
+    model.active_persist_id = super::state::new_session_persist_id(model.active_session_uid);
+    if let Some(slot) = model.sessions.get_mut(model.active_session_idx) {
+        slot.persist_id = model.active_persist_id.clone();
+    }
     model.status_msg = "CHAT CLEARED".into();
 }
 
 fn execute_chat_action(
     action: ChatAction,
     model: &mut UiModel,
+    memory: &Arc<MemoryStore>,
     ctx: &mut ContextEngine,
     rt: &mut RuntimeState,
 ) {
@@ -711,7 +982,9 @@ fn execute_chat_action(
             };
         }
         ChatAction::CopyChat => copy_selection_or_last_reply(model),
-        ChatAction::ClearChat => clear_chat_history(model, rt),
+        ChatAction::ClearChat => {
+            clear_chat_history_with_memory(model, ctx, rt, Some(memory.as_ref()))
+        }
         ChatAction::CancelStream => {
             if model.chat_sel_anchor.is_some() {
                 model.chat_sel_anchor = None;
@@ -726,9 +999,11 @@ fn execute_chat_action(
                 super::cancel_active_stream(model, rt);
             }
         }
-        ChatAction::CloseSession => close_active_session(model, ctx, rt),
+        ChatAction::CloseSession => {
+            close_active_session_with_memory(model, ctx, rt, Some(memory.as_ref()))
+        }
         ChatAction::NewSession => {
-            let _ = create_new_session(model, ctx, rt, None);
+            let _ = create_new_session_with_memory(model, ctx, rt, Some(memory.as_ref()), None);
         }
         ChatAction::PrevSession => {
             if model.sessions.len() > 1 {
@@ -737,13 +1012,13 @@ fn execute_chat_action(
                 } else {
                     model.active_session_idx - 1
                 };
-                switch_or_create_session(model, ctx, rt, prev);
+                switch_or_create_session_with_memory(model, ctx, rt, Some(memory.as_ref()), prev);
             }
         }
         ChatAction::NextSession => {
             if model.sessions.len() > 1 {
                 let next = (model.active_session_idx + 1) % model.sessions.len();
-                switch_or_create_session(model, ctx, rt, next);
+                switch_or_create_session_with_memory(model, ctx, rt, Some(memory.as_ref()), next);
             }
         }
         ChatAction::Session1
@@ -756,7 +1031,7 @@ fn execute_chat_action(
         | ChatAction::Session8
         | ChatAction::Session9 => {
             if let Some(idx) = action.session_index() {
-                switch_or_create_session(model, ctx, rt, idx);
+                switch_or_create_session_with_memory(model, ctx, rt, Some(memory.as_ref()), idx);
             }
         }
     }
@@ -866,7 +1141,7 @@ fn handle_chat_key(
             return false;
         }
         MatchOutcome::Matched(action) => {
-            execute_chat_action(action, model, ctx, rt);
+            execute_chat_action(action, model, memory, ctx, rt);
             return false;
         }
         MatchOutcome::NoMatch => {}
@@ -1005,13 +1280,31 @@ fn handle_slash(
                 .join("\n");
             model.chat_log.push(("HELP".into(), lines, CYAN));
         }
-        "/clear" => clear_chat_history(model, rt),
+        "/clear" => clear_chat_history_with_memory(model, ctx, rt, Some(memory.as_ref())),
         s if s == "/new" || s.starts_with("/new ") => {
             let arg = s.strip_prefix("/new").unwrap_or("").trim();
             let title = (!arg.is_empty()).then_some(arg);
-            let _ = create_new_session(model, ctx, rt, title);
+            let _ = create_new_session_with_memory(model, ctx, rt, Some(memory.as_ref()), title);
         }
-        "/close" => close_active_session(model, ctx, rt),
+        "/close" => close_active_session_with_memory(model, ctx, rt, Some(memory.as_ref())),
+        "/resume" => open_resume_picker(model, memory),
+        s if s.starts_with("/resume ") => {
+            let arg = s.strip_prefix("/resume").unwrap_or("").trim();
+            if arg.is_empty() {
+                open_resume_picker(model, memory);
+            } else if arg == "last" {
+                match restore_latest_chat_session(model, ctx, memory) {
+                    Ok(Some(title)) => record_resumed_session(model, &title),
+                    Ok(None) => push_no_saved_sessions(model),
+                    Err(e) => push_resume_error(model, e),
+                }
+            } else {
+                match restore_chat_session_into_active(model, ctx, memory, arg) {
+                    Ok(title) => record_resumed_session(model, &title),
+                    Err(e) => push_resume_error(model, e),
+                }
+            }
+        }
         "/paste" => paste_from_os_clipboard(model),
         "/copy" => copy_selection_or_last_reply(model),
         s if s == "/image" || s.starts_with("/image ") => {
@@ -1131,6 +1424,7 @@ fn handle_slash(
                 format!("Compacted: T1={m}, T3={c}, tokens={}", model.context_tokens),
                 CYAN,
             ));
+            persist_active_session(model, ctx, memory);
         }
         s if s.starts_with("/model ") => {
             let spec = s["/model ".len()..].trim();
@@ -1427,7 +1721,11 @@ fn mouse_to_virtual_chat_pos(model: &UiModel, mx: u16, my: u16) -> Option<(usize
 
 /// Handles mouse wheel scrolling, clickable `[IMAGE_N]` / `[PASTE_N]` chips, and multi-page drag+scroll selection.
 pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
-    if model.exit_confirm.is_some() || model.apply_modal.is_some() || model.theme_picker.is_some() {
+    if model.exit_confirm.is_some()
+        || model.apply_modal.is_some()
+        || model.theme_picker.is_some()
+        || model.resume_picker.is_some()
+    {
         return;
     }
     if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
@@ -1850,6 +2148,7 @@ fn submit_chat_input(
     model.last_risk_pct = risk.score_pct;
     ctx.push_turn_with_attachments(MessageRole::User, &model_prompt, None, attachments);
     model.chat_log.push(("USER".into(), ui_prompt, GOLD));
+    persist_active_session(model, ctx, memory);
     if risk.triggers_council {
         model
             .chat_log
@@ -2031,6 +2330,93 @@ fn handle_theme_picker_key(model: &mut UiModel, key: KeyEvent) {
         _ => {}
     }
     model.theme_picker = Some(picker);
+}
+
+fn push_no_saved_sessions(model: &mut UiModel) {
+    model.chat_log.push((
+        "SYSTEM".into(),
+        "Нет сохранённых сессий для этого проекта.".into(),
+        STEEL,
+    ));
+    model.status_msg = "NO SAVED SESSIONS".into();
+}
+
+fn record_resumed_session(model: &mut UiModel, title: &str) {
+    model.status_msg = format!("RESUMED: {title}");
+    model.chat_log.push((
+        "SYSTEM".into(),
+        format!("Восстановлена сессия: {title}"),
+        NEON_GREEN,
+    ));
+}
+
+fn push_resume_error(model: &mut UiModel, err: String) {
+    model.status_msg = format!("RESUME ERROR: {err}");
+    model.chat_log.push(("SYSTEM".into(), err, CRIMSON));
+}
+
+fn open_resume_picker(model: &mut UiModel, memory: &MemoryStore) {
+    match memory.list_chat_sessions(25) {
+        Ok(sessions) if sessions.is_empty() => push_no_saved_sessions(model),
+        Ok(sessions) => {
+            model.resume_picker = Some(ResumePickerState {
+                sessions,
+                cursor: 0,
+            });
+            model.status_msg = "RESUME // Выберите сессию".into();
+        }
+        Err(e) => push_resume_error(model, e),
+    }
+}
+
+fn handle_resume_picker_key(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    ctx: &mut ContextEngine,
+    key: KeyEvent,
+) {
+    let Some(mut picker) = model.resume_picker.take() else {
+        return;
+    };
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => {
+            model.status_msg = "RESUME CANCELLED".into();
+            return;
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            picker.cursor = picker.cursor.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            if !picker.sessions.is_empty() {
+                picker.cursor = (picker.cursor + 1).min(picker.sessions.len() - 1);
+            }
+        }
+        KeyCode::Enter => {
+            if let Some(sel) = picker.sessions.get(picker.cursor) {
+                let sid = sel.session_id.clone();
+                match restore_chat_session_into_active(model, ctx, memory, &sid) {
+                    Ok(title) => record_resumed_session(model, &title),
+                    Err(e) => push_resume_error(model, e),
+                }
+            }
+            return;
+        }
+        KeyCode::Char('d' | 'в') | KeyCode::Delete => {
+            if let Some(sel) = picker.sessions.get(picker.cursor) {
+                let sid = sel.session_id.clone();
+                let _ = memory.delete_session(&sid);
+                let sessions = memory.list_chat_sessions(25).unwrap_or_default();
+                model.status_msg = "Сессия удалена".into();
+                if sessions.is_empty() {
+                    return;
+                }
+                picker.cursor = picker.cursor.min(sessions.len() - 1);
+                picker.sessions = sessions;
+            }
+        }
+        _ => {}
+    }
+    model.resume_picker = Some(picker);
 }
 
 fn handle_apply_modal_key(

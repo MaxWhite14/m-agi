@@ -104,6 +104,12 @@ pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
         true,
     ),
     (
+        "/resume",
+        "[last|<id>]",
+        "Восстановить сохранённую сессию и контекст чата из SQLite",
+        false,
+    ),
+    (
         "/clear",
         "",
         "Очистить историю сообщений текущего экрана чата",
@@ -379,7 +385,7 @@ mod tests {
     #[test]
     fn root_slash_and_prefixes_match() {
         let all = match_slash_suggestions("/", &[]);
-        assert_eq!(all.len(), 22);
+        assert_eq!(all.len(), 23);
         assert_eq!(all[0].display_cmd, "/model");
         assert_eq!(all[3].display_cmd, "/evolve");
         assert_eq!(all[4].display_cmd, "/harness");
@@ -390,11 +396,12 @@ mod tests {
         assert_eq!(all[9].display_cmd, "/paste");
         assert_eq!(all[10].display_cmd, "/image");
         assert_eq!(all[11].display_cmd, "/copy");
-        assert_eq!(all[17].display_cmd, "/new");
-        assert_eq!(all[18].display_cmd, "/close");
-        assert_eq!(all[19].display_cmd, "/map");
-        assert_eq!(all[20].display_cmd, "/update");
-        assert_eq!(all[21].display_cmd, "/quit");
+        assert_eq!(all[16].display_cmd, "/resume");
+        assert_eq!(all[18].display_cmd, "/new");
+        assert_eq!(all[19].display_cmd, "/close");
+        assert_eq!(all[20].display_cmd, "/map");
+        assert_eq!(all[21].display_cmd, "/update");
+        assert_eq!(all[22].display_cmd, "/quit");
 
         let au = match_slash_suggestions("/au", &[]);
         assert_eq!(au.len(), 1);
@@ -552,6 +559,20 @@ mod tests {
         assert_eq!(
             apply_tab_autocomplete("/up", 0, &[]),
             Some("/update".into())
+        );
+    }
+
+    #[test]
+    fn resume_command_autocompletes() {
+        let res = match_slash_suggestions("/res", &[]);
+        assert_eq!(res.len(), 1);
+        assert_eq!(res[0].display_cmd, "/resume");
+        assert_eq!(res[0].replacement, "/resume");
+        assert_eq!(res[0].args_hint, "[last|<id>]");
+        assert!(!res[0].expects_arg);
+        assert_eq!(
+            apply_tab_autocomplete("/res", 0, &[]),
+            Some("/resume".into())
         );
     }
 }

@@ -45,7 +45,8 @@ cargo build --release --manifest-path Cargo.toml && mkdir -p ~/.local/bin && ln 
 - `1:CHAT` — чат с живой анимацией `THINKING [сек]`, деревом активированных
   скиллов (`◈ SKILL`) и инструментов (`▸ READ / EDIT / EXEC / AGENT`), а также
   всплывающим автокомплитом слэш-команд при вводе `/` (`Tab` — автозаполнение,
-  `/model`, `/magi`, `/settings`, `/harness`, `/guide`, `/compact`, `/recall`, `/clear`, `/quit`).
+  `/model`, `/magi`, `/settings`, `/harness`, `/guide`, `/compact`, `/recall`, `/resume`, `/clear`, `/quit`;
+  сохранённые сессии также восстанавливаются через `m-agi --resume`).
 - `2:MAGI` — 3-колоночный кросс-модельный консенсус `MELCHIOR-1 · BALTHASAR-2 · CASPER-3`
   с живыми индикаторами `THINKING` и шагов в каждой колонке и авто-триггером по `% риска`.
 - `3:SETTINGS` — настройки текущего проекта: `1:CORE` (7 групп скиллов, доменные паки

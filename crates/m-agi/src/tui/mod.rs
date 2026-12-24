@@ -559,7 +559,12 @@ fn clear_slot_live_progress(slot: &mut SessionSlot) {
     slot.plan_from_provider = false;
 }
 
-fn finish_stream(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeState) {
+fn finish_stream(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+) {
     rt.chat_abort = None;
     rt.turn_seq = rt.turn_seq.wrapping_add(1);
     let a = std::mem::take(&mut rt.accum);
@@ -584,6 +589,7 @@ fn finish_stream(model: &mut UiModel, ctx: &mut ContextEngine, rt: &mut RuntimeS
     clear_live_turn_progress(model);
     model.streaming = false;
     model.status_msg = "RESPONSE COMPLETE".into();
+    controller::persist_active_session(model, ctx, memory);
 }
 
 struct ShellTargetMut<'a> {
@@ -814,7 +820,7 @@ fn handle_active_chat_stream(
             input_tokens,
             output_tokens,
         } => model.context_tokens = input_tokens + output_tokens,
-        StreamEvent::Done => finish_stream(model, ctx, rt),
+        StreamEvent::Done => finish_stream(model, memory, ctx, rt),
         StreamEvent::Error(e) => {
             if let Some(ab) = rt.chat_abort.take() {
                 ab.abort();
@@ -1346,9 +1352,139 @@ pub fn draw_ui(frame: &mut Frame, model: &UiModel) {
     if let Some(ref picker) = model.theme_picker {
         theme::draw_theme_picker_modal(frame, area, picker, &model.config.theme);
     }
+    if let Some(ref picker) = model.resume_picker {
+        draw_resume_picker_modal(frame, area, picker);
+    }
     if let Some(choice_yes) = model.exit_confirm {
         draw_exit_confirm_modal(frame, area, choice_yes);
     }
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    if max_chars == 1 {
+        return "…".into();
+    }
+    let mut out: String = text.chars().take(max_chars - 1).collect();
+    out.push('…');
+    out
+}
+
+fn collapse_ws(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn draw_resume_picker_modal(frame: &mut Frame, area: Rect, picker: &state::ResumePickerState) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(6).clamp(48, 92).min(area.width);
+    let h = (picker.sessions.len() as u16 + 6)
+        .clamp(8, 18)
+        .min(area.height.saturating_sub(2));
+    if w < 4 || h < 4 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + area.width.saturating_sub(w) / 2,
+        area.y + area.height.saturating_sub(h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let inner_w = w.saturating_sub(2) as usize;
+    let total = picker.sessions.len();
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    if total == 0 {
+        lines.push(Line::styled(
+            "Сохранённые сессии этого workspace:",
+            theme::fg(pal.steel),
+        ));
+        lines.push(Line::raw(""));
+        lines.push(Line::styled(
+            "  Нет сохранённых сессий.",
+            theme::fg(pal.steel),
+        ));
+    } else {
+        let sel = picker.cursor.min(total - 1);
+        let visible = (h.saturating_sub(6) as usize).max(1);
+        let start = if sel >= visible {
+            (sel + 1 - visible).min(total.saturating_sub(visible))
+        } else {
+            0
+        };
+        let end = (start + visible).min(total);
+        lines.push(Line::styled(
+            truncate_chars(
+                &format!(
+                    "Сохранённые сессии ({total}) — показаны {}–{}:",
+                    start + 1,
+                    end
+                ),
+                inner_w,
+            ),
+            theme::fg(pal.steel),
+        ));
+        lines.push(Line::raw(""));
+        for (idx, s) in picker.sessions.iter().enumerate().take(end).skip(start) {
+            let model_raw = s
+                .model_override
+                .as_deref()
+                .map(str::trim)
+                .filter(|m| !m.is_empty())
+                .unwrap_or(&s.active_provider);
+            let title = truncate_chars(&collapse_ws(&s.title), 20);
+            let model_lbl = truncate_chars(&collapse_ws(model_raw), 16);
+            let turns = format!("{} ходов", s.turn_count);
+            let fixed_chars = 2
+                + 4
+                + title.chars().count()
+                + 2
+                + model_lbl.chars().count()
+                + 2
+                + turns.chars().count();
+            let preview_budget = inner_w.saturating_sub(fixed_chars + 3);
+            let clean_preview = collapse_ws(&s.preview);
+            let preview = if preview_budget >= 6 && !clean_preview.is_empty() {
+                format!(" — {}", truncate_chars(&clean_preview, preview_budget))
+            } else {
+                String::new()
+            };
+            if idx == sel {
+                let row = truncate_chars(
+                    &format!("▸ {:>2}. {title} [{model_lbl}] {turns}{preview}", idx + 1),
+                    inner_w,
+                );
+                lines.push(Line::styled(row, theme::badge(pal.cyan)));
+            } else {
+                lines.push(Line::from(vec![
+                    Span::styled(format!("  {:>2}. ", idx + 1), theme::fg(pal.steel)),
+                    Span::styled(title, theme::bold(pal.cyan)),
+                    Span::styled(format!(" [{model_lbl}] "), theme::fg(pal.gold)),
+                    Span::styled(turns, theme::fg(pal.prose_fg)),
+                    Span::styled(preview, theme::fg(pal.steel)),
+                ]));
+            }
+        }
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::styled(
+        truncate_chars(
+            "↑/↓:Выбор | Enter:Восстановить | d:Удалить | Esc:Закрыть",
+            inner_w,
+        ),
+        theme::bold(pal.neon_green),
+    ));
+
+    let modal = Paragraph::new(lines).block(theme::thick_block(
+        " RESUME SESSION // ИСТОРИЯ СЕССИЙ ",
+        pal.cyan,
+    ));
+    frame.render_widget(modal, popup);
 }
 
 fn draw_exit_confirm_modal(frame: &mut Frame, area: Rect, choice_yes: bool) {
@@ -1506,6 +1642,7 @@ pub async fn run_tui(
                             &mut rt,
                             key,
                         ) {
+                            controller::persist_all_sessions(&model, &ctx_engine, &memory);
                             return Ok(());
                         }
                         if let Some(auth) = model.pending_terminal_auth.take() {

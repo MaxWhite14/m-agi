@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Color;
@@ -474,10 +475,55 @@ pub enum SessionBarHit {
     CloseActive,
 }
 
+/// Generates a persistent session identifier scoped by Unix timestamp and slot UID.
+pub fn new_session_persist_id(uid: u64) -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    format!("s-{secs}-{uid}")
+}
+
+/// Maps canonical HUD palette colors to short persistence tags for SQLite session logs.
+pub fn color_to_tag(c: Color) -> &'static str {
+    match c {
+        theme::AMBER => "amber",
+        theme::CYAN => "cyan",
+        theme::NEON_GREEN => "green",
+        theme::CRIMSON => "crimson",
+        theme::GOLD => "gold",
+        theme::STEEL => "steel",
+        theme::PURPLE => "purple",
+        _ => "white",
+    }
+}
+
+/// Reverses `color_to_tag` back to the canonical ratatui `Color` (defaults to `Color::White`).
+pub fn tag_to_color(tag: &str) -> Color {
+    match tag {
+        "amber" => theme::AMBER,
+        "cyan" => theme::CYAN,
+        "green" => theme::NEON_GREEN,
+        "crimson" => theme::CRIMSON,
+        "gold" => theme::GOLD,
+        "steel" => theme::STEEL,
+        "purple" => theme::PURPLE,
+        _ => Color::White,
+    }
+}
+
+/// Modal picker state for `/resume` saved workspace sessions.
+#[derive(Debug, Clone)]
+pub struct ResumePickerState {
+    pub sessions: Vec<crate::memory::SavedSessionSummary>,
+    pub cursor: usize,
+}
+
 /// Snapshot/metadata for one chat session tab (parked state is populated while inactive).
 #[derive(Debug, Clone)]
 pub struct SessionSlot {
     pub uid: u64,
+    pub persist_id: String,
     pub title: String,
     pub chat_log: Vec<(String, String, Color)>,
     pub input_buffer: String,
@@ -516,6 +562,7 @@ impl SessionSlot {
     pub fn new_empty(uid: u64, index_1based: usize, base_tokens: usize) -> Self {
         Self {
             uid,
+            persist_id: new_session_persist_id(uid),
             title: format!("Сессия {index_1based}"),
             chat_log: Vec::new(),
             input_buffer: String::new(),
@@ -643,6 +690,7 @@ pub struct UiModel {
     pub sessions: Vec<SessionSlot>,
     pub active_session_idx: usize,
     pub active_session_uid: u64,
+    pub active_persist_id: String,
     pub next_session_uid: u64,
     pub parked_runtimes: std::collections::BTreeMap<u64, super::ParkedSessionRuntime>,
     pub pending_session_action: Option<SessionBarHit>,
@@ -668,6 +716,7 @@ pub struct UiModel {
     pub target_path: String,
     pub path_picker: Option<PathPickerState>,
     pub theme_picker: Option<ThemePickerState>,
+    pub resume_picker: Option<ResumePickerState>,
     pub exit_confirm: Option<bool>,
     pub show_preview: Option<ApplyReport>,
     pub apply_modal: Option<ApplyModalState>,
@@ -728,6 +777,8 @@ impl UiModel {
         let context_tokens = bridge_state.budget.total_startup_tokens;
         let target_path = bridge_state.target.clone();
         let exp_state = bridge_state.clone();
+        let initial_session = SessionSlot::new_empty(1, 1, context_tokens);
+        let active_persist_id = initial_session.persist_id.clone();
         Self {
             screen,
             nav_focus: NavFocus::Content,
@@ -779,9 +830,10 @@ impl UiModel {
             context_tokens,
             masked_count: 0,
             compacted_count: 0,
-            sessions: vec![SessionSlot::new_empty(1, 1, context_tokens)],
+            sessions: vec![initial_session],
             active_session_idx: 0,
             active_session_uid: 1,
+            active_persist_id,
             next_session_uid: 2,
             parked_runtimes: std::collections::BTreeMap::new(),
             pending_session_action: None,
@@ -807,6 +859,7 @@ impl UiModel {
             target_path,
             path_picker: None,
             theme_picker: None,
+            resume_picker: None,
             exit_confirm: None,
             show_preview: None,
             apply_modal: None,
