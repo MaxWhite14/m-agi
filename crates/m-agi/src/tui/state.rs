@@ -22,6 +22,15 @@ use crate::{
 use super::shortcuts::{KeyStroke, ShortcutMap, ShortcutRecorder};
 use super::theme::{self, ThemePalette, ThemePickerState};
 
+/// Three-level keyboard focus hierarchy for Mac-friendly arrow navigation (`TopTabs <-> SubTabs <-> Content`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NavFocus {
+    #[default]
+    Content,
+    SubTabs,
+    TopTabs,
+}
+
 /// Top-level interactive screen tabs in the M-AGI HUD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveScreen {
@@ -59,6 +68,10 @@ impl ActiveScreen {
             "5:EVOLVE",
             "6:EXP.HARNESS",
         ][self as usize]
+    }
+    /// Returns whether this screen displays an interactive secondary sub-tab strip.
+    pub const fn has_sub_tabs(self) -> bool {
+        matches!(self, Self::Settings | Self::ExpHarness)
     }
 }
 
@@ -572,7 +585,7 @@ pub struct ChatLayoutCache {
 /// Pure view/controller model rendered at 60 FPS by ratatui views.
 pub struct UiModel {
     pub screen: ActiveScreen,
-    pub top_nav_focused: bool,
+    pub nav_focus: NavFocus,
     pub pending_screen_switch: Option<ActiveScreen>,
     pub config: AppConfig,
     pub providers: Vec<ProviderStatus>,
@@ -708,7 +721,7 @@ impl UiModel {
         let exp_state = bridge_state.clone();
         Self {
             screen,
-            top_nav_focused: false,
+            nav_focus: NavFocus::Content,
             pending_screen_switch: None,
             config,
             providers,
@@ -1353,7 +1366,7 @@ pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
         for (i, s) in ActiveScreen::all().iter().enumerate() {
             let is_evo = *s == ActiveScreen::Evolve;
             let bang = if is_evo && evo_attn { " !" } else { "" };
-            let is_focused_active = model.top_nav_focused && *s == model.screen;
+            let is_focused_active = model.nav_focus == NavFocus::TopTabs && *s == model.screen;
             let st = if is_focused_active {
                 theme::badge(cyan)
             } else if *s == model.screen {
@@ -1465,16 +1478,19 @@ pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
         } else {
             String::new()
         };
-        let footer_text = if model.top_nav_focused {
-            format!(
-                "{stream_prefix}←/→:Вкладки | ↓/Enter:Внутрь | 1-6:Прыжок | Клик по вкладкам | {}",
+        let footer_text = match model.nav_focus {
+            NavFocus::TopTabs => format!(
+                "{stream_prefix}←/→:Вкладки | ↓:Вниз | Enter:Внутрь | 1-6:Прыжок | Клик по вкладкам | {}",
                 model.status_msg
-            )
-        } else {
-            format!(
+            ),
+            NavFocus::SubTabs => format!(
+                "{stream_prefix}←/→:Подвкладки | ↑:Верхнее меню | ↓/Enter:Внутрь | Клик по вкладкам | {}",
+                model.status_msg
+            ),
+            NavFocus::Content => format!(
                 "{stream_prefix}F1-F6:Screen | {hint} | {}",
                 model.status_msg
-            )
+            ),
         };
         frame.render_widget(
             Paragraph::new(Line::styled(footer_text, theme::fg(fc))),

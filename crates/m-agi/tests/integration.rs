@@ -4969,7 +4969,7 @@ fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
     use m_agi::tui::controller::{
         drain_pending_screen_switch, handle_key_event, handle_mouse_event,
     };
-    use m_agi::tui::state::SettingsTab;
+    use m_agi::tui::state::{NavFocus, SettingsTab};
     use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
@@ -5022,8 +5022,9 @@ fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
         &mut rt,
         KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
     ));
-    assert!(
-        ui.top_nav_focused,
+    assert_eq!(
+        ui.nav_focus,
+        NavFocus::TopTabs,
         "expected Up from chapter 0 to focus top nav"
     );
     let focused_snap = render_snapshot(&ui, 120, 30).expect("render focused Guide snapshot");
@@ -5043,7 +5044,7 @@ fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
         ));
     }
     assert_eq!(ui.screen, ActiveScreen::Chat);
-    assert!(ui.top_nav_focused);
+    assert_eq!(ui.nav_focus, NavFocus::TopTabs);
 
     assert!(!handle_key_event(
         &mut ui,
@@ -5053,7 +5054,7 @@ fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
         &mut rt,
         KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
     ));
-    assert!(!ui.top_nav_focused);
+    assert_eq!(ui.nav_focus, NavFocus::Content);
 
     let (y, xs, _xe, _) = ui
         .chat_layout
@@ -5074,6 +5075,70 @@ fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
     );
     drain_pending_screen_switch(&mut ui, &bridge, &mem);
     assert_eq!(ui.screen, ActiveScreen::Settings);
+    assert_eq!(ui.nav_focus, NavFocus::Content);
+
+    // 3-level arrow navigation on 3:SETTINGS: TopTabs <-> SubTabs <-> Content.
+    ui.nav_focus = NavFocus::TopTabs;
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.nav_focus, NavFocus::SubTabs);
+    let sub_core_snap = render_snapshot(&ui, 120, 30).expect("render Settings SubTabs snapshot");
+    assert!(
+        sub_core_snap.contains("[▸1:CORE◂]"),
+        "expected '[▸1:CORE◂]' in snapshot:\n{sub_core_snap}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.settings_tab, SettingsTab::Ctx);
+    assert_eq!(ui.nav_focus, NavFocus::SubTabs);
+    let sub_ctx_snap = render_snapshot(&ui, 120, 30).expect("render Settings CTX SubTabs snapshot");
+    assert!(
+        sub_ctx_snap.contains("[▸2:CTX◂]"),
+        "expected '[▸2:CTX◂]' in snapshot:\n{sub_ctx_snap}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.nav_focus, NavFocus::Content);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.nav_focus, NavFocus::SubTabs);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Up, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.nav_focus, NavFocus::TopTabs);
 
     let _ = render_snapshot(&ui, 120, 30).expect("render Settings snapshot");
     let (sy, sxs, _sxe, _) = ui
@@ -5094,4 +5159,5 @@ fn mac_friendly_tab_clicks_and_arrow_top_nav_switch_screens() {
         },
     );
     assert_eq!(ui.settings_tab, SettingsTab::Map);
+    assert_eq!(ui.nav_focus, NavFocus::Content);
 }

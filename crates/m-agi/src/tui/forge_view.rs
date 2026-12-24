@@ -12,7 +12,7 @@ use crate::loadout_bridge::{BridgeState, ContextDef, SkillEntry};
 
 use super::shortcuts::{ChatAction, ShortcutMap, ShortcutRecorder};
 use super::state::{
-    ApplyModalState, CoreFolder, ExpHarnessTab, PathPickerState, SettingsTab, UiModel,
+    ApplyModalState, CoreFolder, ExpHarnessTab, NavFocus, PathPickerState, SettingsTab, UiModel,
 };
 use super::theme::{self, AMBER, CRIMSON, CYAN, GOLD, NEON_GREEN, PURPLE, STEEL};
 
@@ -135,21 +135,28 @@ fn build_subtab_spans<T: Copy + Eq>(
     row: Rect,
     items: &[T],
     active: T,
+    sub_focused: bool,
     label_fn: impl Fn(T) -> &'static str,
     hits: &mut Vec<(u16, u16, u16, T)>,
-    active_color: Color,
-    idle_color: Color,
 ) -> Vec<Span<'static>> {
+    let pal = theme::palette();
     hits.clear();
     let mut tabs = Vec::with_capacity(items.len() * 2 + 2);
     let mut x = row.x;
     for &t in items {
-        let st = if t == active {
-            theme::badge(active_color)
+        let is_focused_active = sub_focused && t == active;
+        let st = if is_focused_active {
+            theme::badge(pal.neon_green)
+        } else if t == active {
+            theme::badge(pal.cyan)
         } else {
-            theme::fg(idle_color)
+            theme::fg(pal.steel)
         };
-        let lbl = format!("[{}]", label_fn(t));
+        let lbl = if is_focused_active {
+            format!("[▸{}◂]", label_fn(t))
+        } else {
+            format!("[{}]", label_fn(t))
+        };
         let w = unicode_width::UnicodeWidthStr::width(lbl.as_str()) as u16;
         hits.push((row.y, x, x.saturating_add(w), t));
         x = x.saturating_add(w).saturating_add(1);
@@ -167,10 +174,9 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
         rows[0],
         &SettingsTab::all(),
         model.settings_tab,
+        model.nav_focus == NavFocus::SubTabs,
         SettingsTab::label,
         &mut model.chat_layout.borrow_mut().settings_tab_hits,
-        pal.cyan,
-        pal.steel,
     );
     tabs.push(Span::styled(
         format!(
@@ -263,10 +269,9 @@ pub fn draw_exp_harness(frame: &mut Frame, area: Rect, model: &UiModel) {
         rows[0],
         &ExpHarnessTab::all(),
         model.exp_tab,
+        model.nav_focus == NavFocus::SubTabs,
         ExpHarnessTab::label,
         &mut model.chat_layout.borrow_mut().exp_tab_hits,
-        pal.cyan,
-        pal.steel,
     );
     tabs.push(Span::styled(
         format!(

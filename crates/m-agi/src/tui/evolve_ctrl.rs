@@ -17,7 +17,7 @@ use crate::memory::MemoryStore;
 
 use super::state::{
     ActiveScreen, EvolveAnimModal, EvolveConfirmModal, EvolveFixAction, EvolveFolder,
-    EvolveInputMode, UiModel,
+    EvolveInputMode, NavFocus, UiModel,
 };
 use super::theme::{AMBER, CRIMSON, CYAN, NEON_GREEN};
 use super::{RuntimeBgEvent, RuntimeState};
@@ -512,7 +512,7 @@ fn handle_folder_root_key(
         KeyCode::Char(' ') | KeyCode::Char('t') => toggle_evolution(model, memory, None),
         KeyCode::Up => {
             if model.evolve_folder_cursor == 0 {
-                model.top_nav_focused = true;
+                model.nav_focus = NavFocus::TopTabs;
             } else {
                 model.evolve_folder_cursor -= 1;
                 model.evolve_scroll = 0;
