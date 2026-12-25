@@ -12,6 +12,7 @@ pub mod loadout_bridge;
 pub mod media;
 pub mod memory;
 pub mod provider;
+pub mod swarm;
 pub mod tools;
 pub mod tui;
 pub mod updater;

@@ -652,8 +652,29 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
     }
     tel_spans.push(Span::raw(" "));
 
+    let pending_plan_title = if !shell_mode && !model.streaming {
+        model.pending_swarm_plan.as_ref().map(|plan| {
+            Line::from(vec![Span::styled(
+                format!(
+                    " SWARM PLAN ({} {} · {} {}) — [Enter / y] {} · [Esc / n] {} ",
+                    plan.slice_count,
+                    crate::i18n::tr("stages", "этапов"),
+                    plan.wave_count,
+                    crate::i18n::tr("waves", "волн"),
+                    crate::i18n::tr("Approve & Run", "Запустить"),
+                    crate::i18n::tr("Cancel", "Отмена"),
+                ),
+                Style::default().fg(gold).add_modifier(Modifier::BOLD),
+            )])
+        })
+    } else {
+        None
+    };
+
     let prompt_color = if shell_mode {
         neon_green
+    } else if pending_plan_title.is_some() {
+        gold
     } else if model.streaming {
         cyan
     } else {
@@ -704,7 +725,7 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
         })
         .collect();
     let input_block = Block::default()
-        .title(Line::from(tel_spans))
+        .title(pending_plan_title.unwrap_or_else(|| Line::from(tel_spans)))
         .borders(Borders::ALL)
         .border_type(BorderType::Thick)
         .border_style(theme::fg(prompt_color))

@@ -412,6 +412,29 @@ fn with_session_tools(mut tools_val: Value, openai: bool) -> Value {
                 "required": ["session", "message"]
             }),
         ),
+        (
+            "spawn_worker",
+            "Delegate a bounded subtask to a specialized worker role configured in 4:MODELS (scout, developer, checker, reviewer) and return its structured digest.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "role": {
+                        "type": "string",
+                        "enum": ["scout", "developer", "checker", "reviewer"],
+                        "description": "Worker role from 4:MODELS (scout/reviewer are read-only; developer can edit & run checks; checker can read & run checks)"
+                    },
+                    "title": {
+                        "type": "string",
+                        "description": "Short 2-5 word subtask title"
+                    },
+                    "brief": {
+                        "type": "string",
+                        "description": "Clear imperative instructions, file scope, and done-when check"
+                    }
+                },
+                "required": ["role", "brief"]
+            }),
+        ),
     ];
     if let Some(arr) = tools_val.as_array_mut() {
         for (name, desc, schema) in extra {
@@ -969,6 +992,14 @@ mod tests {
             oa_ask["function"]["parameters"]["required"],
             json!(["session", "message"])
         );
+        let oa_spawn = oa_arr
+            .iter()
+            .find(|t| t["function"]["name"] == "spawn_worker")
+            .expect("openai spawn_worker");
+        assert_eq!(
+            oa_spawn["function"]["parameters"]["required"],
+            json!(["role", "brief"])
+        );
 
         let mut ant = cfg.provider("anthropic").expect("anthropic").clone();
         ant.model = "claude-sonnet-4-5".into();
@@ -991,6 +1022,14 @@ mod tests {
         assert_eq!(
             ant_ask["input_schema"]["required"],
             json!(["session", "message"])
+        );
+        let ant_spawn = ant_arr
+            .iter()
+            .find(|t| t["name"] == "spawn_worker")
+            .expect("anthropic spawn_worker");
+        assert_eq!(
+            ant_spawn["input_schema"]["required"],
+            json!(["role", "brief"])
         );
     }
 

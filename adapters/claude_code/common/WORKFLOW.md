@@ -67,11 +67,14 @@ plan only when the goal or scope materially changes.
    inside stage descriptions:
    - **Goal and per-stage interleaved layout**: state the goal, then for each
      ordered stage write two blocks separated by `---` (with blank lines around
-     it): first `**Stage N — Title**` with concise plain-text bullets explaining
-     *what* will be done and *why* (zero inline `file:line`), then `---`, then
-     the target/new `path/to/file.py:123 — what changes and why here` bullets
-     for *that* stage (opened-file line numbers, never from memory; explicitly
-     mark new files, configs or commands), then `---` before the next stage.
+     it): first `**Stage N — Title**`, immediately followed by a single executor
+     line `EXECUTOR: [ROLE]` (or `ИСПОЛНИТЕЛЬ: [РОЛЬ]` when replying in Russian,
+     e.g. `HEAD`, `SCOUT`, `DEVELOPER`, `CHECKER`, `REVIEWER`) showing which role
+     owns that stage, then concise plain-text bullets explaining *what* will be
+     done and *why* (zero inline `file:line`), then `---`, then the target/new
+     `path/to/file.py:123 — what changes and why here` bullets for *that* stage
+     (opened-file line numbers, never from memory; explicitly mark new files,
+     configs or commands), then `---` before the next stage.
    - **Checks & questions**: end the plan with `**Checks & questions**` listing
      concrete verification commands plus any open material decisions.
 
@@ -80,6 +83,7 @@ plan only when the goal or scope materially changes.
    Goal: record cancellation timestamp and return 409 on conflict.
 
    **Stage 1 — Order model**
+   EXECUTOR: [DEVELOPER]
    - Add `cancelled_at` to the order model; the status enum already has the value.
 
    ---
@@ -89,6 +93,7 @@ plan only when the goal or scope materially changes.
    ---
 
    **Stage 2 — Orders handler**
+   EXECUTOR: [DEVELOPER]
    - Return 409 instead of 500 when cancellation hits an already-cancelled order.
 
    ---

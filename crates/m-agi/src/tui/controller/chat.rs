@@ -40,6 +40,8 @@ pub(super) fn clear_chat_history_with_memory(
     model.chat_thoughts.clear();
     model.streaming = false;
     model.shell_running = false;
+    model.swarm_running = false;
+    model.pending_swarm_plan = None;
     model.shell_output_lines.clear();
     model.shell_overflow_lines = 0;
     model.chat_log.clear();
@@ -168,7 +170,10 @@ pub(super) fn execute_chat_action(
                 super::super::cancel_active_stream(model, rt);
             } else if !model.input_buffer.is_empty() {
                 super::super::input_edit::clear_input_buffer(model);
-            } else if model.streaming {
+            } else if model.pending_swarm_plan.is_some() && !model.streaming {
+                model.pending_swarm_plan = None;
+                model.status_msg = "SWARM PLAN CANCELLED".into();
+            } else if model.streaming || model.swarm_running {
                 super::super::cancel_active_stream(model, rt);
             }
         }
@@ -342,6 +347,29 @@ pub(super) fn handle_chat_key(
             return false;
         }
         MatchOutcome::NoMatch => {}
+    }
+    if model.pending_swarm_plan.is_some()
+        && model.input_buffer.is_empty()
+        && !model.streaming
+        && key.modifiers.is_empty()
+    {
+        match key.code {
+            KeyCode::Enter | KeyCode::Char('y' | 'Y' | 'д' | 'Д') => {
+                approve_pending_swarm_plan(model, rt);
+                return false;
+            }
+            KeyCode::Esc | KeyCode::Char('n' | 'N' | 'т' | 'Т') => {
+                model.pending_swarm_plan = None;
+                model.chat_log.push((
+                    "SWARM".into(),
+                    crate::i18n::tr("Swarm plan cancelled.", "План роя отменён.").into(),
+                    GOLD,
+                ));
+                model.status_msg = "SWARM PLAN CANCELLED".into();
+                return false;
+            }
+            _ => {}
+        }
     }
     match key.code {
         KeyCode::Left if key.modifiers.is_empty() => {
@@ -774,6 +802,22 @@ pub(super) fn handle_slash(
                 rt.accum = TurnAccum::default();
                 super::super::clear_live_turn_progress(model);
                 super::launch_council(model, ctx, task.to_string(), &rt.bg_tx);
+            }
+        }
+        s if s == "/swarm" || s.starts_with("/swarm ") => {
+            let task = s.strip_prefix("/swarm").unwrap_or("").trim();
+            if task.is_empty() {
+                model.chat_log.push((
+                    "SWARM".into(),
+                    crate::i18n::tr(
+                        "Usage: /swarm <task> — ORCHESTRATOR builds a plan with EXECUTOR: [ROLE] stages and runs workers after your approval.",
+                        "Использование: /swarm <задача> — ORCHESTRATOR строит план с ИСПОЛНИТЕЛЬ: [РОЛЬ] и запускает воркеров после вашего апрува.",
+                    )
+                    .into(),
+                    CYAN,
+                ));
+            } else {
+                launch_swarm_planner(model, ctx, rt, task.to_string());
             }
         }
         s if s == "/ask" || s.starts_with("/ask ") || s == "/send" || s.starts_with("/send ") => {
@@ -1409,7 +1453,7 @@ fn auto_name_active_session(model: &mut UiModel, prompt: &str) {
     }
 }
 
-pub(super) fn spawn_chat_stream(
+pub(crate) fn spawn_chat_stream(
     session_uid: u64,
     turn_seq: u64,
     profile: ProviderProfile,
@@ -1471,6 +1515,129 @@ pub(super) fn spawn_chat_stream(
     .abort_handle()
 }
 
+fn launch_swarm_planner(
+    model: &mut UiModel,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    task: String,
+) {
+    if model.streaming || model.shell_running || model.swarm_running {
+        model.status_msg = "WAIT: PROCESS IN PROGRESS (Esc:STOP)".into();
+        return;
+    }
+    model.pending_swarm_plan = None;
+    let user_line = format!("/swarm {task}");
+    ctx.push_turn(MessageRole::User, user_line.clone(), None);
+    auto_name_active_session(model, &task);
+    model.chat_log.push(("USER".into(), user_line, GOLD));
+    if let Some(ab) = rt.chat_abort.take() {
+        ab.abort();
+    }
+    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    super::super::clear_live_turn_progress(model);
+    model.live_action_summary = crate::i18n::tr(
+        "ORCHESTRATOR decomposing task into worker stages...",
+        "ORCHESTRATOR разбивает задачу на этапы и воркеров...",
+    )
+    .into();
+    model.streaming = true;
+    model.swarm_running = true;
+    model.status_msg = "SWARM // ORCHESTRATOR PLANNING...".into();
+    rt.accum = TurnAccum {
+        swarm_cancel: Arc::clone(&cancel),
+        ..TurnAccum::default()
+    };
+    let cfg = model.config.clone();
+    let knowledge_prefix = ctx.knowledge.immutable_prefix.clone();
+    let bg = rt.bg_tx.clone();
+    rt.chat_abort = Some(
+        tokio::spawn(async move {
+            let res = crate::swarm::plan_swarm(&cfg, &knowledge_prefix, &task, cancel).await;
+            let ev = match res {
+                Ok(plan) => crate::swarm::SwarmEvent::PlanReady(plan),
+                Err(e) => crate::swarm::SwarmEvent::Error(e),
+            };
+            let _ = bg.send(RuntimeBgEvent::Swarm(ev)).await;
+        })
+        .abort_handle(),
+    );
+}
+
+pub(super) fn approve_pending_swarm_plan(model: &mut UiModel, rt: &mut RuntimeState) {
+    let Some(pending) = model.pending_swarm_plan.take() else {
+        return;
+    };
+    let plan: crate::swarm::SwarmPlan = match serde_json::from_str(&pending.plan_json) {
+        Ok(p) => p,
+        Err(e) => {
+            model.chat_log.push((
+                "SWARM".into(),
+                format!("invalid pending plan: {e}"),
+                CRIMSON,
+            ));
+            return;
+        }
+    };
+    if let Some(ab) = rt.chat_abort.take() {
+        ab.abort();
+    }
+    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    super::super::clear_live_turn_progress(model);
+    model.live_action_summary = crate::i18n::tr(
+        "Launching approved swarm waves...",
+        "Запускаю утверждённые волны воркеров...",
+    )
+    .into();
+    model.streaming = true;
+    model.swarm_running = true;
+    model.status_msg = format!(
+        "SWARM RUNNING ({} stages · {} waves)",
+        plan.slices.len(),
+        plan.waves.len()
+    );
+    let chat_idx = model.chat_log.len();
+    model
+        .chat_log
+        .push(("SWARM".into(), String::new(), NEON_GREEN));
+    let head_model = model
+        .config
+        .resolve_role(OrchestrationRole::Head)
+        .map(|p| p.model);
+    rt.accum = TurnAccum {
+        chat_log_idx: Some(chat_idx),
+        active_model: head_model,
+        swarm_cancel: Arc::clone(&cancel),
+        ..TurnAccum::default()
+    };
+    let cfg = model.config.clone();
+    let ws = rt.workspace.clone();
+    let bg = rt.bg_tx.clone();
+    let knowledge_prefix = pending.knowledge_prefix;
+    rt.chat_abort = Some(
+        tokio::spawn(async move {
+            let (sw_tx, mut sw_rx) = mpsc::channel(128);
+            let bg_fwd = bg.clone();
+            let fwd = tokio::spawn(async move {
+                while let Some(ev) = sw_rx.recv().await {
+                    let _ = bg_fwd.send(RuntimeBgEvent::Swarm(ev)).await;
+                }
+            });
+            let res =
+                crate::swarm::execute_swarm_plan(cfg, ws, knowledge_prefix, plan, cancel, sw_tx)
+                    .await;
+            let _ = fwd.await;
+            if let Err(e) = res {
+                let _ = bg
+                    .send(RuntimeBgEvent::Swarm(crate::swarm::SwarmEvent::Error(e)))
+                    .await;
+            }
+        })
+        .abort_handle(),
+    );
+}
+
 fn submit_chat_input(
     model: &mut UiModel,
     memory: &Arc<MemoryStore>,
@@ -1491,6 +1658,29 @@ fn submit_chat_input(
         model.push_input_history(&raw_input);
         return quit;
     }
+    if model.pending_swarm_plan.is_some() {
+        let low = ui_prompt.trim().to_lowercase();
+        if super::super::progress::is_plan_approval_prompt(&ui_prompt) {
+            model.push_input_history(&raw_input);
+            model.chat_log.push(("USER".into(), ui_prompt, GOLD));
+            approve_pending_swarm_plan(model, rt);
+            return false;
+        } else if matches!(
+            low.as_str(),
+            "n" | "no" | "cancel" | "нет" | "отмена" | "отменить"
+        ) {
+            model.pending_swarm_plan = None;
+            model.chat_log.push((
+                "SWARM".into(),
+                crate::i18n::tr("Swarm plan cancelled.", "План роя отменён.").into(),
+                GOLD,
+            ));
+            model.status_msg = "SWARM PLAN CANCELLED".into();
+            return false;
+        } else {
+            model.pending_swarm_plan = None;
+        }
+    }
     if let Some(bang_body) = super::super::shell_exec::extract_bang_command(&ui_prompt) {
         let (expanded, _) = model.expand_prompt_for_model(bang_body);
         let cmd = expanded.trim().to_string();
@@ -1506,7 +1696,7 @@ fn submit_chat_input(
             ));
             return false;
         }
-        if model.streaming || model.shell_running {
+        if model.streaming || model.shell_running || model.swarm_running {
             super::super::input_edit::replace_input_buffer(model, ui_prompt);
             model.status_msg = "WAIT: PROCESS IN PROGRESS (Esc:STOP)".into();
             return false;
@@ -1561,7 +1751,7 @@ fn submit_chat_input(
         model.status_msg = format!("SHELL RUNNING // $ {cmd}");
         return false;
     }
-    if model.streaming || model.shell_running {
+    if model.streaming || model.shell_running || model.swarm_running {
         super::super::input_edit::replace_input_buffer(model, ui_prompt);
         model.status_msg = "WAIT: PROCESS IN PROGRESS (Esc:STOP)".into();
         return false;

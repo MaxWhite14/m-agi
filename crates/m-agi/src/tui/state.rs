@@ -570,6 +570,16 @@ pub struct PendingShellConfirm {
     pub choice_yes: bool,
 }
 
+/// A decomposed swarm plan waiting for explicit user approval before launching worker waves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingSwarmPlan {
+    pub task: String,
+    pub plan_json: String,
+    pub knowledge_prefix: String,
+    pub slice_count: usize,
+    pub wave_count: usize,
+}
+
 /// Snapshot/metadata for one chat session tab (parked state is populated while inactive).
 #[derive(Debug, Clone)]
 pub struct SessionSlot {
@@ -781,6 +791,8 @@ pub struct UiModel {
     pub apply_modal: Option<ApplyModalState>,
     pub ctx_value_modal: Option<CtxValueModal>,
     pub shell_confirm_modal: Option<PendingShellConfirm>,
+    pub pending_swarm_plan: Option<PendingSwarmPlan>,
+    pub swarm_running: bool,
     pub models_cursor: usize,
     pub models_nav: ModelsNav,
     pub models_search: Option<String>,
@@ -928,6 +940,8 @@ impl UiModel {
             apply_modal: None,
             ctx_value_modal: None,
             shell_confirm_modal: None,
+            pending_swarm_plan: None,
+            swarm_running: false,
             models_cursor: 0,
             models_nav: ModelsNav::Folders,
             models_search: None,

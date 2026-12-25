@@ -14,10 +14,11 @@ use m_agi::knowledge::build_knowledge_prefix;
 use m_agi::loadout_bridge::{kit_root_from_exe_or_env, LoadoutBridge};
 use m_agi::memory::MemoryStore;
 use m_agi::provider::{hydrate_and_autoselect, stream_completion, ProviderStatus};
+use m_agi::swarm::SwarmEvent;
 use m_agi::tui::evolve_ctrl::refresh_evolve_state;
 use m_agi::tui::state::{ActiveScreen, UiModel};
 use m_agi::tui::{render_snapshot, run_tui};
-use m_agi::{EvolveEvent, IrTurn, MessageRole, ProviderCategory, StreamEvent};
+use m_agi::{EvolveEvent, IrTurn, MessageRole, ProviderCategory, StreamEvent, SubagentStatus};
 use tokio::sync::mpsc;
 
 struct CliArgs {
@@ -57,6 +58,7 @@ fn is_known_subcommand(s: &str) -> bool {
             | "forge"
             | "config"
             | "magi"
+            | "swarm"
             | "evolve"
             | "providers"
             | "install"
@@ -181,7 +183,10 @@ fn parse_args() -> Result<CliArgs, String> {
                     if pos == "resume" {
                         args.resume = Some(String::new());
                     }
-                } else if matches!(args.subcommand.as_deref(), Some("magi" | "evolve")) {
+                } else if matches!(
+                    args.subcommand.as_deref(),
+                    Some("magi" | "evolve" | "swarm")
+                ) {
                     task_parts.push(pos.to_string());
                 } else if args.subcommand.as_deref() == Some("install") && args.adapter.is_none() {
                     args.adapter = Some(pos.to_string());
@@ -213,6 +218,7 @@ fn print_help() {
            m-agi harness                   Open EXP. HARNESS project exporter (alias: forge) [F6]\n\
            m-agi guide                     Open built-in Russian manual (alias: help-ui) [F4]\n\
            m-agi magi \"<task>\"             Run 3-node MAGI council consensus\n\
+           m-agi swarm \"<task>\"            Decompose task via ORCHESTRATOR and execute role workers\n\
            m-agi evolve [--cycles N --goal \"...\"] [--on|--off]  Open 5:EVOLVE or run recursive evolution\n\
            m-agi install <adapter> [--pack ml,golang]  Install workflow kit without UI\n\
            m-agi update                    Check git upstream for M-AGI updates and rebuild release binary\n\
@@ -490,6 +496,71 @@ async fn run_cli() -> Result<u8, String> {
     }
     if let Some(prompt) = args.prompt {
         return run_headless_prompt(&cfg, args.provider_override.as_deref(), prompt).await;
+    }
+
+    if args.subcommand.as_deref() == Some("swarm") && !args.snapshot {
+        let task = args.magi_task.trim();
+        if task.is_empty() {
+            return Err("usage: m-agi swarm \"<task>\"".to_string());
+        }
+        let kb = build_knowledge_prefix(&args.target);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let plan =
+            m_agi::swarm::plan_swarm(&cfg, &kb.immutable_prefix, task, Arc::clone(&cancel)).await?;
+        if !args.json {
+            println!("{}", m_agi::swarm::format_plan_markdown(&plan, &cfg));
+            println!();
+        }
+        let (tx, mut rx) = mpsc::channel(128);
+        let as_json = args.json;
+        let printer = tokio::spawn(async move {
+            let mut ended_with_nl = true;
+            let mut stdout = io::stdout();
+            while let Some(ev) = rx.recv().await {
+                if as_json {
+                    continue;
+                }
+                match ev {
+                    SwarmEvent::SubagentUpdate(trace) => {
+                        let status = match trace.status {
+                            SubagentStatus::Running => "RUNNING",
+                            SubagentStatus::Done => "DONE",
+                            SubagentStatus::Failed => "FAILED",
+                        };
+                        eprintln!(
+                            "[{} {}] {}: {}",
+                            trace.role, status, trace.id, trace.summary
+                        );
+                    }
+                    SwarmEvent::SynthesisDelta(chunk) => {
+                        ended_with_nl = chunk.ends_with('\n');
+                        let _ = stdout.write_all(chunk.as_bytes());
+                        let _ = stdout.flush();
+                    }
+                    _ => {}
+                }
+            }
+            ended_with_nl
+        });
+        let run_res = m_agi::swarm::execute_swarm_plan(
+            cfg.clone(),
+            args.target.clone(),
+            kb.immutable_prefix,
+            plan,
+            cancel,
+            tx,
+        )
+        .await?;
+        let ended_with_nl = printer.await.unwrap_or(true);
+        if args.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&run_res).map_err(|e| e.to_string())?
+            );
+        } else if !ended_with_nl {
+            println!();
+        }
+        return Ok(0);
     }
 
     let kit_root = kit_root_from_exe_or_env();

@@ -91,6 +91,7 @@ python3 -B kit/install.py --target /path/to/project --adapter codex
 - В выборе модели работают поиск `/` (с автодополнением по `Tab`), ручной ввод ID по `i` и обновление каталога моделей по `r`; клавиша `Backspace` на роли воркера возвращает наследование от `HEAD`.
 - Настройки провайдеров и ролей сохраняются в `~/.config/m-agi/providers.toml` (путь можно переопределить через переменную `M_AGI_CONFIG`).
 - Выбранные модели для `HEAD`, воркеров (`orchestrator`, `scout`, `developer`, `checker`, `reviewer`) и узлов `MAGI` при `APPLY` / `m-agi install` экспортируются в `.agent-workflow/routing.json` и отражаются в секции `## Model & Role Routing` файла `.agent-workflow/LOADOUT.md`.
+- Роли, назначенные в `4:MODELS` (`ORCHESTRATOR`, `SCOUT`, `DEVELOPER`, `CHECKER`, `REVIEWER`), напрямую используются встроенной командой `/swarm <задача>` (и `m-agi swarm "<task>"`), которая показывает план с `ИСПОЛНИТЕЛЬ: [РОЛЬ]`, после подтверждения запускает воркеров параллельными волнами до сборки `HEAD`, а также доступна API/локальным моделям через инструмент `spawn_worker`.
 
 ### Шаг 5 — Скиллы и правила проекта
 

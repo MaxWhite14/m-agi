@@ -6241,3 +6241,411 @@ fn apply_exports_worker_routing_without_triggering_conflict_on_reapply() {
     ));
     assert!(ui.apply_modal.is_none());
 }
+
+fn make_sh_stub_profile(cfg: &AppConfig, id: &str, script: &str) -> m_agi::config::ProviderProfile {
+    let mut stub = cfg.provider("hermes").expect("hermes preset").clone();
+    stub.id = id.to_string();
+    stub.label = id.to_string();
+    stub.category = ProviderCategory::SubscriptionCli;
+    stub.cli_binary = Some("/bin/sh".to_string());
+    stub.cli_protocol = Some(CliProtocol::PlainCli);
+    stub.cli_args = vec!["-c".to_string(), script.to_string()];
+    stub.model = format!("{id}-model");
+    stub.available_models = vec![stub.model.clone()];
+    stub
+}
+
+#[tokio::test]
+async fn swarm_slash_plans_with_executor_roles_waits_approval_and_runs_workers() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    }
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_swarm_slash_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup(ws.clone());
+
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    let orch_script = concat!(
+        "cat >/dev/null; ",
+        r#"printf '%s\n' '{"summary":"Add feature X","slices":[{"id":"s1","role":"scout","title":"Inspect files","files":["src/lib.rs"],"depends_on":[],"brief":"Inspect lib.rs"},{"id":"s2","role":"developer","title":"Edit code","files":["src/app.rs"],"depends_on":["s1"],"brief":"Update app.rs"}]}'"#,
+    );
+    cfg.providers
+        .push(make_sh_stub_profile(&cfg, "orch-stub", orch_script));
+    cfg.providers.push(make_sh_stub_profile(
+        &cfg,
+        "scout-stub",
+        "cat >/dev/null; printf 'SCOUT_FACTS_OK\\n'",
+    ));
+    cfg.providers.push(make_sh_stub_profile(
+        &cfg,
+        "dev-stub",
+        "cat >/dev/null; printf 'DEV_PATCH_OK\\n'",
+    ));
+    cfg.providers.push(make_sh_stub_profile(
+        &cfg,
+        "head-stub",
+        "cat >/dev/null; printf 'FINAL_SWARM_SYNTHESIS_OK\\n'",
+    ));
+    cfg.set_role_spec(OrchestrationRole::Head, "head-stub");
+    cfg.set_role_spec(OrchestrationRole::Orchestrator, "orch-stub");
+    cfg.set_role_spec(OrchestrationRole::Scout, "scout-stub");
+    cfg.set_role_spec(OrchestrationRole::Developer, "dev-stub");
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-swarm-slash", build_knowledge_prefix(&ws));
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(64);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    ui.input_buffer = "/swarm build feature X".into();
+    ui.set_input_cursor(ui.input_buffer.len());
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+
+    for _ in 0..32 {
+        let ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+            .await
+            .expect("timed out waiting for swarm plan")
+            .expect("bg channel closed during planning");
+        {
+            let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+            handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+        }
+        if ui.pending_swarm_plan.is_some() {
+            break;
+        }
+    }
+
+    assert!(
+        ui.pending_swarm_plan.is_some(),
+        "expected pending swarm plan"
+    );
+    assert!(!ui.streaming);
+    assert!(!ui.swarm_running);
+
+    let swarm_entry = ui
+        .chat_log
+        .iter()
+        .rev()
+        .find(|(tag, _, _)| tag == "SWARM")
+        .map(|(_, body, _)| body.as_str())
+        .expect("latest SWARM chat entry");
+    for needle in [
+        "EXECUTOR: [SCOUT]",
+        "EXECUTOR: [DEVELOPER]",
+        "EXECUTOR: [HEAD]",
+    ] {
+        assert!(
+            swarm_entry.contains(needle),
+            "missing {needle:?} in SWARM entry:\n{swarm_entry}"
+        );
+    }
+
+    let snap = {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+        render_snapshot(&ui, 124, 32).expect("render swarm plan snapshot")
+    };
+    assert!(
+        snap.contains("SWARM PLAN"),
+        "missing SWARM PLAN in:\n{snap}"
+    );
+    assert!(
+        snap.contains("Approve & Run"),
+        "missing Approve & Run in:\n{snap}"
+    );
+    assert!(
+        !snap.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+        "unexpected Cyrillic characters in EN snapshot:\n{snap}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+    ));
+    assert!(ui.pending_swarm_plan.is_none());
+    assert!(ui.swarm_running);
+
+    for _ in 0..64 {
+        let ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+            .await
+            .expect("timed out waiting for swarm completion")
+            .expect("bg channel closed during execution");
+        handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+        if !ui.swarm_running {
+            break;
+        }
+    }
+
+    assert!(!ui.swarm_running);
+    assert!(
+        ui.status_msg.contains("SWARM COMPLETE (2/2 ok)"),
+        "unexpected status_msg: {}",
+        ui.status_msg
+    );
+    assert!(
+        ui.chat_log
+            .iter()
+            .any(|(tag, body, _)| tag == "SWARM" && body.contains("FINAL_SWARM_SYNTHESIS_OK")),
+        "missing FINAL_SWARM_SYNTHESIS_OK in chat_log: {:?}",
+        ui.chat_log
+    );
+}
+
+#[tokio::test]
+async fn spawn_worker_tool_executes_role_and_triggers_auto_tool_continuation() {
+    use m_agi::tui::theme::NEON_GREEN;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use m_agi::StreamEvent;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    }
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_spawn_worker_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup(ws.clone());
+
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    cfg.providers.push(make_sh_stub_profile(
+        &cfg,
+        "scout-stub",
+        "cat >/dev/null; printf 'WORKER_SCOUT_DIGEST_99\\n'",
+    ));
+    cfg.set_role_spec(OrchestrationRole::Scout, "scout-stub");
+    cfg.active_provider = "openai".into();
+    if let Some(oai) = cfg.providers.iter_mut().find(|p| p.id == "openai") {
+        oai.base_url = Some("http://127.0.0.1:1/v1".into());
+    }
+
+    let bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-spawn-worker", build_knowledge_prefix(&ws));
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(64);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 11,
+        chat_abort: None,
+        accum: TurnAccum {
+            chat_log_idx: Some(0),
+            ..Default::default()
+        },
+    };
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+    ui.chat_log
+        .push(("openai".into(), String::new(), NEON_GREEN));
+    ui.streaming = true;
+
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(
+            11,
+            StreamEvent::ToolCall(CanonicalToolCall {
+                canonical_id: "w1".into(),
+                vendor_id: Some("vw1".into()),
+                name: "spawn_worker".into(),
+                arguments_json: r#"{"role":"scout","title":"Find main","brief":"Locate main.rs"}"#
+                    .into(),
+            }),
+        ),
+    );
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(11, StreamEvent::Done),
+    );
+
+    assert!(ui.streaming);
+    assert!(rt.accum.stream_done_waiting_tools);
+
+    let mut saw_tool_finished = false;
+    for _ in 0..64 {
+        let ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+            .await
+            .expect("timed out waiting for spawn_worker ToolFinished")
+            .expect("bg channel closed");
+        match ev {
+            RuntimeBgEvent::ToolFinished {
+                ref name,
+                ref result,
+                ..
+            } => {
+                assert_eq!(name, "spawn_worker");
+                assert!(
+                    result
+                        .as_ref()
+                        .is_ok_and(|o| o.contains("WORKER_SCOUT_DIGEST_99")),
+                    "unexpected ToolFinished result: {result:?}"
+                );
+                handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+                saw_tool_finished = true;
+                break;
+            }
+            RuntimeBgEvent::Swarm(_) => {
+                handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_tool_finished, "did not observe ToolFinished event");
+    assert_eq!(rt.accum.auto_tool_rounds, 1);
+
+    if let Some(ab) = rt.chat_abort.take() {
+        ab.abort();
+    }
+}
+
+#[test]
+fn swarm_plan_can_be_cancelled_with_esc() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    }
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_swarm_cancel_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup(ws.clone());
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-swarm-cancel", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let plan = m_agi::swarm::parse_swarm_plan(
+        "Cancel test",
+        r#"{"summary":"Cancel me","slices":[{"id":"s1","role":"scout","title":"Scan","files":["src/lib.rs"],"depends_on":[],"brief":"Scan lib.rs"}]}"#,
+    )
+    .expect("parse swarm plan");
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::Swarm(m_agi::swarm::SwarmEvent::PlanReady(plan)),
+    );
+    assert!(ui.pending_swarm_plan.is_some());
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    ));
+    assert!(ui.pending_swarm_plan.is_none());
+    assert_eq!(ui.status_msg, "SWARM PLAN CANCELLED");
+}

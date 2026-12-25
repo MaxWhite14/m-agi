@@ -52,7 +52,7 @@ use crate::{
 };
 
 use self::state::{ActiveScreen, SessionAttention, SessionSlot, UiModel};
-use self::theme::{CRIMSON, GOLD, NEON_GREEN, STEEL};
+use self::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN, STEEL};
 
 static PANIC_HOOK_ONCE: Once = Once::new();
 
@@ -169,6 +169,7 @@ pub enum RuntimeBgEvent {
     },
     Council(CouncilEvent),
     Evolve(EvolveEvent),
+    Swarm(crate::swarm::SwarmEvent),
     ModelsRefreshed(std::collections::BTreeMap<String, Vec<String>>),
     CodeIndexReady(Result<crate::code_index::IndexReport, String>),
     UpdateFinished(crate::updater::UpdateOutcome),
@@ -208,6 +209,8 @@ pub fn spawn_manual_update(kit_root: PathBuf, bg_tx: mpsc::Sender<RuntimeBgEvent
     });
 }
 
+const MAX_AUTO_TOOL_ROUNDS: u8 = 8;
+
 #[derive(Default)]
 pub struct TurnAccum {
     pub chat_log_idx: Option<usize>,
@@ -220,6 +223,10 @@ pub struct TurnAccum {
     pub pending_tool_results: Vec<CanonicalToolResult>,
     pub shell_cmd: String,
     pub shell_raw_output: String,
+    pub swarm_cancel: Arc<AtomicBool>,
+    pub pending_tools_in_flight: usize,
+    pub stream_done_waiting_tools: bool,
+    pub auto_tool_rounds: u8,
 }
 
 /// Runtime state preserved for an inactive chat session while another session is active.
@@ -257,6 +264,10 @@ pub fn clear_live_turn_progress(model: &mut UiModel) {
 
 /// Aborts the currently running chat stream or `!` shell command (`Esc`), preserving recorded output.
 pub fn cancel_active_stream(model: &mut UiModel, rt: &mut RuntimeState) {
+    rt.accum
+        .swarm_cancel
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    model.swarm_running = false;
     model.shell_confirm_modal = None;
     if model.shell_running {
         if let Some(ab) = rt.chat_abort.take() {
@@ -454,6 +465,7 @@ fn tool_kind_for_name(name: &str) -> ActivityKind {
         "write_file" | "edit_file" => ActivityKind::Write,
         "search_text" => ActivityKind::Search,
         "run_shell" => ActivityKind::Exec,
+        "spawn_worker" => ActivityKind::Subagent,
         _ => ActivityKind::Tool,
     }
 }
@@ -663,6 +675,34 @@ fn parse_ask_session_args(arguments_json: &str) -> Result<(usize, String), Strin
     Ok((target, msg.to_string()))
 }
 
+fn parse_spawn_worker_args(
+    arguments_json: &str,
+) -> Result<(crate::swarm::SwarmWorkerRole, String, String), String> {
+    let val: serde_json::Value = serde_json::from_str(arguments_json)
+        .map_err(|e| format!("spawn_worker invalid JSON args: {e}"))?;
+    let role_raw = val
+        .get("role")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "spawn_worker requires `role`".to_string())?;
+    let role = crate::swarm::SwarmWorkerRole::parse(role_raw)
+        .ok_or_else(|| format!("spawn_worker unknown role `{role_raw}`"))?;
+    let brief = val
+        .get("brief")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "spawn_worker requires non-empty `brief`".to_string())?
+        .to_string();
+    let title = val
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| brief.chars().take(40).collect());
+    Ok((role, title, brief))
+}
+
 fn insert_finished_thinking(
     chat_thoughts: &mut std::collections::BTreeMap<usize, String>,
     chat_log_idx: Option<usize>,
@@ -724,6 +764,69 @@ fn finish_stream(
     model.status_msg = "RESPONSE COMPLETE".into();
     controller::persist_active_session(model, ctx, memory);
     controller::deliver_completed_peer_reply(model, memory, ctx, rt, finished_uid, &finished_text);
+}
+
+fn continue_active_tool_turn(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+) {
+    let Some(profile) = model
+        .config
+        .resolve_provider_spec(model.effective_chat_provider_spec())
+        .or_else(|| model.config.providers.first().cloned())
+    else {
+        finish_stream(model, memory, ctx, rt);
+        return;
+    };
+    let prev = std::mem::take(&mut rt.accum);
+    let next_round = prev.auto_tool_rounds.saturating_add(1);
+    record_finished_turn(ctx, prev);
+    ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+    match ctx.prepare_for_provider(&profile, memory) {
+        Ok(prep) => {
+            if let Some(ab) = rt.chat_abort.take() {
+                ab.abort();
+            }
+            rt.turn_seq = rt.turn_seq.wrapping_add(1);
+            let seq = rt.turn_seq;
+            (model.masked_count, model.compacted_count) = (
+                model.masked_count + prep.masked_observations,
+                model.compacted_count + prep.compacted_turns,
+            );
+            model.context_tokens = prep.estimated_input_tokens;
+            let idx = model.chat_log.len();
+            model
+                .chat_log
+                .push((profile.id.clone(), String::new(), NEON_GREEN));
+            rt.accum = TurnAccum {
+                chat_log_idx: Some(idx),
+                active_model: Some(profile.model.clone()),
+                auto_tool_rounds: next_round,
+                ..TurnAccum::default()
+            };
+            model.streaming = true;
+            model.status_msg = format!(
+                "STREAMING // {} (tool round {next_round}/{MAX_AUTO_TOOL_ROUNDS})",
+                profile.id
+            );
+            rt.chat_abort = Some(controller::spawn_chat_stream(
+                model.active_session_uid,
+                seq,
+                profile,
+                prep,
+                rt.bg_tx.clone(),
+            ));
+        }
+        Err(e) => {
+            rt.chat_abort = None;
+            rt.turn_seq = rt.turn_seq.wrapping_add(1);
+            clear_live_turn_progress(model);
+            model.chat_log.push(("ERROR".into(), e, CRIMSON));
+            model.streaming = false;
+        }
+    }
 }
 
 struct ShellTargetMut<'a> {
@@ -937,6 +1040,7 @@ fn handle_active_chat_stream(
                 name: call.name.clone(),
                 arguments_json: call.arguments_json.clone(),
             });
+            rt.accum.pending_tools_in_flight = rt.accum.pending_tools_in_flight.saturating_add(1);
             let (ws, bg, tname, args, tseq, suid) = (
                 rt.workspace.clone(),
                 rt.bg_tx.clone(),
@@ -958,6 +1062,64 @@ fn handle_active_chat_stream(
                     Err(e) => Err(e),
                 };
                 send_tool_finished_event(&bg, suid, tseq, canon, tname, result);
+                return;
+            }
+            if tname == "spawn_worker" {
+                match parse_spawn_worker_args(&args) {
+                    Ok((role, title, brief)) => {
+                        let cfg = model.config.clone();
+                        let knowledge_prefix = ctx.knowledge.immutable_prefix.clone();
+                        let cancel = Arc::clone(&rt.accum.swarm_cancel);
+                        let sub_id = format!("worker-{canon}");
+                        tokio::spawn(async move {
+                            let (sw_tx, mut sw_rx) = mpsc::channel(64);
+                            let bg_fwd = bg.clone();
+                            let fwd = tokio::spawn(async move {
+                                while let Some(ev) = sw_rx.recv().await {
+                                    let _ = bg_fwd.send(RuntimeBgEvent::Swarm(ev)).await;
+                                }
+                            });
+                            let res = crate::swarm::run_single_worker(
+                                crate::swarm::WorkerRunRequest {
+                                    cfg,
+                                    workspace: ws,
+                                    knowledge_prefix,
+                                    role,
+                                    sub_id,
+                                    title,
+                                    brief,
+                                    dep_context: String::new(),
+                                    cancel,
+                                },
+                                Some(sw_tx),
+                            )
+                            .await;
+                            let _ = fwd.await;
+                            let tool_res = if res.ok {
+                                Ok(format!(
+                                    "[{} · {}]\n{}",
+                                    res.role.badge(),
+                                    res.model_label,
+                                    res.output
+                                ))
+                            } else {
+                                Err(res.output)
+                            };
+                            let _ = bg
+                                .send(RuntimeBgEvent::ToolFinished {
+                                    session_uid: suid,
+                                    turn_seq: tseq,
+                                    canonical_id: canon,
+                                    name: "spawn_worker".to_string(),
+                                    result: tool_res,
+                                })
+                                .await;
+                        });
+                    }
+                    Err(e) => {
+                        send_tool_finished_event(&bg, suid, tseq, canon, tname, Err(e));
+                    }
+                }
                 return;
             }
             if tname == "run_shell" {
@@ -1027,7 +1189,22 @@ fn handle_active_chat_stream(
             input_tokens,
             output_tokens,
         } => model.context_tokens = input_tokens + output_tokens,
-        StreamEvent::Done => finish_stream(model, memory, ctx, rt),
+        StreamEvent::Done => {
+            if rt.accum.pending_tools_in_flight > 0 {
+                rt.accum.stream_done_waiting_tools = true;
+                model.live_action_summary = crate::i18n::tr(
+                    "Waiting for tool/worker results...",
+                    "Ожидание результатов инструментов/воркеров...",
+                )
+                .into();
+            } else if !rt.accum.pending_tool_results.is_empty()
+                && rt.accum.auto_tool_rounds < MAX_AUTO_TOOL_ROUNDS
+            {
+                continue_active_tool_turn(model, memory, ctx, rt);
+            } else {
+                finish_stream(model, memory, ctx, rt);
+            }
+        }
         StreamEvent::Error(e) => {
             if let Some(ab) = rt.chat_abort.take() {
                 ab.abort();
@@ -1273,6 +1450,7 @@ pub fn handle_bg_event(
             name,
             result,
         } => {
+            rt.accum.pending_tools_in_flight = rt.accum.pending_tools_in_flight.saturating_sub(1);
             let (content, is_error) = match result {
                 Ok(o) => (o, false),
                 Err(e) => (e, true),
@@ -1333,9 +1511,17 @@ pub fn handle_bg_event(
             } else {
                 push_tool_turn(ctx, tr);
             }
+            if rt.accum.stream_done_waiting_tools && rt.accum.pending_tools_in_flight == 0 {
+                if rt.accum.auto_tool_rounds < MAX_AUTO_TOOL_ROUNDS {
+                    continue_active_tool_turn(model, memory, ctx, rt);
+                } else {
+                    finish_stream(model, memory, ctx, rt);
+                }
+            }
         }
         RuntimeBgEvent::Council(cev) => handle_council_event(model, cev),
         RuntimeBgEvent::Evolve(eev) => handle_evolve_event(model, memory, eev),
+        RuntimeBgEvent::Swarm(sev) => handle_swarm_event(model, memory, ctx, rt, sev),
         RuntimeBgEvent::ModelsRefreshed(catalogs) => {
             let updated = model.config.apply_live_models(&catalogs);
             model.providers = crate::provider::discover_providers(&model.config);
@@ -1475,6 +1661,124 @@ pub fn handle_bg_event(
             };
             model.status_msg = msg.clone();
             model.chat_log.push(("SYSTEM".into(), msg, color));
+        }
+    }
+}
+
+fn handle_swarm_event(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    sev: crate::swarm::SwarmEvent,
+) {
+    use crate::swarm::SwarmEvent;
+    match sev {
+        SwarmEvent::PlanReady(plan) => {
+            let md = crate::swarm::format_plan_markdown(&plan, &model.config);
+            let prompt_line = crate::i18n::tr(
+                "Approve plan & launch workers? Press [Enter] or [y] to start, [Esc] or [n] to cancel (or reply 'yes').",
+                "Утвердить план и запустить воркеров? Нажмите [Enter] или [y] для запуска, [Esc] или [n] для отмены (или напишите «да»).",
+            );
+            let full_md = format!("{md}\n\n**{prompt_line}**");
+            let plan_json = serde_json::to_string(&plan).unwrap_or_default();
+            let slice_count = plan.slices.len();
+            let wave_count = plan.waves.len();
+            model.pending_swarm_plan = Some(state::PendingSwarmPlan {
+                task: plan.task.clone(),
+                plan_json,
+                knowledge_prefix: ctx.knowledge.immutable_prefix.clone(),
+                slice_count,
+                wave_count,
+            });
+            model.chat_log.push(("SWARM".into(), full_md, CYAN));
+            rt.chat_abort = None;
+            model.streaming = false;
+            model.swarm_running = false;
+            clear_live_turn_progress(model);
+            model.status_msg = format!(
+                "SWARM PLAN READY ({slice_count} stages · {wave_count} waves) — [Enter/y] Run · [Esc/n] Cancel"
+            );
+        }
+        SwarmEvent::PlanSteps(steps) => {
+            model.live_plan_steps = steps;
+            model.plan_from_provider = true;
+        }
+        SwarmEvent::SubagentUpdate(sub) => {
+            model.live_action_summary = format!("Swarm [{}] — {}", sub.role, sub.summary);
+            progress::upsert_subagent(&mut model.live_subagents, sub);
+        }
+        SwarmEvent::Activity(act) => {
+            if !act.finished {
+                model.live_action_summary = progress::summarize_activity(&act);
+            }
+            upsert_activity(&mut model.live_activities, act, 12);
+        }
+        SwarmEvent::SynthesisDelta(chunk) => {
+            rt.accum.text.push_str(&chunk);
+            if let Some(slot) = rt
+                .accum
+                .chat_log_idx
+                .and_then(|i| model.chat_log.get_mut(i))
+            {
+                slot.1.push_str(&chunk);
+            }
+        }
+        SwarmEvent::Finished(run_res) => {
+            rt.chat_abort = None;
+            rt.turn_seq = rt.turn_seq.wrapping_add(1);
+            let a = std::mem::take(&mut rt.accum);
+            let empty_text = a.text.trim().is_empty();
+            if empty_text && !run_res.synthesis.trim().is_empty() {
+                if let Some(slot) = a.chat_log_idx.and_then(|i| model.chat_log.get_mut(i)) {
+                    slot.1 = run_res.synthesis.clone();
+                }
+            }
+            if !model.live_plan_steps.is_empty() && !model.plan_from_provider {
+                progress::finish_auto_plan(&mut model.live_plan_steps);
+            }
+            if !model.live_subagents.is_empty() {
+                progress::finalize_running_subagents(&mut model.live_subagents, false);
+            }
+            let header = build_stream_trail(
+                &model.live_plan_steps,
+                &model.live_subagents,
+                &model.live_activities,
+            );
+            prepend_trail_to_entry(&mut model.chat_log, a.chat_log_idx, header);
+            if empty_text {
+                if !run_res.synthesis.trim().is_empty() {
+                    ctx.push_turn(
+                        MessageRole::Assistant,
+                        run_res.synthesis.clone(),
+                        a.active_model.clone(),
+                    );
+                }
+            } else {
+                record_finished_turn(ctx, a);
+            }
+            clear_live_turn_progress(model);
+            model.streaming = false;
+            model.swarm_running = false;
+            let ok_cnt = run_res.results.iter().filter(|r| r.ok).count();
+            model.status_msg = format!("SWARM COMPLETE ({ok_cnt}/{} ok)", run_res.results.len());
+            controller::persist_active_session(model, ctx, memory);
+        }
+        SwarmEvent::Error(err) => {
+            rt.chat_abort = None;
+            rt.accum = TurnAccum::default();
+            model.streaming = false;
+            model.swarm_running = false;
+            clear_live_turn_progress(model);
+            let preview: String = err
+                .lines()
+                .next()
+                .unwrap_or(&err)
+                .chars()
+                .take(72)
+                .collect();
+            model.chat_log.push(("SWARM".into(), err, CRIMSON));
+            model.status_msg = format!("SWARM ERROR: {preview}");
         }
     }
 }
@@ -1946,7 +2250,7 @@ pub async fn run_tui(
             model.anim_tick = model.anim_tick.wrapping_add(1);
             anim_clock = Instant::now();
         }
-        if model.streaming || model.shell_running || model.evolve_running {
+        if model.streaming || model.shell_running || model.evolve_running || model.swarm_running {
             let started = stream_started.get_or_insert_with(Instant::now);
             model.stream_elapsed_tenths = (started.elapsed().as_millis() / 100) as u64;
         } else {

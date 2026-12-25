@@ -1,4 +1,4 @@
-# Code map — built against 4e0d2c622e01c0feb798cd689eda2a3f1f252ea4
+# Code map — built against d76005633dacb9a7afa92dc731e45c51e9f303c0
 
 ## Module boundaries
 - `crates/m-agi/` — native Rust Knowledge-First model aggregator, 3-tier SQLite FTS5 context compressor, parallel 3-node MAGI Council, and 60 FPS `ratatui` TUI (`Cargo.toml:1`)
@@ -31,6 +31,7 @@
 - `crates/m-agi/src/tools.rs:25` — `ToolExecutor`: workspace-bounded `read_file`/`write_file`/`edit_file`/`.gitignore`-aware `search_text`/`run_shell` tools and `verify_diff.py` gate
 - `crates/m-agi/src/media.rs:1` — image attachment validation, clipboard read/write (`wl-paste`/`xclip`/`OSC 52`), Drag&Drop URI parsing, and base64 encoding
 - `crates/m-agi/src/council.rs:50` — `score_task_risk()` (5-factor `0-100%` scorer), `strip_evolved_context()` sterile judge filter, `is_strict_unanimous_accept()` and `run_council()` parallel 3-node orchestrator
+- `crates/m-agi/src/swarm.rs:1` — built-in Swarm Orchestration Engine (`ORCHESTRATOR` JSON plan + wave file-conflict scheduler, role-gated `SCOUT`/`DEVELOPER`/`CHECKER`/`REVIEWER` worker execution, `HEAD` synthesis and `/swarm` approval flow)
 - `crates/m-agi/src/evolve_gates.rs:1` — immutable constitutional path denylist, lesson/skill vetting (`vet_skill.py`), dirty-safe git sandbox (`verify_diff.py` + `secret_scan.py`) and conflict-checked atomic rollback
 - `crates/m-agi/src/evolve.rs:1` — `run_evolution_loop()` recursive `GEN #1..#N` engine, sterile `3/3 ACCEPT` court, auto-promotion vs `PendingApproval` code patches, and generation switch/rollback/edit/delete lifecycle
 - `crates/m-agi/src/tui/mod.rs:1` — `draw_ui()`, `render_snapshot()` (`TestBackend`), `TerminalGuard` panic/Drop restoration and 60 FPS `run_tui()` event loop

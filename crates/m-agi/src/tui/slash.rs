@@ -31,6 +31,12 @@ pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
         true,
     ),
     (
+        "/swarm",
+        "<task>",
+        "Decompose task via ORCHESTRATOR, show plan with EXECUTOR roles, and run workers after approval",
+        true,
+    ),
+    (
         "/evolve",
         "[on|off|accept|reject|switch|edit|delete|goal]",
         "Recursive self-improvement and Next-Gen review (F5)",
@@ -191,6 +197,14 @@ const SLASH_COMMANDS_I18N: &[(&str, &str, &str, &str, &str, bool)] = &[
         "<задача>",
         "Run 3-node MAGI consensus: MELCHIOR · BALTHASAR · CASPER",
         "Запустить 3-узловой консенсус MELCHIOR · BALTHASAR · CASPER",
+        true,
+    ),
+    (
+        "/swarm",
+        "<task>",
+        "<задача>",
+        "Decompose task via ORCHESTRATOR, show plan with EXECUTOR roles, and run workers after approval",
+        "Декомпозировать задачу через ORCHESTRATOR, показать план с ИСПОЛНИТЕЛЬ и запустить воркеров после апрува",
         true,
     ),
     (
@@ -722,29 +736,30 @@ mod tests {
         }
 
         let all = match_slash_suggestions("/", &[]);
-        assert_eq!(all.len(), 28);
+        assert_eq!(all.len(), 29);
         assert_eq!(all[0].display_cmd, "/model");
-        assert_eq!(all[3].display_cmd, "/evolve");
-        assert_eq!(all[4].display_cmd, "/harness");
-        assert_eq!(all[5].display_cmd, "/settings");
-        assert_eq!(all[6].display_cmd, "/auth");
-        assert_eq!(all[7].display_cmd, "/shortcuts");
-        assert_eq!(all[8].display_cmd, "/themes");
-        assert_eq!(all[9].display_cmd, "/paste");
-        assert_eq!(all[10].display_cmd, "/image");
-        assert_eq!(all[11].display_cmd, "/copy");
-        assert_eq!(all[16].display_cmd, "/resume");
-        assert_eq!(all[17].display_cmd, "/ask");
-        assert_eq!(all[18].display_cmd, "/send");
-        assert_eq!(all[19].display_cmd, "/share");
-        assert_eq!(all[20].display_cmd, "/relay");
-        assert_eq!(all[21].display_cmd, "/lang");
-        assert_eq!(all[22].display_cmd, "/clear");
-        assert_eq!(all[23].display_cmd, "/new");
-        assert_eq!(all[24].display_cmd, "/close");
-        assert_eq!(all[25].display_cmd, "/map");
-        assert_eq!(all[26].display_cmd, "/update");
-        assert_eq!(all[27].display_cmd, "/quit");
+        assert_eq!(all[3].display_cmd, "/swarm");
+        assert_eq!(all[4].display_cmd, "/evolve");
+        assert_eq!(all[5].display_cmd, "/harness");
+        assert_eq!(all[6].display_cmd, "/settings");
+        assert_eq!(all[7].display_cmd, "/auth");
+        assert_eq!(all[8].display_cmd, "/shortcuts");
+        assert_eq!(all[9].display_cmd, "/themes");
+        assert_eq!(all[10].display_cmd, "/paste");
+        assert_eq!(all[11].display_cmd, "/image");
+        assert_eq!(all[12].display_cmd, "/copy");
+        assert_eq!(all[17].display_cmd, "/resume");
+        assert_eq!(all[18].display_cmd, "/ask");
+        assert_eq!(all[19].display_cmd, "/send");
+        assert_eq!(all[20].display_cmd, "/share");
+        assert_eq!(all[21].display_cmd, "/relay");
+        assert_eq!(all[22].display_cmd, "/lang");
+        assert_eq!(all[23].display_cmd, "/clear");
+        assert_eq!(all[24].display_cmd, "/new");
+        assert_eq!(all[25].display_cmd, "/close");
+        assert_eq!(all[26].display_cmd, "/map");
+        assert_eq!(all[27].display_cmd, "/update");
+        assert_eq!(all[28].display_cmd, "/quit");
 
         let au = match_slash_suggestions("/au", &[]);
         assert_eq!(au.len(), 1);
@@ -1024,5 +1039,31 @@ mod tests {
             match_slash_suggestions("/help", &[])[0].description_ru,
             "Show command and hotkey help"
         );
+    }
+
+    #[test]
+    fn swarm_slash_command_autocompletes() {
+        let _lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _restore = RestoreEnGuard;
+        crate::i18n::set_active_lang("en");
+
+        let sw = match_slash_suggestions("/sw", &[]);
+        assert_eq!(sw.len(), 1);
+        assert_eq!(sw[0].display_cmd, "/swarm");
+        assert_eq!(sw[0].replacement, "/swarm ");
+        assert_eq!(sw[0].args_hint, "<task>");
+        assert!(sw[0].expects_arg);
+        assert!(sw[0].description_ru.contains("ORCHESTRATOR"));
+        assert_eq!(
+            apply_tab_autocomplete("/sw", 0, &[]),
+            Some("/swarm ".into())
+        );
+
+        crate::i18n::set_active_lang("ru");
+        let sw_ru = match_slash_suggestions("/sw", &[]);
+        assert_eq!(sw_ru[0].args_hint, "<задача>");
+        assert!(sw_ru[0].description_ru.contains("ИСПОЛНИТЕЛЬ"));
     }
 }
