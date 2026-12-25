@@ -97,24 +97,60 @@ impl OrchestrationRole {
         }
     }
 
-    /// Concise Russian role summary shown in the routing selector.
-    pub const fn description_ru(self) -> &'static str {
+    /// Concise role summary shown in the routing selector (localized via active UI language).
+    pub fn description_ru(self) -> &'static str {
         match self {
-            Self::Head => "Голова: ведёт диалог, планирует и принимает итог",
-            Self::Orchestrator => "Оркестратор: режет задачу на атомы и раздаёт воркерам",
-            Self::Scout => "Разведчик: поиск по коду и вебу, факты с path:line",
-            Self::Developer => "Разработчик: реализует один бриф в своём наборе файлов",
-            Self::Checker => "Чекер: запускает проверки и выносит Passed/Failed",
-            Self::Reviewer => "Ревьюер: независимое ревью итогового диффа",
-            Self::Melchior => "Узел MAGI: корректность, инварианты и граничные случаи",
-            Self::Balthasar => "Узел MAGI: безопасность, риски и устойчивость",
-            Self::Casper => "Узел MAGI: простота, YAGNI и цена поддержки",
+            Self::Head => crate::i18n::tr(
+                "Head: leads the dialogue, plans, and accepts the result",
+                "Голова: ведёт диалог, планирует и принимает итог",
+            ),
+            Self::Orchestrator => crate::i18n::tr(
+                "Orchestrator: splits the task into atoms and dispatches workers",
+                "Оркестратор: режет задачу на атомы и раздаёт воркерам",
+            ),
+            Self::Scout => crate::i18n::tr(
+                "Scout: searches code and web, gathers path:line facts",
+                "Разведчик: поиск по коду и вебу, факты с path:line",
+            ),
+            Self::Developer => crate::i18n::tr(
+                "Developer: implements one brief in its assigned files",
+                "Разработчик: реализует один бриф в своём наборе файлов",
+            ),
+            Self::Checker => crate::i18n::tr(
+                "Checker: runs verification checks and emits Passed/Failed",
+                "Чекер: запускает проверки и выносит Passed/Failed",
+            ),
+            Self::Reviewer => crate::i18n::tr(
+                "Reviewer: independent review of the final diff",
+                "Ревьюер: независимое ревью итогового диффа",
+            ),
+            Self::Melchior => crate::i18n::tr(
+                "MAGI node: correctness, invariants, and edge cases",
+                "Узел MAGI: корректность, инварианты и граничные случаи",
+            ),
+            Self::Balthasar => crate::i18n::tr(
+                "MAGI node: security, risks, and resilience",
+                "Узел MAGI: безопасность, риски и устойчивость",
+            ),
+            Self::Casper => crate::i18n::tr(
+                "MAGI node: simplicity, YAGNI, and maintenance cost",
+                "Узел MAGI: простота, YAGNI и цена поддержки",
+            ),
         }
+    }
+
+    /// Concise role summary shown in the routing selector.
+    pub fn description(self) -> &'static str {
+        self.description_ru()
     }
 }
 
 fn default_theme_id() -> String {
     "nerv".to_string()
+}
+
+fn default_lang_id() -> String {
+    crate::i18n::DEFAULT_LANG_ID.to_string()
 }
 
 /// Root user configuration persisted to `providers.toml`.
@@ -123,6 +159,8 @@ pub struct AppConfig {
     pub active_provider: String,
     #[serde(default = "default_theme_id")]
     pub theme: String,
+    #[serde(default = "default_lang_id")]
+    pub language: String,
     pub council: CouncilRouting,
     #[serde(default)]
     pub roles: WorkerRouting,
@@ -593,6 +631,7 @@ impl AppConfig {
         Self {
             active_provider: "agy".to_string(),
             theme: default_theme_id(),
+            language: default_lang_id(),
             council: CouncilRouting {
                 melchior: "agy".to_string(),
                 balthasar: "codex".to_string(),
@@ -1179,7 +1218,10 @@ pub fn subscription_auth_spec(provider_id: &str) -> (&'static [&'static str], &'
     match provider_id {
         "agy" => (
             &["login"],
-            "Установите Antigravity CLI (`agy`) и добавьте в PATH",
+            crate::i18n::tr(
+                "Install Antigravity CLI (`agy`) and add it to PATH",
+                "Установите Antigravity CLI (`agy`) и добавьте в PATH",
+            ),
         ),
         "claude" => (
             &["login"],
@@ -1192,21 +1234,39 @@ pub fn subscription_auth_spec(provider_id: &str) -> (&'static [&'static str], &'
         ),
         "zcode" => (
             &["login"],
-            "Установите ZCode CLI (`zcode`) и выполните zcode login",
+            crate::i18n::tr(
+                "Install ZCode CLI (`zcode`) and run zcode login",
+                "Установите ZCode CLI (`zcode`) и выполните zcode login",
+            ),
         ),
         "gemini" => (&[], "npm i -g @google/gemini-cli && gemini"),
         "hermes" => (
             &["login"],
-            "Установите Hermes CLI (`hermes`) и выполните hermes login",
+            crate::i18n::tr(
+                "Install Hermes CLI (`hermes`) and run hermes login",
+                "Установите Hermes CLI (`hermes`) и выполните hermes login",
+            ),
         ),
         "kimi" => (
             &[],
-            "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash (или npm i -g @moonshot-ai/kimi-code), затем /login в kimi",
+            crate::i18n::tr(
+                "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash (or npm i -g @moonshot-ai/kimi-code), then /login in kimi",
+                "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash (или npm i -g @moonshot-ai/kimi-code), затем /login в kimi",
+            ),
         ),
-        "qwen" => (&[], "npm i -g @qwen-code/qwen-code, затем /auth в qwen"),
+        "qwen" => (
+            &[],
+            crate::i18n::tr(
+                "npm i -g @qwen-code/qwen-code, then /auth in qwen",
+                "npm i -g @qwen-code/qwen-code, затем /auth в qwen",
+            ),
+        ),
         _ => (
             &["login"],
-            "Установите CLI провайдера и добавьте его в PATH",
+            crate::i18n::tr(
+                "Install the provider CLI and add it to PATH",
+                "Установите CLI провайдера и добавьте его в PATH",
+            ),
         ),
     }
 }
@@ -1907,5 +1967,28 @@ context_window = 1000000
         let upgraded_model = cfg.provider("gemini").expect("gemini");
         assert_eq!(upgraded_model.cli_protocol, Some(CliProtocol::AcpStdio));
         assert_eq!(upgraded_model.cli_args, ["-m", "gemini-2.5-pro", "--acp"]);
+    }
+
+    #[test]
+    fn default_language_is_en_and_roles_localize() {
+        let _lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_active_lang("en");
+
+        let cfg = AppConfig::default_with_presets();
+        assert_eq!(cfg.language, "en");
+        assert!(!OrchestrationRole::Head.description().contains('Г'));
+        assert!(OrchestrationRole::Head.description().contains("Head:"));
+
+        let (_, agy_hint_en) = subscription_auth_spec("agy");
+        assert!(agy_hint_en.contains("Install Antigravity CLI"));
+
+        crate::i18n::set_active_lang("ru");
+        assert!(OrchestrationRole::Head.description().contains("Голова:"));
+        let (_, agy_hint_ru) = subscription_auth_spec("agy");
+        assert!(agy_hint_ru.contains("Установите Antigravity CLI"));
+
+        crate::i18n::set_active_lang("en");
     }
 }

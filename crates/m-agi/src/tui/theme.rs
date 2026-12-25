@@ -41,8 +41,16 @@ pub struct ThemePalette {
 pub struct ThemePreset {
     pub id: &'static str,
     pub name: &'static str,
+    pub description_en: &'static str,
     pub description_ru: &'static str,
     pub palette: ThemePalette,
+}
+
+impl ThemePreset {
+    /// Returns the localized description for the active UI language.
+    pub fn description(self) -> &'static str {
+        crate::i18n::tr(self.description_en, self.description_ru)
+    }
 }
 
 /// Interactive `/themes` modal state supporting live `↑/↓` palette preview and `Esc` rollback.
@@ -65,6 +73,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "nerv",
         name: "Evangelion NERV",
+        description_en: "Classic NERV terminal: amber, MAGI neon green, and cyan",
         description_ru: "Классический терминал NERV: янтарь, неоново-зелёный MAGI и циан",
         palette: ThemePalette {
             amber: AMBER,
@@ -82,6 +91,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "unit-01",
         name: "EVA Unit-01",
+        description_en: "EVA Unit-01 violet armor, acid green neon, and AT-Field gold",
         description_ru: "Фиолетовая броня Евы-01, кислотно-зелёный неон и золото AT-поля",
         palette: ThemePalette {
             amber: Color::Rgb(179, 102, 255),
@@ -99,6 +109,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "unit-02",
         name: "EVA Unit-02",
+        description_en: "Asuka's EVA Unit-02 crimson frame, fiery gold, and warm amber",
         description_ru: "Алый корпус Евы-02 Аски, огненное золото и тёплый янтарь",
         palette: ThemePalette {
             amber: Color::Rgb(255, 72, 56),
@@ -116,6 +127,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "matrix",
         name: "Matrix Phosphor",
+        description_en: "Monochrome green CRT phosphor, emerald accents, and black screen",
         description_ru: "Монохромный зелёный ЭЛТ-фосфор, изумрудные акценты и чёрный экран",
         palette: ThemePalette {
             amber: Color::Rgb(0, 255, 102),
@@ -133,6 +145,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "cyberpunk",
         name: "Cyberpunk Neon",
+        description_en: "Night neon: hot magenta, electric cyan, and acid yellow",
         description_ru: "Ночной неон: горячая маджента, электрический циан и кислотно-жёлтый",
         palette: ThemePalette {
             amber: Color::Rgb(255, 42, 133),
@@ -150,6 +163,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "tokyo-night",
         name: "Tokyo Night",
+        description_en: "Soft indigo, lavender, teal, and deep slate background",
         description_ru: "Мягкий индиго, лаванда, бирюза и глубокий сланцевый фон",
         palette: ThemePalette {
             amber: Color::Rgb(122, 162, 247),
@@ -167,6 +181,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "catppuccin",
         name: "Catppuccin Mocha",
+        description_en: "Pastel mocha: lavender, mint, peach, and soft dark background",
         description_ru: "Пастельный мокко: лаванда, мята, персик и мягкий тёмный фон",
         palette: ThemePalette {
             amber: Color::Rgb(203, 166, 247),
@@ -184,6 +199,7 @@ const THEMES: &[ThemePreset] = &[
     ThemePreset {
         id: "nord",
         name: "Nordic Frost",
+        description_en: "Arctic ice blue, aurora green, and polar night",
         description_ru: "Арктический голубой лёд, северное сияние и полярная ночь",
         palette: ThemePalette {
             amber: Color::Rgb(136, 192, 208),
@@ -350,7 +366,10 @@ pub fn draw_theme_picker_modal(
     let sel = picker.cursor.min(THEMES.len() - 1);
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(THEMES.len() + 3);
     lines.push(Line::styled(
-        "Стрелки ↑/↓ переключают живое превью интерфейса в реальном времени:",
+        crate::i18n::tr(
+            "Use ↑/↓ arrows to live-preview the UI theme in real time:",
+            "Стрелки ↑/↓ переключают живое превью интерфейса в реальном времени:",
+        ),
         fg(p.steel),
     ));
     for (idx, t) in THEMES.iter().enumerate() {
@@ -380,17 +399,30 @@ pub fn draw_theme_picker_modal(
         }
     }
     lines.push(Line::styled(
-        format!("Описание: {}", THEMES[sel].description_ru),
+        format!(
+            "{}: {}",
+            crate::i18n::tr("Description", "Описание"),
+            THEMES[sel].description()
+        ),
         fg(p.gold),
     ));
     lines.push(Line::styled(
-        "[↑/↓] Превью темы  [Enter] Сохранить тему  [Esc] Отмена",
+        crate::i18n::tr(
+            "[↑/↓] Preview Theme  [Enter] Save Theme  [Esc] Cancel",
+            "[↑/↓] Превью темы  [Enter] Сохранить тему  [Esc] Отмена",
+        ),
         bold(p.neon_green),
     ));
 
     frame.render_widget(
         Paragraph::new(lines)
-            .block(thick_block(" THEMES // ВЫБОР ЦВЕТОВОЙ ТЕМЫ ", p.amber))
+            .block(thick_block(
+                crate::i18n::tr(
+                    " THEMES // SELECT COLOR THEME ",
+                    " THEMES // ВЫБОР ЦВЕТОВОЙ ТЕМЫ ",
+                ),
+                p.amber,
+            ))
             .wrap(Wrap { trim: false }),
         popup,
     );

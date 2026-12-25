@@ -179,12 +179,25 @@ pub fn handle_key_event(
         }
         return false;
     }
-    if key.modifiers.contains(KeyModifiers::CONTROL)
-        && matches!(key.code, KeyCode::Char('c' | 'C' | 'с' | 'С'))
-    {
-        model.exit_confirm = Some(false);
-        model.status_msg = "EXIT? [y:YES · n:NO]".into();
-        return false;
+    let recorder_open = model.screen == ActiveScreen::Settings && model.shortcut_recorder.is_some();
+    if key.modifiers.contains(KeyModifiers::CONTROL) && !recorder_open {
+        if matches!(key.code, KeyCode::Char('c' | 'C' | 'с' | 'С')) {
+            let in_chat_modals = model.apply_modal.is_some()
+                || model.theme_picker.is_some()
+                || model.resume_picker.is_some();
+            if model.screen == ActiveScreen::Chat && !in_chat_modals {
+                copy_selection_or_last_reply(model);
+                model.chat_sel_anchor = None;
+                model.chat_sel_head = None;
+                model.chat_mouse_dragging = false;
+            }
+            return false;
+        }
+        if matches!(key.code, KeyCode::Char('d' | 'D' | 'в' | 'В')) {
+            model.exit_confirm = Some(false);
+            model.status_msg = "EXIT? [y:YES · n:NO]".into();
+            return false;
+        }
     }
     if model.apply_modal.is_some() {
         handle_apply_modal_key(model, bridge, memory, rt, key);
@@ -397,7 +410,7 @@ fn now_epoch_secs() -> u64 {
 }
 
 fn resolve_persisted_title(current_title: &str, turns: &[crate::IrTurn]) -> String {
-    if current_title.starts_with("Сессия ") {
+    if current_title.starts_with("Session ") || current_title.starts_with("Сессия ") {
         if let Some(first_user) = turns
             .iter()
             .find(|t| t.role == MessageRole::User && !t.content.trim().is_empty())
@@ -473,7 +486,11 @@ fn save_session_source(
 
 /// Serializes and auto-saves the active chat session to SQLite if non-empty.
 pub fn persist_active_session(model: &UiModel, ctx: &ContextEngine, memory: &MemoryStore) {
-    let default_title = format!("Сессия {}", model.active_session_idx + 1);
+    let default_title = format!(
+        "{} {}",
+        crate::i18n::tr("Session", "Сессия"),
+        model.active_session_idx + 1
+    );
     let title = model
         .sessions
         .get(model.active_session_idx)
@@ -525,6 +542,14 @@ pub fn persist_all_sessions(model: &UiModel, ctx: &ContextEngine, memory: &Memor
     }
 }
 
+fn session_not_found_err(session_id: &str) -> String {
+    format!(
+        "{} '{session_id}' {}",
+        crate::i18n::tr("session", "сессия"),
+        crate::i18n::tr("not found", "не найдена")
+    )
+}
+
 /// Restores a persisted chat session (by exact or prefix `session_id`) into the active slot.
 pub fn restore_chat_session_into_active(
     model: &mut UiModel,
@@ -534,7 +559,7 @@ pub fn restore_chat_session_into_active(
 ) -> Result<String, String> {
     let query = session_id.trim();
     if query.is_empty() {
-        return Err(format!("сессия '{session_id}' не найдена"));
+        return Err(session_not_found_err(session_id));
     }
     let loaded = match memory.load_chat_session(query)? {
         Some(hit) => Some(hit),
@@ -551,7 +576,7 @@ pub fn restore_chat_session_into_active(
         }
     };
     let Some((saved_provider, sess)) = loaded else {
-        return Err(format!("сессия '{session_id}' не найдена"));
+        return Err(session_not_found_err(session_id));
     };
 
     ctx.restore_snapshot(ContextSnapshot {
@@ -707,6 +732,7 @@ fn activate_session_slot(
         rt.turn_seq = prt.turn_seq;
         rt.chat_abort = prt.chat_abort;
         rt.accum = prt.accum;
+        model.live_thinking_tokens = rt.accum.thinking_tokens;
     } else {
         let mut fresh_ctx = ContextEngine::new(format!("sess-{target_uid}"), ctx.knowledge.clone());
         fresh_ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
@@ -714,6 +740,7 @@ fn activate_session_slot(
         rt.turn_seq = 0;
         rt.chat_abort = None;
         rt.accum = TurnAccum::default();
+        model.live_thinking_tokens = 0;
     }
 }
 
@@ -786,7 +813,9 @@ fn create_new_session_with_memory(
         model.chat_log.push((
             "SYSTEM".into(),
             format!(
-                "Достигнут лимит сессий ({MAX_CHAT_SESSIONS}). Закройте ненужную через /close."
+                "{} ({MAX_CHAT_SESSIONS}). {}",
+                crate::i18n::tr("Session limit reached", "Достигнут лимит сессий"),
+                crate::i18n::tr("Close one with /close.", "Закройте ненужную через /close.")
             ),
             GOLD,
         ));
@@ -836,7 +865,7 @@ fn close_active_session_with_memory(
         model.masked_count = 0;
         model.compacted_count = 0;
         model.last_risk_pct = 0;
-        model.sessions[0].title = "Сессия 1".into();
+        model.sessions[0].title = format!("{} 1", crate::i18n::tr("Session", "Сессия"));
         model.sessions[0].attention = SessionAttention::None;
         model.status_msg = "SESSION #1 RESET".into();
         return;
@@ -882,7 +911,7 @@ pub fn parse_session_ref(token: &str) -> Option<usize> {
 /// Formats a readable summary of all open `#1..#N` chat sessions, models, turn counts, and status.
 pub fn format_open_sessions_summary(model: &UiModel, active_ctx: &ContextEngine) -> String {
     if model.sessions.is_empty() {
-        return "Нет открытых сессий.".into();
+        return crate::i18n::tr("No open sessions.", "Нет открытых сессий.").into();
     }
     model
         .sessions
@@ -933,12 +962,17 @@ fn ensure_peer_session_parked(
 ) -> Result<u64, String> {
     if !(1..=MAX_CHAT_SESSIONS).contains(&target_1based) {
         return Err(format!(
-            "номер сессии должен быть от 1 до {MAX_CHAT_SESSIONS}"
+            "{} 1..={MAX_CHAT_SESSIONS}",
+            crate::i18n::tr("session number must be in", "номер сессии должен быть от")
         ));
     }
     ensure_at_least_one_session(model, active_ctx);
     if target_1based == model.active_session_idx + 1 {
-        return Err("нельзя отправить сообщение в ту же самую сессию".into());
+        return Err(crate::i18n::tr(
+            "cannot send a message to the same session",
+            "нельзя отправить сообщение в ту же самую сессию",
+        )
+        .into());
     }
     let target_idx = target_1based - 1;
     while model.sessions.len() <= target_idx {
@@ -1063,19 +1097,27 @@ pub fn share_last_reply_to_peer_session(
                                 | "SHELL"
                         )
                         && !spk.starts_with("TOOL")
+                        && !spk.starts_with("[TO #")
                         && !spk.starts_with("[В #")
                 })
                 .map(|(_, body, _)| body.trim().to_string())
         })
-        .ok_or_else(|| "в текущей сессии ещё нет ответа для передачи".to_string())?;
+        .ok_or_else(|| {
+            crate::i18n::tr(
+                "no reply in the current session to share yet",
+                "в текущей сессии ещё нет ответа для передачи",
+            )
+            .to_string()
+        })?;
 
     let target_uid = ensure_peer_session_parked(model, active_ctx, target_1based)?;
     let caller = model.active_session_idx + 1;
     let trimmed_note = note.trim();
+    let shared_lbl = crate::i18n::tr("SHARED FROM", "SHARED ИЗ");
     let body = if trimmed_note.is_empty() {
-        format!("[SHARED ИЗ #{caller}]:\n\n{reply}")
+        format!("[{shared_lbl} #{caller}]:\n\n{reply}")
     } else {
-        format!("[SHARED ИЗ #{caller}]: {trimmed_note}\n\n{reply}")
+        format!("[{shared_lbl} #{caller}]: {trimmed_note}\n\n{reply}")
     };
     if let (Some(slot), Some(prt)) = (
         model.sessions.iter_mut().find(|s| s.uid == target_uid),
@@ -1087,7 +1129,10 @@ pub fn share_last_reply_to_peer_session(
             + prt.ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
         slot.attention = SessionAttention::ReplyReady;
     }
-    let confirm = format!("Ответ передан в сессию #{target_1based}");
+    let confirm = format!(
+        "{} #{target_1based}",
+        crate::i18n::tr("Reply shared to session", "Ответ передан в сессию")
+    );
     model.chat_log.push(("SHARE".into(), confirm.clone(), CYAN));
     model.status_msg = format!("SHARE #{caller} → #{target_1based}");
     Ok(confirm)
@@ -1106,11 +1151,17 @@ pub fn dispatch_message_to_peer_session(
     hop_depth: u8,
 ) -> Result<String, String> {
     if hop_depth > MAX_SESSION_HOPS {
-        return Err("достигнут лимит пересылки между сессиями (max 2 hops)".into());
+        return Err(crate::i18n::tr(
+            "inter-session relay hop limit reached (max 2 hops)",
+            "достигнут лимит пересылки между сессиями (max 2 hops)",
+        )
+        .into());
     }
     let msg = message.trim();
     if msg.is_empty() {
-        return Err("сообщение не может быть пустым".into());
+        return Err(
+            crate::i18n::tr("message cannot be empty", "сообщение не может быть пустым").into(),
+        );
     }
     let target_uid = ensure_peer_session_parked(model, active_ctx, target_1based)?;
     let target_spec = model
@@ -1122,7 +1173,12 @@ pub fn dispatch_message_to_peer_session(
     let profile = model
         .config
         .resolve_provider_spec(&target_spec)
-        .ok_or_else(|| format!("неизвестный провайдер: {target_spec}"))?;
+        .ok_or_else(|| {
+            format!(
+                "{}: {target_spec}",
+                crate::i18n::tr("unknown provider", "неизвестный провайдер")
+            )
+        })?;
 
     let caller = model.active_session_idx + 1;
     let auto_compact_pct = model.bridge_state.auto_compact_pct();
@@ -1131,9 +1187,16 @@ pub fn dispatch_message_to_peer_session(
         model.sessions.iter_mut().find(|s| s.uid == target_uid),
         model.parked_runtimes.get_mut(&target_uid),
     ) else {
-        return Err(format!("сессия #{target_1based} недоступна"));
+        return Err(format!(
+            "{} #{target_1based} {}",
+            crate::i18n::tr("session", "сессия"),
+            crate::i18n::tr("is unavailable", "недоступна")
+        ));
     };
-    let incoming = format!("[ИЗ #{caller} → #{target_1based}] {msg}");
+    let incoming = format!(
+        "[{} #{caller} → #{target_1based}] {msg}",
+        crate::i18n::tr("FROM", "ИЗ")
+    );
     slot.chat_log
         .push((format!("SESSION #{caller}"), incoming.clone(), CYAN));
     prt.ctx.push_turn(MessageRole::User, incoming, None);
@@ -1143,7 +1206,10 @@ pub fn dispatch_message_to_peer_session(
         &profile,
         memory,
         auto_compact_pct,
-        format!("Запрос из #{caller}..."),
+        format!(
+            "{} #{caller}...",
+            crate::i18n::tr("Request from", "Запрос из")
+        ),
         &rt.bg_tx,
     )?;
 
@@ -1156,12 +1222,15 @@ pub fn dispatch_message_to_peer_session(
         remaining_rounds,
         hop_depth,
     });
-    model
-        .chat_log
-        .push((format!("[В #{target_1based}]"), msg.to_string(), CYAN));
+    model.chat_log.push((
+        format!("[{} #{target_1based}]", crate::i18n::tr("TO", "В")),
+        msg.to_string(),
+        CYAN,
+    ));
     model.status_msg = format!("RELAY #{caller} → #{target_1based} ({})", profile.model);
     Ok(format!(
-        "Запрос отправлен в сессию #{target_1based} ({})",
+        "{} #{target_1based} ({})",
+        crate::i18n::tr("Request sent to session", "Запрос отправлен в сессию"),
         profile.model
     ))
 }
@@ -1189,10 +1258,16 @@ pub fn deliver_completed_peer_reply(
     }
 
     let header = format!(
-        "[ОТВЕТ #{} → #{}]",
-        route.target_idx_1based, route.caller_idx_1based
+        "[{} #{} → #{}]",
+        crate::i18n::tr("REPLY", "ОТВЕТ"),
+        route.target_idx_1based,
+        route.caller_idx_1based
     );
-    let context_msg = format!("[ОТВЕТ ИЗ СЕССИИ #{}]\n{reply}", route.target_idx_1based);
+    let context_msg = format!(
+        "[{} #{}]\n{reply}",
+        crate::i18n::tr("REPLY FROM SESSION", "ОТВЕТ ИЗ СЕССИИ"),
+        route.target_idx_1based
+    );
 
     if route.caller_uid == model.active_session_uid {
         model.chat_log.push((header, reply.to_string(), NEON_GREEN));
@@ -1204,8 +1279,10 @@ pub fn deliver_completed_peer_reply(
                 .map(|t| t.approx_tokens)
                 .sum::<usize>();
         model.status_msg = format!(
-            "ПОЛУЧЕН ОТВЕТ ОТ #{} → #{}",
-            route.target_idx_1based, route.caller_idx_1based
+            "{} #{} → #{}",
+            crate::i18n::tr("RECEIVED REPLY FROM", "ПОЛУЧЕН ОТВЕТ ОТ"),
+            route.target_idx_1based,
+            route.caller_idx_1based
         );
         persist_active_session(model, active_ctx, memory);
 
@@ -1214,8 +1291,13 @@ pub fn deliver_completed_peer_reply(
                 model.chat_log.push((
                     "RELAY".into(),
                     format!(
-                        "Раунд relay пропущен: сессия #{} сейчас занята",
-                        route.caller_idx_1based
+                        "{} #{} {}",
+                        crate::i18n::tr(
+                            "Relay round skipped: session",
+                            "Раунд relay пропущен: сессия"
+                        ),
+                        route.caller_idx_1based,
+                        crate::i18n::tr("is currently busy", "сейчас занята")
                     ),
                     GOLD,
                 ));
@@ -1225,7 +1307,10 @@ pub fn deliver_completed_peer_reply(
             let Some(profile) = model.config.resolve_provider_spec(&spec) else {
                 model.chat_log.push((
                     "RELAY".into(),
-                    format!("Неизвестный провайдер: {spec}"),
+                    format!(
+                        "{}: {spec}",
+                        crate::i18n::tr("Unknown provider", "Неизвестный провайдер")
+                    ),
                     CRIMSON,
                 ));
                 return;
@@ -1234,8 +1319,10 @@ pub fn deliver_completed_peer_reply(
             model.chat_log.push((
                 "RELAY".into(),
                 format!(
-                    "Раунд #{} → #{} (hop {next_hop}/{MAX_SESSION_HOPS})",
-                    route.caller_idx_1based, route.target_idx_1based
+                    "{} #{} → #{} (hop {next_hop}/{MAX_SESSION_HOPS})",
+                    crate::i18n::tr("Round", "Раунд"),
+                    route.caller_idx_1based,
+                    route.target_idx_1based
                 ),
                 CYAN,
             ));
@@ -1318,8 +1405,10 @@ pub fn deliver_completed_peer_reply(
         + prt.ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
     slot.attention = SessionAttention::ReplyReady;
     model.status_msg = format!(
-        "ПОЛУЧЕН ОТВЕТ ОТ #{} → #{}",
-        route.target_idx_1based, route.caller_idx_1based
+        "{} #{} → #{}",
+        crate::i18n::tr("RECEIVED REPLY FROM", "ПОЛУЧЕН ОТВЕТ ОТ"),
+        route.target_idx_1based,
+        route.caller_idx_1based
     );
 
     if route.remaining_rounds > 0
@@ -1332,8 +1421,10 @@ pub fn deliver_completed_peer_reply(
             slot.chat_log.push((
                 "RELAY".into(),
                 format!(
-                    "Раунд #{} → #{} (hop {next_hop}/{MAX_SESSION_HOPS})",
-                    route.caller_idx_1based, route.target_idx_1based
+                    "{} #{} → #{} (hop {next_hop}/{MAX_SESSION_HOPS})",
+                    crate::i18n::tr("Round", "Раунд"),
+                    route.caller_idx_1based,
+                    route.target_idx_1based
                 ),
                 CYAN,
             ));
@@ -1746,8 +1837,11 @@ fn handle_slash(
                 model.chat_log.push((
                     "THEME".into(),
                     format!(
-                        "Цветовая тема переключена: {} ({}) — {}",
-                        preset.name, preset.id, preset.description_ru
+                        "{}: {} ({}) — {}",
+                        crate::i18n::tr("Color theme switched", "Цветовая тема переключена"),
+                        preset.name,
+                        preset.id,
+                        preset.description()
                     ),
                     CYAN,
                 ));
@@ -1756,22 +1850,38 @@ fn handle_slash(
                 model.chat_log.push((
                     "THEME".into(),
                     format!(
-                        "Неизвестная тема '{arg}'. Доступные темы: {}",
+                        "{} '{arg}'. {}: {}",
+                        crate::i18n::tr("Unknown theme", "Неизвестная тема"),
+                        crate::i18n::tr("Available themes", "Доступные темы"),
                         ids.join(", ")
                     ),
                     CRIMSON,
                 ));
             }
         }
+        s if s == "/lang" || s.starts_with("/lang ") => {
+            let arg = s.strip_prefix("/lang").unwrap_or("").trim();
+            let next = if arg.is_empty() {
+                crate::i18n::UiLang::from_code(&model.config.language).toggle()
+            } else {
+                crate::i18n::UiLang::from_code(arg)
+            };
+            apply_ui_language(model, next);
+            let notice = match next {
+                crate::i18n::UiLang::En => "Language switched to English (EN)",
+                crate::i18n::UiLang::Ru => "Язык переключён на Русский (RU)",
+            };
+            model.chat_log.push(("SYSTEM".into(), notice.into(), CYAN));
+        }
         "/guide" => model.screen = ActiveScreen::Guide,
         "/help" => {
-            let lines = super::slash::SLASH_COMMANDS
-                .iter()
-                .map(|(cmd, hint, desc, _)| {
-                    if hint.is_empty() {
-                        format!("{cmd} — {desc}")
+            let lines = super::slash::match_slash_suggestions("/", &[])
+                .into_iter()
+                .map(|s| {
+                    if s.args_hint.is_empty() {
+                        format!("{} — {}", s.display_cmd, s.description_ru)
                     } else {
-                        format!("{cmd} {hint} — {desc}")
+                        format!("{} {} — {}", s.display_cmd, s.args_hint, s.description_ru)
                     }
                 })
                 .collect::<Vec<_>>()
@@ -1826,8 +1936,11 @@ fn handle_slash(
         }
         "/auth" => {
             open_head_model_picker(model);
-            model.status_msg =
-                "AUTH // Выберите [SUBSCRIPTIONS] или [API] -> [a] Логин/Ключ · [u] URL".into();
+            model.status_msg = crate::i18n::tr(
+                "AUTH // Select [SUBSCRIPTIONS] or [API] -> [a] Login/Key · [u] URL",
+                "AUTH // Выберите [SUBSCRIPTIONS] или [API] -> [a] Логин/Ключ · [u] URL",
+            )
+            .into();
         }
         "/model" => open_session_model_picker(model),
         "/models" => {
@@ -1839,7 +1952,11 @@ fn handle_slash(
             model.custom_model_input = None;
             model.api_key_input = None;
             model.base_url_input = None;
-            model.status_msg = "SETTINGS // 4:MODELS (БАЗОВАЯ МОДЕЛЬ И РОЛИ)".into();
+            model.status_msg = crate::i18n::tr(
+                "SETTINGS // 4:MODELS (DEFAULT MODEL & ROLES)",
+                "SETTINGS // 4:MODELS (БАЗОВАЯ МОДЕЛЬ И РОЛИ)",
+            )
+            .into();
         }
         "/map" => {
             model.screen = ActiveScreen::Settings;
@@ -1857,14 +1974,26 @@ fn handle_slash(
                 model.code_index_loading = true;
                 super::spawn_code_index(rt.workspace.clone(), Arc::clone(memory), rt.bg_tx.clone());
             }
-            model.status_msg = "F3 -> 5:MAP // Карта файлов и структура проекта".into();
+            model.status_msg = crate::i18n::tr(
+                "F3 -> 5:MAP // File map and project structure",
+                "F3 -> 5:MAP // Карта файлов и структура проекта",
+            )
+            .into();
         }
         "/update" => {
             super::spawn_manual_update(rt.kit_root.clone(), rt.bg_tx.clone());
-            model.status_msg = "UPDATE: проверяю обновления в git...".into();
+            model.status_msg = crate::i18n::tr(
+                "UPDATE: checking git updates...",
+                "UPDATE: проверяю обновления в git...",
+            )
+            .into();
             model.chat_log.push((
                 "SYSTEM".into(),
-                "Проверяю обновления m-agi (git fetch + pull + cargo build)...".into(),
+                crate::i18n::tr(
+                    "Checking m-agi updates (git fetch + pull + cargo build)...",
+                    "Проверяю обновления m-agi (git fetch + pull + cargo build)...",
+                )
+                .into(),
                 GOLD,
             ));
         }
@@ -1901,7 +2030,12 @@ fn handle_slash(
                     model.chat_log.push((
                         "CTX".into(),
                         format!(
-                            "Порог автосжатия обновлён: {at_tok} tok ({clamped} % окна модели)"
+                            "{}: {at_tok} tok ({clamped} % {})",
+                            crate::i18n::tr(
+                                "Auto-compact threshold updated",
+                                "Порог автосжатия обновлён"
+                            ),
+                            crate::i18n::tr("of model window", "окна модели")
                         ),
                         CYAN,
                     ));
@@ -1942,7 +2076,12 @@ fn handle_slash(
                 model.chat_log.push((
                     "SYSTEM".into(),
                     format!(
-                        "Сессия #{sess_num} возвращена на базовую модель из настроек -> {id} ({mdl})"
+                        "{} #{sess_num} {} -> {id} ({mdl})",
+                        crate::i18n::tr("Session", "Сессия"),
+                        crate::i18n::tr(
+                            "reverted to default model from settings",
+                            "возвращена на базовую модель из настроек"
+                        )
                     ),
                     CYAN,
                 ));
@@ -1956,8 +2095,14 @@ fn handle_slash(
                 model.chat_log.push((
                     "SYSTEM".into(),
                     format!(
-                        "Модель сессии #{sess_num} -> {} ({}) (базовая в настройках не изменена)",
-                        resolved.id, resolved.model
+                        "{} #{sess_num} -> {} ({}) ({})",
+                        crate::i18n::tr("Session model", "Модель сессии"),
+                        resolved.id,
+                        resolved.model,
+                        crate::i18n::tr(
+                            "default in settings unchanged",
+                            "базовая в настройках не изменена"
+                        )
                     ),
                     CYAN,
                 ));
@@ -2016,14 +2161,22 @@ fn handle_slash(
             if rest.is_empty() {
                 model.chat_log.push((
                     "SYSTEM".into(),
-                    "Использование: /ask #2 <запрос> (или /send #2 <сообщение>)".into(),
+                    crate::i18n::tr(
+                        "Usage: /ask #2 <query> (or /send #2 <message>)",
+                        "Использование: /ask #2 <запрос> (или /send #2 <сообщение>)",
+                    )
+                    .into(),
                     GOLD,
                 ));
             } else if let Some(target) = parse_session_ref(target_tok) {
                 if msg.is_empty() {
                     model.chat_log.push((
                         "SYSTEM".into(),
-                        "Укажите запрос после номера сессии: /ask #2 <запрос>".into(),
+                        crate::i18n::tr(
+                            "Specify a query after session number: /ask #2 <query>",
+                            "Укажите запрос после номера сессии: /ask #2 <запрос>",
+                        )
+                        .into(),
                         GOLD,
                     ));
                 } else if let Err(e) =
@@ -2036,7 +2189,10 @@ fn handle_slash(
                 model.chat_log.push((
                     "SYSTEM".into(),
                     format!(
-                        "Неверный номер сессии '{target_tok}'. Укажите #1..#{MAX_CHAT_SESSIONS}: /ask #2 <запрос>"
+                        "{} '{target_tok}'. {} #1..#{MAX_CHAT_SESSIONS}: /ask #2 {}",
+                        crate::i18n::tr("Invalid session number", "Неверный номер сессии"),
+                        crate::i18n::tr("Specify", "Укажите"),
+                        crate::i18n::tr("<query>", "<запрос>")
                     ),
                     CRIMSON,
                 ));
@@ -2047,7 +2203,11 @@ fn handle_slash(
             if rest.is_empty() {
                 model.chat_log.push((
                     "SYSTEM".into(),
-                    "Использование: /share #2 [заметка]".into(),
+                    crate::i18n::tr(
+                        "Usage: /share #2 [note]",
+                        "Использование: /share #2 [заметка]",
+                    )
+                    .into(),
                     GOLD,
                 ));
             } else {
@@ -2063,7 +2223,10 @@ fn handle_slash(
                     model.chat_log.push((
                         "SHARE".into(),
                         format!(
-                            "Неверный номер сессии '{target_tok}'. Укажите #1..#{MAX_CHAT_SESSIONS}: /share #2 [заметка]"
+                            "{} '{target_tok}'. {} #1..#{MAX_CHAT_SESSIONS}: /share #2 {}",
+                            crate::i18n::tr("Invalid session number", "Неверный номер сессии"),
+                            crate::i18n::tr("Specify", "Укажите"),
+                            crate::i18n::tr("[note]", "[заметка]")
                         ),
                         CRIMSON,
                     ));
@@ -2075,7 +2238,11 @@ fn handle_slash(
             if rest.is_empty() {
                 model.chat_log.push((
                     "SYSTEM".into(),
-                    "Использование: /relay #2 [раунды 1..4] <тема>".into(),
+                    crate::i18n::tr(
+                        "Usage: /relay #2 [rounds 1..4] <topic>",
+                        "Использование: /relay #2 [раунды 1..4] <тема>",
+                    )
+                    .into(),
                     GOLD,
                 ));
             } else {
@@ -2094,7 +2261,11 @@ fn handle_slash(
                     if topic.is_empty() {
                         model.chat_log.push((
                             "SYSTEM".into(),
-                            "Укажите тему для диалога: /relay #2 [раунды 1..4] <тема>".into(),
+                            crate::i18n::tr(
+                                "Specify a topic for dialogue: /relay #2 [rounds 1..4] <topic>",
+                                "Укажите тему для диалога: /relay #2 [раунды 1..4] <тема>",
+                            )
+                            .into(),
                             GOLD,
                         ));
                     } else if let Err(e) = dispatch_message_to_peer_session(
@@ -2114,7 +2285,10 @@ fn handle_slash(
                     model.chat_log.push((
                         "RELAY".into(),
                         format!(
-                            "Неверный номер сессии '{target_tok}'. Укажите #1..#{MAX_CHAT_SESSIONS}: /relay #2 [раунды] <тема>"
+                            "{} '{target_tok}'. {} #1..#{MAX_CHAT_SESSIONS}: /relay #2 {}",
+                            crate::i18n::tr("Invalid session number", "Неверный номер сессии"),
+                            crate::i18n::tr("Specify", "Укажите"),
+                            crate::i18n::tr("[rounds] <topic>", "[раунды] <тема>")
                         ),
                         CRIMSON,
                     ));
@@ -2134,7 +2308,11 @@ fn paste_from_os_clipboard(model: &mut UiModel) {
         Ok(ClipboardContent::Image(_))
             if model.api_key_input.is_some() || model.base_url_input.is_some() =>
         {
-            model.status_msg = "В буфере изображение — вставьте текстовый ключ/URL.".into();
+            model.status_msg = crate::i18n::tr(
+                "Image in clipboard — paste a text key/URL.",
+                "В буфере изображение — вставьте текстовый ключ/URL.",
+            )
+            .into();
         }
         Ok(ClipboardContent::Image(att)) => {
             let fname = att.filename.clone();
@@ -2195,7 +2373,12 @@ fn copy_selection_or_last_reply(model: &mut UiModel) {
         let chars_n = sel.chars().count();
         match copy_text_to_clipboard(&sel) {
             Ok(()) => {
-                model.status_msg = format!("СКОПИРОВАНО: {lines_n} стр. ({chars_n} симв.)");
+                model.status_msg = format!(
+                    "{} ({lines_n} {} · {chars_n} {})",
+                    crate::i18n::tr("COPIED TO CLIPBOARD", "СКОПИРОВАНО"),
+                    crate::i18n::tr("ln.", "стр."),
+                    crate::i18n::tr("ch.", "симв.")
+                );
             }
             Err(e) => model.status_msg = e,
         }
@@ -2210,12 +2393,20 @@ fn copy_selection_or_last_reply(model: &mut UiModel) {
         let lines_n = body.lines().count();
         match copy_text_to_clipboard(body) {
             Ok(()) => {
-                model.status_msg = format!("СКОПИРОВАН ПОСЛЕДНИЙ ОТВЕТ ({lines_n} стр.)");
+                model.status_msg = format!(
+                    "{} ({lines_n} {})",
+                    crate::i18n::tr("COPIED TO CLIPBOARD", "СКОПИРОВАН ПОСЛЕДНИЙ ОТВЕТ"),
+                    crate::i18n::tr("ln.", "стр.")
+                );
             }
             Err(e) => model.status_msg = e,
         }
     } else {
-        model.status_msg = "Нет ответа или выделения для копирования.".into();
+        model.status_msg = crate::i18n::tr(
+            "Nothing selected or no reply to copy.",
+            "Нет ответа или выделения для копирования.",
+        )
+        .into();
     }
 }
 
@@ -2230,8 +2421,11 @@ pub fn handle_paste_event(model: &mut UiModel, pasted: &str) {
         );
         if let Some(rec) = model.shortcut_recorder.as_mut() {
             rec.notice = Some(
-                "Терминал прислал вставку вместо клавиш — записано как Ctrl+V. Enter — сохранить."
-                    .to_string(),
+                crate::i18n::tr(
+                    "Terminal sent paste instead of keys — recorded as Ctrl+V. Enter to save.",
+                    "Терминал прислал вставку вместо клавиш — записано как Ctrl+V. Enter — сохранить.",
+                )
+                .to_string(),
             );
         }
         return;
@@ -2302,13 +2496,19 @@ pub fn handle_paste_event(model: &mut UiModel, pasted: &str) {
             }
         }
         if !added.is_empty() {
-            model.status_msg =
-                format!("ATTACHED {} (клик или Ctrl+E: развернуть)", added.join(" "));
+            model.status_msg = format!(
+                "ATTACHED {} ({})",
+                added.join(" "),
+                crate::i18n::tr("click or Ctrl+E: expand", "клик или Ctrl+E: развернуть")
+            );
         }
         return;
     }
     if let Some(tok) = model.paste_text_into_input(pasted) {
-        model.status_msg = format!("PASTED {tok} (клик или Ctrl+E: развернуть)");
+        model.status_msg = format!(
+            "PASTED {tok} ({})",
+            crate::i18n::tr("click or Ctrl+E: expand", "клик или Ctrl+E: развернуть")
+        );
     }
 }
 
@@ -2489,9 +2689,9 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
                     model.status_msg = format!(
                         "{tok} -> {}",
                         if exp {
-                            "РАЗВЁРНУТО"
+                            crate::i18n::tr("EXPANDED", "РАЗВЁРНУТО")
                         } else {
-                            "СВЁРНУТО"
+                            crate::i18n::tr("COLLAPSED", "СВЁРНУТО")
                         }
                     );
                 }
@@ -2556,9 +2756,9 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
                         model.status_msg = format!(
                             "{tok} -> {}",
                             if exp {
-                                "РАЗВЁРНУТО"
+                                crate::i18n::tr("EXPANDED", "РАЗВЁРНУТО")
                             } else {
-                                "СВЁРНУТО"
+                                crate::i18n::tr("COLLAPSED", "СВЁРНУТО")
                             }
                         );
                     }
@@ -2574,7 +2774,7 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
 fn auto_name_active_session(model: &mut UiModel, prompt: &str) {
     if model.chat_log.is_empty() {
         if let Some(slot) = model.sessions.get_mut(model.active_session_idx) {
-            if slot.title.starts_with("Сессия ") {
+            if slot.title.starts_with("Session ") || slot.title.starts_with("Сессия ") {
                 slot.title =
                     super::state::derive_session_title(prompt, model.active_session_idx + 1);
             }
@@ -2670,7 +2870,11 @@ fn submit_chat_input(
         if cmd.is_empty() {
             model.chat_log.push((
                 "SHELL".into(),
-                "Введите команду после `!`, например: `!git status` или `!./script.sh`".into(),
+                crate::i18n::tr(
+                    "Enter a command after `!`, e.g. `!git status` or `!./script.sh`",
+                    "Введите команду после `!`, например: `!git status` или `!./script.sh`",
+                )
+                .into(),
                 NEON_GREEN,
             ));
             return false;
@@ -2831,7 +3035,7 @@ fn core_item_count(bs: &BridgeState, drilled: Option<CoreFolder>) -> usize {
 fn settings_item_count(model: &UiModel) -> usize {
     match model.settings_tab {
         SettingsTab::Core => core_item_count(&model.bridge_state, model.settings_drilled),
-        SettingsTab::Ctx => 1 + model.bridge_state.context_defs.len(),
+        SettingsTab::Ctx => 2 + model.bridge_state.context_defs.len(),
         SettingsTab::Shortcuts => ChatAction::all().len(),
         SettingsTab::Models => OrchestrationRole::ALL.len(),
         SettingsTab::Map => model.code_index.as_ref().map_or(0, |r| {
@@ -2931,8 +3135,11 @@ fn handle_theme_picker_key(model: &mut UiModel, key: KeyEvent) {
             model.chat_log.push((
                 "THEME".into(),
                 format!(
-                    "Цветовая тема установлена: {} ({}) — {}",
-                    preset.name, preset.id, preset.description_ru
+                    "{}: {} ({}) — {}",
+                    crate::i18n::tr("Color theme set", "Цветовая тема установлена"),
+                    preset.name,
+                    preset.id,
+                    preset.description()
                 ),
                 CYAN,
             ));
@@ -2946,7 +3153,11 @@ fn handle_theme_picker_key(model: &mut UiModel, key: KeyEvent) {
 fn push_no_saved_sessions(model: &mut UiModel) {
     model.chat_log.push((
         "SYSTEM".into(),
-        "Нет сохранённых сессий для этого проекта.".into(),
+        crate::i18n::tr(
+            "No saved sessions for this project.",
+            "Нет сохранённых сессий для этого проекта.",
+        )
+        .into(),
         STEEL,
     ));
     model.status_msg = "NO SAVED SESSIONS".into();
@@ -2956,7 +3167,10 @@ fn record_resumed_session(model: &mut UiModel, title: &str) {
     model.status_msg = format!("RESUMED: {title}");
     model.chat_log.push((
         "SYSTEM".into(),
-        format!("Восстановлена сессия: {title}"),
+        format!(
+            "{}: {title}",
+            crate::i18n::tr("Resumed session", "Восстановлена сессия")
+        ),
         NEON_GREEN,
     ));
 }
@@ -2974,7 +3188,8 @@ fn open_resume_picker(model: &mut UiModel, memory: &MemoryStore) {
                 sessions,
                 cursor: 0,
             });
-            model.status_msg = "RESUME // Выберите сессию".into();
+            model.status_msg =
+                crate::i18n::tr("RESUME // Select a session", "RESUME // Выберите сессию").into();
         }
         Err(e) => push_resume_error(model, e),
     }
@@ -3017,7 +3232,7 @@ fn handle_resume_picker_key(
                 let sid = sel.session_id.clone();
                 let _ = memory.delete_session(&sid);
                 let sessions = memory.list_chat_sessions(25).unwrap_or_default();
-                model.status_msg = "Сессия удалена".into();
+                model.status_msg = crate::i18n::tr("Session deleted", "Сессия удалена").into();
                 if sessions.is_empty() {
                     return;
                 }
@@ -3105,16 +3320,20 @@ fn handle_apply_modal_key(
                 r.conflicts.len()
             );
             let backups_str = if r.backups.is_empty() {
-                "нет".to_string()
+                crate::i18n::tr("none", "нет").to_string()
             } else {
                 r.backups.join(", ")
             };
             model.chat_log.push((
                 "APPLY".into(),
                 format!(
-                    "{} ({short_t}): перезаписано {} конфликтных файлов, бэкапы: {backups_str}, осталось конфликтов: {}",
+                    "{} ({short_t}): {} {} {}, {}: {backups_str}, {}: {}",
                     r.adapter,
+                    crate::i18n::tr("overwritten", "перезаписано"),
                     r.overwritten.len(),
+                    crate::i18n::tr("conflicting files", "конфликтных файлов"),
+                    crate::i18n::tr("backups", "бэкапы"),
+                    crate::i18n::tr("remaining conflicts", "осталось конфликтов"),
                     r.conflicts.len()
                 ),
                 if r.conflicts.is_empty() {
@@ -3142,7 +3361,10 @@ fn handle_apply_modal_key(
             model.status_msg = format!("APPLY OVERWRITE ERROR: {e}");
             model.chat_log.push((
                 "APPLY".into(),
-                format!("Ошибка перезаписи конфликтов: {e}"),
+                format!(
+                    "{}: {e}",
+                    crate::i18n::tr("Conflict overwrite error", "Ошибка перезаписи конфликтов")
+                ),
                 CRIMSON,
             ));
         }
@@ -3345,7 +3567,13 @@ fn handle_path_picker_key(model: &mut UiModel, bridge: &mut LoadoutBridge, key: 
         KeyCode::Enter => {
             let raw = picker.input.trim();
             if raw.is_empty() {
-                picker.error = Some("Укажи путь к папке проекта".into());
+                picker.error = Some(
+                    crate::i18n::tr(
+                        "Specify a path to the project folder",
+                        "Укажи путь к папке проекта",
+                    )
+                    .into(),
+                );
                 model.path_picker = Some(picker);
                 return;
             }
@@ -3358,13 +3586,22 @@ fn handle_path_picker_key(model: &mut UiModel, bridge: &mut LoadoutBridge, key: 
                     .join(expanded)
             };
             if abs.exists() && !abs.is_dir() {
-                picker.error = Some("Указанный путь — это файл, а не каталог".into());
+                picker.error = Some(
+                    crate::i18n::tr(
+                        "The specified path is a file, not a directory",
+                        "Указанный путь — это файл, а не каталог",
+                    )
+                    .into(),
+                );
                 model.path_picker = Some(picker);
                 return;
             }
             if !abs.exists() {
                 if let Err(e) = std::fs::create_dir_all(&abs) {
-                    picker.error = Some(format!("Не удалось создать папку: {e}"));
+                    picker.error = Some(format!(
+                        "{}: {e}",
+                        crate::i18n::tr("Failed to create folder", "Не удалось создать папку")
+                    ));
                     model.path_picker = Some(picker);
                     return;
                 }
@@ -3631,6 +3868,14 @@ fn apply_settings_tab_action(
                     save_cfg(&model.config);
                     model.status_msg = format!("THEME -> {} ({})", preset.id, preset.name);
                 }
+            } else if cur == 1 {
+                if matches!(
+                    code,
+                    KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') | KeyCode::Enter
+                ) {
+                    let next = crate::i18n::UiLang::from_code(&model.config.language).toggle();
+                    apply_ui_language(model, next);
+                }
             } else if matches!(
                 code,
                 KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') | KeyCode::Enter
@@ -3638,7 +3883,7 @@ fn apply_settings_tab_action(
                 if let Some(k) = model
                     .bridge_state
                     .context_defs
-                    .get(cur - 1)
+                    .get(cur - 2)
                     .map(|c| c.key.clone())
                 {
                     model
@@ -3658,8 +3903,11 @@ fn apply_settings_tab_action(
             match code {
                 KeyCode::Enter => {
                     model.shortcut_recorder = Some(ShortcutRecorder::new(action));
-                    model.status_msg =
-                        format!("EDIT SHORTCUT: {} (до 3 кнопок)", action.label_ru());
+                    model.status_msg = format!(
+                        "EDIT SHORTCUT: {} ({})",
+                        action.label_ru(),
+                        crate::i18n::tr("up to 3 keys", "до 3 кнопок")
+                    );
                 }
                 KeyCode::Char('r') => {
                     model.shortcuts.reset_action(action);
@@ -3685,13 +3933,21 @@ fn apply_settings_tab_action(
             KeyCode::Char('r' | 'к') => {
                 model.code_index_loading = true;
                 super::spawn_code_index(rt.workspace.clone(), Arc::clone(memory), rt.bg_tx.clone());
-                model.status_msg = "MAP: переиндексация Merkle-дерева...".into();
+                model.status_msg = crate::i18n::tr(
+                    "MAP: reindexing Merkle tree...",
+                    "MAP: переиндексация Merkle-дерева...",
+                )
+                .into();
             }
             KeyCode::Char('g' | 'п') => {
                 if let Some(ref rep) = model.code_index {
                     match crate::code_index::write_code_map_md(&rt.workspace, rep, memory) {
                         Ok(_) => {
-                            model.status_msg = "MAP: .project-context/code-map.md обновлён".into();
+                            model.status_msg = crate::i18n::tr(
+                                "MAP: .project-context/code-map.md updated",
+                                "MAP: .project-context/code-map.md обновлён",
+                            )
+                            .into();
                         }
                         Err(err) => {
                             model.status_msg = format!("MAP ERROR: {err}");
@@ -3707,7 +3963,12 @@ fn apply_settings_tab_action(
                         super::input_edit::replace_input_buffer(model, prompt);
                         model.screen = ActiveScreen::Chat;
                         model.status_msg = format!(
-                            "План реструктуризации '{title}' подставлен в чат — нажмите Enter"
+                            "{} '{title}' {}",
+                            crate::i18n::tr("Restructuring plan", "План реструктуризации"),
+                            crate::i18n::tr(
+                                "inserted into chat — press Enter",
+                                "подставлен в чат — нажмите Enter"
+                            )
                         );
                     }
                 }
@@ -3844,6 +4105,13 @@ fn save_cfg(cfg: &AppConfig) {
     }
 }
 
+fn apply_ui_language(model: &mut UiModel, next: crate::i18n::UiLang) {
+    model.config.language = next.code().to_string();
+    crate::i18n::set_active_lang(&model.config.language);
+    save_cfg(&model.config);
+    model.status_msg = format!("LANGUAGE: {}", next.display_name());
+}
+
 fn open_session_model_picker(model: &mut UiModel) {
     model.screen = ActiveScreen::Settings;
     model.settings_tab = SettingsTab::Models;
@@ -3857,7 +4125,8 @@ fn open_session_model_picker(model: &mut UiModel) {
     model.api_key_input = None;
     model.base_url_input = None;
     model.status_msg = format!(
-        "MODELS // ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #{}",
+        "MODELS // {} #{}",
+        crate::i18n::tr("SELECT MODEL FOR SESSION", "ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ"),
         model.active_session_idx + 1
     );
 }
@@ -3874,7 +4143,11 @@ fn open_head_model_picker(model: &mut UiModel) {
     model.custom_model_input = None;
     model.api_key_input = None;
     model.base_url_input = None;
-    model.status_msg = "MODELS // ВЫБОР МОДЕЛИ ДЛЯ HEAD".into();
+    model.status_msg = crate::i18n::tr(
+        "MODELS // SELECT MODEL FOR HEAD",
+        "MODELS // ВЫБОР МОДЕЛИ ДЛЯ HEAD",
+    )
+    .into();
 }
 
 /// Refreshes local provider state and triggers a non-blocking live model catalog sync.
@@ -3904,7 +4177,12 @@ fn assign_role_model(
         model.chat_log.push((
             "SYSTEM".into(),
             format!(
-                "Модель сессии #{sess_num} -> {provider_id} ({model_name}) (базовая в настройках не изменена)"
+                "{} #{sess_num} -> {provider_id} ({model_name}) ({})",
+                crate::i18n::tr("Session model", "Модель сессии"),
+                crate::i18n::tr(
+                    "default in settings unchanged",
+                    "базовая в настройках не изменена"
+                )
             ),
             CYAN,
         ));
@@ -3992,7 +4270,11 @@ fn handle_models_role_list_key(model: &mut UiModel, rt: &RuntimeState, key: KeyE
             model.models_cursor = 0;
             model.models_search = None;
             model.custom_model_input = None;
-            model.status_msg = format!("ВЫБОР МОДЕЛИ ДЛЯ {}", role.label());
+            model.status_msg = format!(
+                "{} {}",
+                crate::i18n::tr("SELECT MODEL FOR", "ВЫБОР МОДЕЛИ ДЛЯ"),
+                role.label()
+            );
         }
         KeyCode::Backspace | KeyCode::Delete => {
             let role = OrchestrationRole::ALL[model.settings_role_cursor.min(max_idx)];
@@ -4008,7 +4290,14 @@ fn handle_models_role_list_key(model: &mut UiModel, rt: &RuntimeState, key: KeyE
                 save_cfg(&model.config);
                 model.status_msg = format!("{} -> (= HEAD)", role.label());
             } else {
-                model.status_msg = format!("{} задаётся явно (не наследует от HEAD)", role.label());
+                model.status_msg = format!(
+                    "{} {}",
+                    role.label(),
+                    crate::i18n::tr(
+                        "is set explicitly (does not inherit HEAD)",
+                        "задаётся явно (не наследует от HEAD)"
+                    )
+                );
             }
         }
         KeyCode::Char('r' | 'к' | 'К') => trigger_live_model_sync(model, rt),
@@ -4208,7 +4497,12 @@ fn handle_api_key_modal_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEven
                         format!("CLEARED API KEY FOR {} ({})", m.provider_id, m.env_var);
                     model.chat_log.push((
                         "AUTH".into(),
-                        format!("Удалён API ключ для {} ({})", m.provider_id, m.env_var),
+                        format!(
+                            "{} {} ({})",
+                            crate::i18n::tr("Removed API key for", "Удалён API ключ для"),
+                            m.provider_id,
+                            m.env_var
+                        ),
                         GOLD,
                     ));
                 } else {
@@ -4220,8 +4514,10 @@ fn handle_api_key_modal_key(model: &mut UiModel, rt: &RuntimeState, key: KeyEven
                     model.chat_log.push((
                         "AUTH".into(),
                         format!(
-                            "Сохранён API ключ для {} ({}) -> {masked}",
-                            m.provider_id, m.env_var
+                            "{} {} ({}) -> {masked}",
+                            crate::i18n::tr("Saved API key for", "Сохранён API ключ для"),
+                            m.provider_id,
+                            m.env_var
                         ),
                         NEON_GREEN,
                     ));
@@ -4331,10 +4627,17 @@ fn trigger_provider_auth_action(model: &mut UiModel, provider_id: &str) {
                     display_cmd,
                 });
             } else {
-                model.status_msg = format!("CLI '{bin_name}' не найден: {install_hint}");
+                model.status_msg = format!(
+                    "CLI '{bin_name}' {}: {install_hint}",
+                    crate::i18n::tr("not found", "не найден")
+                );
                 model.chat_log.push((
                     "AUTH".into(),
-                    format!("CLI `{bin_name}` не найден в PATH. Установка: {install_hint}"),
+                    format!(
+                        "CLI `{bin_name}` {}. {}: {install_hint}",
+                        crate::i18n::tr("not found in PATH", "не найден в PATH"),
+                        crate::i18n::tr("Install", "Установка")
+                    ),
                     GOLD,
                 ));
             }
@@ -4589,6 +4892,10 @@ mod tests {
 
     #[test]
     fn slash_auth_opens_models_folders_with_auth_hint() {
+        let _lang_lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_active_lang(crate::i18n::DEFAULT_LANG_ID);
         let (mut model, _bridge, memory, mut ctx, mut rt) = test_fixture("slash_auth");
         let handled = handle_slash("/auth", &mut model, &memory, &mut ctx, &mut rt);
         assert_eq!(handled, Some(false));
@@ -4598,7 +4905,7 @@ mod tests {
         assert!(!model.models_assign_session);
         assert_eq!(
             model.status_msg,
-            "AUTH // Выберите [SUBSCRIPTIONS] или [API] -> [a] Логин/Ключ · [u] URL"
+            "AUTH // Select [SUBSCRIPTIONS] or [API] -> [a] Login/Key · [u] URL"
         );
     }
 
@@ -4862,6 +5169,10 @@ mod tests {
 
     #[test]
     fn subscription_auth_queues_terminal_auth_when_ready_or_logs_hint_when_missing() {
+        let _lang_lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_active_lang(crate::i18n::DEFAULT_LANG_ID);
         let (mut model, mut bridge, memory, mut ctx, mut rt) = test_fixture("sub_auth");
         model.screen = ActiveScreen::Settings;
         model.settings_tab = SettingsTab::Models;
@@ -4887,7 +5198,7 @@ mod tests {
             key(KeyCode::Char('a'))
         ));
         assert!(model.pending_terminal_auth.is_none());
-        assert!(model.status_msg.contains("не найден"));
+        assert!(model.status_msg.contains("not found"));
         assert!(model.chat_log.iter().any(|(tag, _, _)| tag == "AUTH"));
 
         if let Some(st) = model
@@ -4911,5 +5222,70 @@ mod tests {
             .expect("pending terminal auth queued");
         assert_eq!(auth.provider_id, "claude");
         assert_eq!(auth.display_cmd, "claude login");
+    }
+
+    #[test]
+    fn ctrl_c_never_opens_exit_confirm_and_ctrl_d_opens_exit_confirm() {
+        let _lang_lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_active_lang(crate::i18n::DEFAULT_LANG_ID);
+        let (mut model, mut bridge, memory, mut ctx, mut rt) = test_fixture("ctrl_cd");
+        model.chat_sel_anchor = Some((0, 0));
+        model.chat_sel_head = Some((0, 1));
+        model.chat_mouse_dragging = true;
+
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            ctrl_key(KeyCode::Char('c'))
+        ));
+        assert_eq!(model.exit_confirm, None);
+        assert_eq!(model.chat_sel_anchor, None);
+        assert_eq!(model.chat_sel_head, None);
+        assert!(!model.chat_mouse_dragging);
+
+        assert!(!handle_key_event(
+            &mut model,
+            &mut bridge,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            ctrl_key(KeyCode::Char('d'))
+        ));
+        assert_eq!(model.exit_confirm, Some(false));
+    }
+
+    #[test]
+    fn settings_ctx_includes_language_row_and_offsets_context_defs() {
+        let (mut model, _bridge, _memory, _ctx, rt) = test_fixture("ctx_lang_row");
+        model.screen = ActiveScreen::Settings;
+        model.settings_tab = SettingsTab::Ctx;
+        assert_eq!(
+            settings_item_count(&model),
+            2 + model.bridge_state.context_defs.len()
+        );
+        if let Some(first_def) = model.bridge_state.context_defs.first().cloned() {
+            let before = model
+                .bridge_state
+                .loadout
+                .context
+                .get(&first_def.key)
+                .copied()
+                .unwrap_or(first_def.default);
+            model.settings_cursor = 2;
+            apply_settings_tab_action(&mut model, &_memory, &rt, KeyCode::Right);
+            let after = model
+                .bridge_state
+                .loadout
+                .context
+                .get(&first_def.key)
+                .copied()
+                .unwrap_or(first_def.default);
+            assert_ne!(before, after);
+        }
     }
 }

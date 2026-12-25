@@ -133,7 +133,11 @@ pub fn parse_mutation_proposal(raw: &str) -> Result<MutationProposal, String> {
         cands.push(s);
     }
     if cands.is_empty() {
-        return Err("JSON-объект мутации не найден".into());
+        return Err(crate::i18n::tr(
+            "Mutation JSON object not found",
+            "JSON-объект мутации не найден",
+        )
+        .into());
     }
     let mut err = String::new();
     let mut p = cands
@@ -143,7 +147,12 @@ pub fn parse_mutation_proposal(raw: &str) -> Result<MutationProposal, String> {
                 .map_err(|e| err = e.to_string())
                 .ok()
         })
-        .ok_or_else(|| format!("некорректный JSON мутации: {err}"))?;
+        .ok_or_else(|| {
+            format!(
+                "{}: {err}",
+                crate::i18n::tr("invalid mutation JSON", "некорректный JSON мутации")
+            )
+        })?;
     p.title = p.title.split_whitespace().collect::<Vec<_>>().join(" ");
     p.target = p.target.trim().to_string();
     p.rationale = p.rationale.trim().to_string();
@@ -163,7 +172,11 @@ pub fn parse_mutation_proposal(raw: &str) -> Result<MutationProposal, String> {
         || p.payload.trim().is_empty()
         || p.rationale.is_empty()
     {
-        return Err("поля мутации (title, target, payload, rationale) обязательны".into());
+        return Err(crate::i18n::tr(
+            "mutation fields (title, target, payload, rationale) are required",
+            "поля мутации (title, target, payload, rationale) обязательны",
+        )
+        .into());
     }
     Ok(p)
 }
@@ -310,8 +323,16 @@ fn extract_patch_examples(payload: &str, target: &str) -> (String, String) {
     }
     if !has_diff_lines {
         return (
-            format!("Файл `{target}` до применения патча."),
-            format!("Файл `{target}` после применения патча."),
+            crate::i18n::tr(
+                "File `{target}` before applying patch.",
+                "Файл `{target}` до применения патча.",
+            )
+            .replace("{target}", target),
+            crate::i18n::tr(
+                "File `{target}` after applying patch.",
+                "Файл `{target}` после применения патча.",
+            )
+            .replace("{target}", target),
         );
     }
     (before_lines.join("\n"), after_lines.join("\n"))
@@ -360,7 +381,11 @@ pub fn build_fix_card(g: &EvolutionGeneration) -> EvolvedFixCard {
     let (parsed_why, parsed_skills, parsed_before, parsed_after) =
         parse_rationale_metadata(&g.rationale);
     let why = if parsed_why.is_empty() {
-        "Устранение повторяющейся ошибки в рабочем процессе".to_string()
+        crate::i18n::tr(
+            "Fix recurring workflow error",
+            "Устранение повторяющейся ошибки в рабочем процессе",
+        )
+        .to_string()
     } else {
         parsed_why
     };
@@ -401,10 +426,11 @@ pub fn build_fix_card(g: &EvolutionGeneration) -> EvolvedFixCard {
     let (derived_before, derived_after) = match g.kind {
         MutationKind::CodePatch => extract_patch_examples(&g.payload, &g.target_slug_or_path),
         MutationKind::Skill => {
-            let before = format!(
-                "Навык `{}` отсутствовал — агент обрабатывал сценарий без закреплённого правила.",
-                g.target_slug_or_path
-            );
+            let before = crate::i18n::tr(
+                "Skill `{slug}` was missing — agent handled scenario without a pinned rule.",
+                "Навык `{slug}` отсутствовал — агент обрабатывал сценарий без закреплённого правила.",
+            )
+            .replace("{slug}", &g.target_slug_or_path);
             let body_lines: Vec<&str> = strip_yaml_frontmatter(&g.payload)
                 .lines()
                 .map(str::trim)
@@ -419,10 +445,11 @@ pub fn build_fix_card(g: &EvolutionGeneration) -> EvolvedFixCard {
             (before, after)
         }
         MutationKind::Lesson => (
-            format!(
-                "В активных скиллах не было правила `{}`.",
-                g.target_slug_or_path
-            ),
+            crate::i18n::tr(
+                "Active skills had no rule `{slug}`.",
+                "В активных скиллах не было правила `{slug}`.",
+            )
+            .replace("{slug}", &g.target_slug_or_path),
             g.payload.trim().to_string(),
         ),
     };
@@ -456,12 +483,15 @@ fn proposer_prompt(
     feedback: &str,
 ) -> String {
     let g = if goal.trim().is_empty() {
-        "Повысить надёжность рабочего процесса"
+        crate::i18n::tr(
+            "Improve workflow reliability",
+            "Повысить надёжность рабочего процесса",
+        )
     } else {
         goal.trim()
     };
     let sigs = if signals.is_empty() {
-        "- (нет сигналов ошибок)".into()
+        crate::i18n::tr("- (no failure signals)", "- (нет сигналов ошибок)").into()
     } else {
         signals
             .iter()
@@ -470,7 +500,7 @@ fn proposer_prompt(
             .join("\n")
     };
     let seen = if titles.is_empty() {
-        "- (пусто)".into()
+        crate::i18n::tr("- (empty)", "- (пусто)").into()
     } else {
         titles
             .iter()
@@ -591,9 +621,10 @@ Audit correctness, security/anti-reward-hacking, and YAGNI.\nGOAL: {}\nKIND: {ki
 }
 
 fn load_gen(memory: &MemoryStore, id: i64) -> Result<EvolutionGeneration, String> {
-    memory
-        .get_generation(id)?
-        .ok_or_else(|| format!("Поколение #{id} не найдено"))
+    memory.get_generation(id)?.ok_or_else(|| {
+        crate::i18n::tr("Generation #{id} not found", "Поколение #{id} не найдено")
+            .replace("{id}", &id.to_string())
+    })
 }
 
 /// Executes up to [`MAX_EVOLVE_CYCLES`] recursive propose-vet-judge cycles.
@@ -602,7 +633,11 @@ pub async fn run_evolution_loop(
     tx: mpsc::Sender<EvolveEvent>,
 ) -> Result<Vec<EvolutionGeneration>, String> {
     if !req.memory.is_evolution_enabled() {
-        let msg = "Самосовершенствование выключено (Space в 5:EVOLVE или /evolve on)".to_string();
+        let msg = crate::i18n::tr(
+            "Self-improvement is disabled (Space in 5:EVOLVE or /evolve on)",
+            "Самосовершенствование выключено (Space в 5:EVOLVE или /evolve on)",
+        )
+        .to_string();
         let _ = tx.send(EvolveEvent::Error(msg.clone())).await;
         return Err(msg);
     }
@@ -641,7 +676,11 @@ pub async fn run_evolution_loop(
         let _ = tx
             .send(EvolveEvent::Phase {
                 cycle,
-                label: "Синтез гипотезы мутации...".into(),
+                label: crate::i18n::tr(
+                    "Synthesizing mutation hypothesis...",
+                    "Синтез гипотезы мутации...",
+                )
+                .into(),
             })
             .await;
 
@@ -669,7 +708,11 @@ pub async fn run_evolution_loop(
         let _ = tx
             .send(EvolveEvent::Phase {
                 cycle,
-                label: "Проверка конституционными гейтами...".into(),
+                label: crate::i18n::tr(
+                    "Checking constitutional gates...",
+                    "Проверка конституционными гейтами...",
+                )
+                .into(),
             })
             .await;
         let gate = match proposal.kind {
@@ -693,7 +736,11 @@ pub async fn run_evolution_loop(
                 false,
                 ge.clone(),
                 [NodeDecision::Pending; 3],
-                "Отклонено локальным гейтом до вызова суда M-AGI".into(),
+                crate::i18n::tr(
+                    "Rejected by local gate before calling M-AGI court",
+                    "Отклонено локальным гейтом до вызова суда M-AGI",
+                )
+                .into(),
                 0,
                 "[]".into(),
                 format!("Gate rejected '{}': {ge}", proposal.title),
@@ -705,7 +752,11 @@ pub async fn run_evolution_loop(
                 let _ = tx
                     .send(EvolveEvent::Phase {
                         cycle,
-                        label: "Стерильный суд M-AGI (MELCHIOR · BALTHASAR · CASPER)...".into(),
+                        label: crate::i18n::tr(
+                            "Sterile M-AGI court (MELCHIOR · BALTHASAR · CASPER)...",
+                            "Стерильный суд M-AGI (MELCHIOR · BALTHASAR · CASPER)...",
+                        )
+                        .into(),
                     })
                     .await;
                 let (decs, st, sum, fb) = audit_in_sterile_court(
@@ -770,9 +821,13 @@ pub async fn run_evolution_loop(
         .iter()
         .filter(|g| g.status == GenerationStatus::PendingApproval)
         .count();
-    let summary = format!(
-        "Циклов: {completed_cycles}/{total} · готово Next-Gen к принятию [Enter]: {pending_code_count}"
-    );
+    let summary = crate::i18n::tr(
+        "Cycles: {done}/{total} · Next-Gen ready for [Enter]: {pending}",
+        "Циклов: {done}/{total} · готово Next-Gen к принятию [Enter]: {pending}",
+    )
+    .replace("{done}", &completed_cycles.to_string())
+    .replace("{total}", &total.to_string())
+    .replace("{pending}", &pending_code_count.to_string());
     let _ = tx
         .send(EvolveEvent::Finished {
             completed_cycles,
@@ -791,7 +846,10 @@ pub fn sync_local_skill_disk(
     slug: &str,
 ) -> Result<(), String> {
     if slug.is_empty() || slug.contains('/') || slug.contains('\\') || slug.contains("..") {
-        return Err(format!("недопустимый slug навыка: {slug}"));
+        return Err(format!(
+            "{}: {slug}",
+            crate::i18n::tr("invalid skill slug", "недопустимый slug навыка")
+        ));
     }
     let latest = memory
         .list_generations()?
@@ -828,7 +886,11 @@ pub fn accept_generation(
         return Ok(g);
     }
     if g.status == GenerationStatus::Rejected {
-        return Err("Кандидат отклонён — сначала исправьте его клавишей [e]".into());
+        return Err(crate::i18n::tr(
+            "Candidate is rejected — edit it first with [e]",
+            "Кандидат отклонён — сначала исправьте его клавишей [e]",
+        )
+        .into());
     }
     switch_or_approve_generation(workspace, kit_root, memory, id)
 }
@@ -840,7 +902,11 @@ pub fn reject_pending_generation(
 ) -> Result<EvolutionGeneration, String> {
     let g = load_gen(memory, id)?;
     if g.status != GenerationStatus::PendingApproval {
-        return Err("Отклонить [x] можно только ожидающего кандидата (AWAITING ENTER)".into());
+        return Err(crate::i18n::tr(
+            "Only a pending candidate (AWAITING ENTER) can be rejected with [x]",
+            "Отклонить [x] можно только ожидающего кандидата (AWAITING ENTER)",
+        )
+        .into());
     }
     memory.update_generation_status(id, GenerationStatus::Rejected, None)?;
     load_gen(memory, id)
@@ -860,7 +926,11 @@ pub fn switch_or_approve_generation(
                 memory.update_generation_status(id, GenerationStatus::Inactive, None)?;
             } else {
                 if g.status == GenerationStatus::Rejected {
-                    return Err("Нельзя включить отклонённое поколение — исправьте его [e]".into());
+                    return Err(crate::i18n::tr(
+                        "Cannot enable a rejected generation — edit it with [e]",
+                        "Нельзя включить отклонённое поколение — исправьте его [e]",
+                    )
+                    .into());
                 }
                 vet_lesson_or_skill(
                     kit_root,
@@ -881,7 +951,11 @@ pub fn switch_or_approve_generation(
                 return rollback_generation(workspace, memory, id);
             }
             if !g.gate_passed {
-                return Err("Патч не прошёл гейты безопасности — отредактируйте его [e]".into());
+                return Err(crate::i18n::tr(
+                    "Patch did not pass security gates — edit it with [e]",
+                    "Патч не прошёл гейты безопасности — отредактируйте его [e]",
+                )
+                .into());
             }
             let pre: Vec<FilePreImage> =
                 serde_json::from_str(&g.snapshot_json).map_err(|e| format!("snapshot: {e}"))?;
@@ -901,7 +975,7 @@ pub fn rollback_generation(
 ) -> Result<EvolutionGeneration, String> {
     let g = load_gen(memory, id)?;
     if g.status != GenerationStatus::Active {
-        return Err("Поколение не активно".into());
+        return Err(crate::i18n::tr("Generation is not active", "Поколение не активно").into());
     }
     if g.kind == MutationKind::CodePatch {
         let images: Vec<FilePreImage> =
@@ -944,7 +1018,11 @@ pub fn apply_evolved_fix(
         MutationKind::CodePatch => {
             if !g.gate_passed {
                 return Err(format!(
-                    "Патч заблокирован гейтом безопасности: {}",
+                    "{}: {}",
+                    crate::i18n::tr(
+                        "Patch blocked by security gate",
+                        "Патч заблокирован гейтом безопасности",
+                    ),
                     g.gate_report
                 ));
             }
@@ -1013,7 +1091,11 @@ pub fn edit_generation(
     let mut g = load_gen(memory, id)?;
     let title = new_title.trim();
     if title.is_empty() || new_payload.trim().is_empty() {
-        return Err("Заголовок и содержимое мутации не могут быть пустыми".into());
+        return Err(crate::i18n::tr(
+            "Mutation title and payload cannot be empty",
+            "Заголовок и содержимое мутации не могут быть пустыми",
+        )
+        .into());
     }
     if g.kind == MutationKind::CodePatch && g.status == GenerationStatus::Active {
         g = rollback_generation(workspace, memory, id)?;

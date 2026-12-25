@@ -10,233 +10,484 @@ pub struct SlashSuggestion {
     pub expects_arg: bool,
 }
 
-/// Canonical slash command table: `(command, args_hint, description_ru, expects_arg)`.
+/// Canonical slash command table: `(command, args_hint, description, expects_arg)`.
 pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
     (
         "/model",
         "[provider[@model]]",
+        "Switch current session model (reset — default)",
+        true,
+    ),
+    (
+        "/models",
+        "",
+        "Configure default model and role routing (F3 -> 4)",
+        false,
+    ),
+    (
+        "/magi",
+        "<task>",
+        "Run 3-node MAGI consensus: MELCHIOR · BALTHASAR · CASPER",
+        true,
+    ),
+    (
+        "/evolve",
+        "[on|off|accept|reject|switch|edit|delete|goal]",
+        "Recursive self-improvement and Next-Gen review (F5)",
+        true,
+    ),
+    (
+        "/harness",
+        "",
+        "Open EXP. HARNESS: export harness by PATH and TARGET CLI (F6)",
+        false,
+    ),
+    (
+        "/settings",
+        "",
+        "Open project settings: CORE, CTX, SHORTCUTS, and MODELS (F3)",
+        false,
+    ),
+    (
+        "/auth",
+        "",
+        "Sign in to subscriptions and configure API keys (F3 -> 4)",
+        false,
+    ),
+    (
+        "/shortcuts",
+        "",
+        "Configure and record chat keybindings up to 3 keys (F3 -> 3:SHORTCUTS)",
+        false,
+    ),
+    (
+        "/themes",
+        "[nerv|unit-01|unit-02|matrix|cyberpunk|tokyo-night|catppuccin|nord]",
+        "Select UI color theme with live preview or by name",
+        false,
+    ),
+    (
+        "/paste",
+        "",
+        "Paste image [IMAGE_N] or large text [PASTE_N] from clipboard",
+        false,
+    ),
+    (
+        "/image",
+        "[path/to/file.png]",
+        "Attach image from disk or clipboard as [IMAGE_N]",
+        false,
+    ),
+    (
+        "/copy",
+        "",
+        "Copy selected chat fragment or last agent reply to clipboard",
+        false,
+    ),
+    ("/guide", "", "Open built-in M-AGI guide (F4)", false),
+    ("/help", "", "Show command and hotkey help", false),
+    (
+        "/compact",
+        "[50..95 %]",
+        "Compact context now or set auto-compact % (e.g. /compact 80 %)",
+        false,
+    ),
+    (
+        "/recall",
+        "<query>",
+        "Search local SQLite FTS5 session memory",
+        true,
+    ),
+    (
+        "/resume",
+        "[last|<id>]",
+        "Restore saved session and chat context from SQLite",
+        false,
+    ),
+    (
+        "/ask",
+        "#<N> <query>",
+        "Ask model in session #N and return its reply here",
+        true,
+    ),
+    (
+        "/send",
+        "#<N> <message>",
+        "Alias for /ask: send message to session #N",
+        true,
+    ),
+    (
+        "/share",
+        "#<N> [note]",
+        "Share the last reply into session #N context",
+        true,
+    ),
+    (
+        "/relay",
+        "#<N> [rounds] <topic>",
+        "Run dialogue between current session and #N (1..4 rounds)",
+        true,
+    ),
+    (
+        "/lang",
+        "[en|ru]",
+        "Switch interface language (English / Русский)",
+        false,
+    ),
+    (
+        "/clear",
+        "",
+        "Clear message history in the current chat screen",
+        false,
+    ),
+    (
+        "/new",
+        "[title]",
+        "Create a new parallel chat session (also Alt+1..9)",
+        false,
+    ),
+    (
+        "/close",
+        "",
+        "Close the current chat session (when more than one is open)",
+        false,
+    ),
+    (
+        "/map",
+        "",
+        "Open file map, Merkle index, and structure audit (F3 -> 5:MAP)",
+        false,
+    ),
+    (
+        "/update",
+        "",
+        "Check and install m-agi updates (git pull + cargo build)",
+        false,
+    ),
+    ("/quit", "", "Exit the M-AGI terminal", false),
+];
+
+/// Bilingual slash command table: `(cmd, args_en, args_ru, desc_en, desc_ru, expects_arg)`.
+const SLASH_COMMANDS_I18N: &[(&str, &str, &str, &str, &str, bool)] = &[
+    (
+        "/model",
+        "[provider[@model]]",
+        "[provider[@model]]",
+        "Switch current session model (reset — default)",
         "Сменить модель текущей сессии (reset — базовая)",
         true,
     ),
     (
         "/models",
         "",
+        "",
+        "Configure default model and role routing (F3 -> 4)",
         "Настройки базовой модели и ролей (F3 -> 4)",
         false,
     ),
     (
         "/magi",
+        "<task>",
         "<задача>",
+        "Run 3-node MAGI consensus: MELCHIOR · BALTHASAR · CASPER",
         "Запустить 3-узловой консенсус MELCHIOR · BALTHASAR · CASPER",
         true,
     ),
     (
         "/evolve",
+        "[on|off|accept|reject|switch|edit|delete|goal]",
         "[on|off|accept|reject|switch|edit|delete|цель]",
+        "Recursive self-improvement and Next-Gen review (F5)",
         "Рекурсивное самосовершенствование и принятие Next-Gen (F5)",
         true,
     ),
     (
         "/harness",
         "",
+        "",
+        "Open EXP. HARNESS: export harness by PATH and TARGET CLI (F6)",
         "Открыть EXP. HARNESS: экспорт харнесса в проект по PATH и TARGET CLI (F6)",
         false,
     ),
     (
         "/settings",
         "",
+        "",
+        "Open project settings: CORE, CTX, SHORTCUTS, and MODELS (F3)",
         "Открыть настройки текущего проекта: CORE, CTX, SHORTCUTS и MODELS (F3)",
         false,
     ),
     (
         "/auth",
         "",
+        "",
+        "Sign in to subscriptions and configure API keys (F3 -> 4)",
         "Авторизация в подписки и настройка API-ключей (F3 -> 4)",
         false,
     ),
     (
         "/shortcuts",
         "",
+        "",
+        "Configure and record chat keybindings up to 3 keys (F3 -> 3:SHORTCUTS)",
         "Открыть настройку и запись горячих клавиш чата до 3 кнопок (F3 -> 3:SHORTCUTS)",
         false,
     ),
     (
         "/themes",
         "[nerv|unit-01|unit-02|matrix|cyberpunk|tokyo-night|catppuccin|nord]",
+        "[nerv|unit-01|unit-02|matrix|cyberpunk|tokyo-night|catppuccin|nord]",
+        "Select UI color theme with live preview or by name",
         "Выбрать цветовую тему интерфейса с живым превью или по имени",
         false,
     ),
     (
         "/paste",
         "",
+        "",
+        "Paste image [IMAGE_N] or large text [PASTE_N] from clipboard",
         "Вставить картинку [IMAGE_N] или большой текст [PASTE_N] из буфера обмена",
         false,
     ),
     (
         "/image",
+        "[path/to/file.png]",
         "[путь/к/файлу.png]",
+        "Attach image from disk or clipboard as [IMAGE_N]",
         "Прикрепить изображение с диска или из буфера обмена как [IMAGE_N]",
         false,
     ),
     (
         "/copy",
         "",
+        "",
+        "Copy selected chat fragment or last agent reply to clipboard",
         "Скопировать выделенный фрагмент чата или последний ответ агента в буфер",
         false,
     ),
     (
         "/guide",
         "",
+        "",
+        "Open built-in M-AGI guide (F4)",
         "Открыть встроенную инструкцию по M-AGI (F4)",
         false,
     ),
-    ("/help", "", "Показать справку по командам и хоткеям", false),
+    (
+        "/help",
+        "",
+        "",
+        "Show command and hotkey help",
+        "Показать справку по командам и хоткеям",
+        false,
+    ),
     (
         "/compact",
         "[50..95 %]",
+        "[50..95 %]",
+        "Compact context now or set auto-compact % (e.g. /compact 80 %)",
         "Сжать контекст сейчас или задать % автосжатия (напр. /compact 80 %)",
         false,
     ),
     (
         "/recall",
+        "<query>",
         "<запрос>",
+        "Search local SQLite FTS5 session memory",
         "Поиск по локальной памяти сессий SQLite FTS5",
         true,
     ),
     (
         "/resume",
         "[last|<id>]",
+        "[last|<id>]",
+        "Restore saved session and chat context from SQLite",
         "Восстановить сохранённую сессию и контекст чата из SQLite",
         false,
     ),
     (
         "/ask",
+        "#<N> <query>",
         "#<N> <запрос>",
+        "Ask model in session #N and return its reply here",
         "Спросить модель в сессии #N и вернуть её ответ сюда",
         true,
     ),
     (
         "/send",
+        "#<N> <message>",
         "#<N> <сообщение>",
+        "Alias for /ask: send message to session #N",
         "Алиас /ask: отправить сообщение в сессию #N",
         true,
     ),
     (
         "/share",
+        "#<N> [note]",
         "#<N> [заметка]",
+        "Share the last reply into session #N context",
         "Передать последний ответ в контекст сессии #N",
         true,
     ),
     (
         "/relay",
+        "#<N> [rounds] <topic>",
         "#<N> [раунды] <тема>",
+        "Run dialogue between current session and #N (1..4 rounds)",
         "Запустить диалог между текущей сессией и #N (1..4 раунда)",
         true,
     ),
     (
+        "/lang",
+        "[en|ru]",
+        "[en|ru]",
+        "Switch interface language (English / Русский)",
+        "Переключить язык интерфейса (English / Русский)",
+        false,
+    ),
+    (
         "/clear",
         "",
+        "",
+        "Clear message history in the current chat screen",
         "Очистить историю сообщений текущего экрана чата",
         false,
     ),
     (
         "/new",
+        "[title]",
         "[название]",
+        "Create a new parallel chat session (also Alt+1..9)",
         "Создать новую параллельную сессию чата (также Alt+1..9)",
         false,
     ),
     (
         "/close",
         "",
+        "",
+        "Close the current chat session (when more than one is open)",
         "Закрыть текущую сессию чата (если открыто больше одной)",
         false,
     ),
     (
         "/map",
         "",
+        "",
+        "Open file map, Merkle index, and structure audit (F3 -> 5:MAP)",
         "Открыть карту файлов, Merkle-индекс и аудит структуры (F3 -> 5:MAP)",
         false,
     ),
     (
         "/update",
         "",
+        "",
+        "Check and install m-agi updates (git pull + cargo build)",
         "Проверить и установить обновления m-agi (git pull + cargo build)",
         false,
     ),
-    ("/quit", "", "Выйти из терминала M-AGI", false),
+    (
+        "/quit",
+        "",
+        "",
+        "Exit the M-AGI terminal",
+        "Выйти из терминала M-AGI",
+        false,
+    ),
 ];
 
-/// Subcommand autocomplete table for `/evolve `: `(replacement, args_hint, description_ru, expects_arg)`.
-const EVOLVE_SUBCOMMANDS: &[(&str, &str, &str, bool)] = &[
+/// Subcommand autocomplete table for `/evolve `: `(replacement, args_en, args_ru, desc_en, desc_ru, expects_arg)`.
+const EVOLVE_SUBCOMMANDS_I18N: &[(&str, &str, &str, &str, &str, bool)] = &[
     (
         "/evolve on",
         "",
+        "",
+        "Enable self-improvement and generations overlay",
         "Включить самосовершенствование и оверлей поколений",
         false,
     ),
     (
         "/evolve off",
         "",
+        "",
+        "Disable self-improvement (pause without deleting generations)",
         "Выключить самосовершенствование (пауза без удаления поколений)",
         false,
     ),
     (
         "/evolve 1 ",
+        "<goal>",
         "<цель>",
+        "Run 1 evolution cycle for a goal or session errors",
         "Запустить 1 цикл эволюции по цели или ошибкам сессии",
         true,
     ),
     (
         "/evolve 3 ",
+        "<goal>",
         "<цель>",
+        "Run 3 recursive evolution cycles (GEN #1..#3)",
         "Запустить 3 рекурсивных цикла эволюции (GEN #1..#3)",
         true,
     ),
     (
         "/evolve accept ",
         "<id>",
+        "<id>",
+        "Review and accept Next-Gen candidate by ID",
         "Прочитать и принять кандидата Next-Gen по ID",
         true,
     ),
     (
         "/evolve reject ",
         "<id>",
+        "<id>",
+        "Reject pending Next-Gen candidate by ID",
         "Отклонить ожидающего кандидата Next-Gen по ID",
         true,
     ),
     (
         "/evolve switch ",
         "<id>",
+        "<id>",
+        "Toggle generation or apply code patch",
         "Включить/выключить поколение или применить патч кода",
         true,
     ),
     (
         "/evolve rollback ",
         "<id>",
+        "<id>",
+        "Atomically roll back active generation by ID",
         "Атомарно откатить активное поколение по ID",
         true,
     ),
     (
         "/evolve edit ",
+        "<id> <text>",
         "<id> <текст>",
+        "Edit generation rule/text with gate re-verification",
         "Изменить текст/правило поколения с перепроверкой гейтами",
         true,
     ),
     (
         "/evolve fork ",
+        "<id> <goal>",
         "<id> <цель>",
+        "Start a child generation from selected GEN #id",
         "Запустить новое дочернее поколение от выбранного GEN #id",
         true,
     ),
     (
         "/evolve delete ",
         "<id>",
+        "<id>",
+        "Delete generation by ID (safely rolling back if active)",
         "Удалить поколение по ID (с безопасным откатом если активно)",
         true,
     ),
 ];
 
-/// Returns matching slash commands, `/model <provider[@model]>`, or `/evolve` subcommand suggestions.
+/// Returns matching slash commands, `/model <provider[@model]>`, `/lang`, or `/evolve` subcommand suggestions.
 pub fn match_slash_suggestions(
     input: &str,
     provider_specs: &[(String, String)],
@@ -294,7 +545,11 @@ pub fn match_slash_suggestions(
                 replacement: "/model reset".to_string(),
                 display_cmd: "/model reset".to_string(),
                 args_hint: String::new(),
-                description_ru: "Вернуть текущую сессию на базовую модель из настроек".to_string(),
+                description_ru: crate::i18n::tr(
+                    "Restore current session to default model from settings",
+                    "Вернуть текущую сессию на базовую модель из настроек",
+                )
+                .to_string(),
                 expects_arg: false,
             };
             if q_lower.is_empty() {
@@ -309,19 +564,21 @@ pub fn match_slash_suggestions(
     if let Some(rest) = input.strip_prefix("/evolve ") {
         if !rest.trim_start().contains(' ') {
             let q = rest.trim().to_lowercase();
-            return EVOLVE_SUBCOMMANDS
+            return EVOLVE_SUBCOMMANDS_I18N
                 .iter()
-                .filter(|(cmd, _, _, _)| {
+                .filter(|(cmd, _, _, _, _, _)| {
                     cmd.strip_prefix("/evolve ")
                         .is_some_and(|sub| sub.trim_end().starts_with(&q))
                 })
-                .map(|&(cmd, args_hint, desc_ru, expects_arg)| SlashSuggestion {
-                    replacement: cmd.to_string(),
-                    display_cmd: cmd.trim_end().to_string(),
-                    args_hint: args_hint.to_string(),
-                    description_ru: desc_ru.to_string(),
-                    expects_arg,
-                })
+                .map(
+                    |&(cmd, args_en, args_ru, desc_en, desc_ru, expects_arg)| SlashSuggestion {
+                        replacement: cmd.to_string(),
+                        display_cmd: cmd.trim_end().to_string(),
+                        args_hint: crate::i18n::tr(args_en, args_ru).to_string(),
+                        description_ru: crate::i18n::tr(desc_en, desc_ru).to_string(),
+                        expects_arg,
+                    },
+                )
                 .collect();
         }
         return Vec::new();
@@ -352,22 +609,49 @@ pub fn match_slash_suggestions(
         return Vec::new();
     }
 
+    if let Some(rest) = input.strip_prefix("/lang ") {
+        if !rest.trim_start().contains(' ') {
+            let q = rest.trim().to_lowercase();
+            return [
+                ("en", "English (EN)", "Switch UI language to English"),
+                (
+                    "ru",
+                    "Русский (RU)",
+                    "Переключить язык интерфейса на русский",
+                ),
+            ]
+            .into_iter()
+            .filter(|(code, name, _)| code.starts_with(&q) || name.to_lowercase().contains(&q))
+            .map(|(code, name, desc)| SlashSuggestion {
+                replacement: format!("/lang {code}"),
+                display_cmd: format!("/lang {code}"),
+                args_hint: name.to_string(),
+                description_ru: desc.to_string(),
+                expects_arg: false,
+            })
+            .collect();
+        }
+        return Vec::new();
+    }
+
     if !input.contains(' ') {
         let prefix = input.trim().to_lowercase();
-        return SLASH_COMMANDS
+        return SLASH_COMMANDS_I18N
             .iter()
-            .filter(|(cmd, _, _, _)| cmd.starts_with(&prefix))
-            .map(|&(cmd, args_hint, desc_ru, expects_arg)| SlashSuggestion {
-                replacement: if expects_arg {
-                    format!("{cmd} ")
-                } else {
-                    cmd.to_string()
+            .filter(|(cmd, _, _, _, _, _)| cmd.starts_with(&prefix))
+            .map(
+                |&(cmd, args_en, args_ru, desc_en, desc_ru, expects_arg)| SlashSuggestion {
+                    replacement: if expects_arg {
+                        format!("{cmd} ")
+                    } else {
+                        cmd.to_string()
+                    },
+                    display_cmd: cmd.to_string(),
+                    args_hint: crate::i18n::tr(args_en, args_ru).to_string(),
+                    description_ru: crate::i18n::tr(desc_en, desc_ru).to_string(),
+                    expects_arg,
                 },
-                display_cmd: cmd.to_string(),
-                args_hint: args_hint.to_string(),
-                description_ru: desc_ru.to_string(),
-                expects_arg,
-            })
+            )
             .collect();
     }
 
@@ -383,7 +667,11 @@ pub fn apply_tab_autocomplete(
     let suggestions = match_slash_suggestions(input, provider_specs);
     let idx = selected_idx.min(suggestions.len().saturating_sub(1));
     suggestions.get(idx).map(|s| {
-        if s.replacement == input && (s.replacement == "/themes" || s.replacement == "/compact") {
+        if s.replacement == input
+            && (s.replacement == "/themes"
+                || s.replacement == "/compact"
+                || s.replacement == "/lang")
+        {
             format!("{} ", s.replacement)
         } else {
             s.replacement.clone()
@@ -394,6 +682,13 @@ pub fn apply_tab_autocomplete(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct RestoreEnGuard;
+    impl Drop for RestoreEnGuard {
+        fn drop(&mut self) {
+            crate::i18n::set_active_lang("en");
+        }
+    }
 
     fn sample_specs() -> Vec<(String, String)> {
         [
@@ -408,8 +703,26 @@ mod tests {
 
     #[test]
     fn root_slash_and_prefixes_match() {
+        let _lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _restore = RestoreEnGuard;
+        crate::i18n::set_active_lang("en");
+
+        assert_eq!(SLASH_COMMANDS.len(), SLASH_COMMANDS_I18N.len());
+        for (idx, (legacy, biling)) in SLASH_COMMANDS
+            .iter()
+            .zip(SLASH_COMMANDS_I18N.iter())
+            .enumerate()
+        {
+            assert_eq!(legacy.0, biling.0, "command mismatch at {idx}");
+            assert_eq!(legacy.1, biling.1, "args_en mismatch at {idx}");
+            assert_eq!(legacy.2, biling.3, "desc_en mismatch at {idx}");
+            assert_eq!(legacy.3, biling.5, "expects_arg mismatch at {idx}");
+        }
+
         let all = match_slash_suggestions("/", &[]);
-        assert_eq!(all.len(), 27);
+        assert_eq!(all.len(), 28);
         assert_eq!(all[0].display_cmd, "/model");
         assert_eq!(all[3].display_cmd, "/evolve");
         assert_eq!(all[4].display_cmd, "/harness");
@@ -425,12 +738,13 @@ mod tests {
         assert_eq!(all[18].display_cmd, "/send");
         assert_eq!(all[19].display_cmd, "/share");
         assert_eq!(all[20].display_cmd, "/relay");
-        assert_eq!(all[21].display_cmd, "/clear");
-        assert_eq!(all[22].display_cmd, "/new");
-        assert_eq!(all[23].display_cmd, "/close");
-        assert_eq!(all[24].display_cmd, "/map");
-        assert_eq!(all[25].display_cmd, "/update");
-        assert_eq!(all[26].display_cmd, "/quit");
+        assert_eq!(all[21].display_cmd, "/lang");
+        assert_eq!(all[22].display_cmd, "/clear");
+        assert_eq!(all[23].display_cmd, "/new");
+        assert_eq!(all[24].display_cmd, "/close");
+        assert_eq!(all[25].display_cmd, "/map");
+        assert_eq!(all[26].display_cmd, "/update");
+        assert_eq!(all[27].display_cmd, "/quit");
 
         let au = match_slash_suggestions("/au", &[]);
         assert_eq!(au.len(), 1);
@@ -613,11 +927,17 @@ mod tests {
 
     #[test]
     fn inter_session_slash_commands_autocomplete() {
+        let _lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _restore = RestoreEnGuard;
+        crate::i18n::set_active_lang("en");
+
         let ask = match_slash_suggestions("/as", &[]);
         assert_eq!(ask.len(), 1);
         assert_eq!(ask[0].display_cmd, "/ask");
         assert_eq!(ask[0].replacement, "/ask ");
-        assert_eq!(ask[0].args_hint, "#<N> <запрос>");
+        assert_eq!(ask[0].args_hint, "#<N> <query>");
         assert!(ask[0].expects_arg);
         assert_eq!(apply_tab_autocomplete("/as", 0, &[]), Some("/ask ".into()));
 
@@ -635,7 +955,7 @@ mod tests {
         assert_eq!(share.len(), 1);
         assert_eq!(share[0].display_cmd, "/share");
         assert_eq!(share[0].replacement, "/share ");
-        assert_eq!(share[0].args_hint, "#<N> [заметка]");
+        assert_eq!(share[0].args_hint, "#<N> [note]");
         assert!(share[0].expects_arg);
         assert_eq!(
             apply_tab_autocomplete("/sha", 0, &[]),
@@ -646,11 +966,63 @@ mod tests {
         assert_eq!(relay.len(), 1);
         assert_eq!(relay[0].display_cmd, "/relay");
         assert_eq!(relay[0].replacement, "/relay ");
-        assert_eq!(relay[0].args_hint, "#<N> [раунды] <тема>");
+        assert_eq!(relay[0].args_hint, "#<N> [rounds] <topic>");
         assert!(relay[0].expects_arg);
         assert_eq!(
             apply_tab_autocomplete("/rel", 0, &[]),
             Some("/relay ".into())
+        );
+    }
+
+    #[test]
+    fn lang_slash_command_switches_descriptions_en_and_ru() {
+        let _lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _restore = RestoreEnGuard;
+        crate::i18n::set_active_lang("en");
+
+        let la = match_slash_suggestions("/la", &[]);
+        assert_eq!(la.len(), 1);
+        assert_eq!(la[0].display_cmd, "/lang");
+        assert_eq!(la[0].args_hint, "[en|ru]");
+        assert_eq!(apply_tab_autocomplete("/la", 0, &[]), Some("/lang".into()));
+        assert_eq!(
+            apply_tab_autocomplete("/lang", 0, &[]),
+            Some("/lang ".into())
+        );
+
+        let lang_args = match_slash_suggestions("/lang ", &[]);
+        assert_eq!(lang_args.len(), 2);
+        assert_eq!(lang_args[0].replacement, "/lang en");
+        assert_eq!(lang_args[1].replacement, "/lang ru");
+
+        let help_en = match_slash_suggestions("/help", &[]);
+        assert_eq!(help_en[0].description_ru, "Show command and hotkey help");
+        let ask_en = match_slash_suggestions("/ask", &[]);
+        assert_eq!(ask_en[0].args_hint, "#<N> <query>");
+        let reset_en = match_slash_suggestions("/model reset", &[]);
+        assert!(reset_en[0]
+            .description_ru
+            .contains("Restore current session"));
+
+        crate::i18n::set_active_lang("ru");
+        let help_ru = match_slash_suggestions("/help", &[]);
+        assert_eq!(
+            help_ru[0].description_ru,
+            "Показать справку по командам и хоткеям"
+        );
+        let ask_ru = match_slash_suggestions("/ask", &[]);
+        assert_eq!(ask_ru[0].args_hint, "#<N> <запрос>");
+        let reset_ru = match_slash_suggestions("/model reset", &[]);
+        assert!(reset_ru[0]
+            .description_ru
+            .contains("Вернуть текущую сессию"));
+
+        crate::i18n::set_active_lang("en");
+        assert_eq!(
+            match_slash_suggestions("/help", &[])[0].description_ru,
+            "Show command and hotkey help"
         );
     }
 }

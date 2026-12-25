@@ -128,7 +128,13 @@ fn run_suspended_terminal_auth(auth: &state::PendingTerminalAuth) -> Result<i32,
             Err(format!("failed to launch `{}`: {e}", auth.display_cmd))
         }
     };
-    print!("Нажмите Enter, чтобы вернуться в m-agi...");
+    print!(
+        "{}",
+        crate::i18n::tr(
+            "Press Enter to return to m-agi...",
+            "Нажмите Enter, чтобы вернуться в m-agi...",
+        )
+    );
     let _ = io::stdout().flush();
     let mut line = String::new();
     let _ = io::stdin().read_line(&mut line);
@@ -208,6 +214,7 @@ pub struct TurnAccum {
     pub active_model: Option<String>,
     pub text: String,
     pub thinking: String,
+    pub thinking_tokens: usize,
     pub sig: Option<String>,
     pub tools: Vec<CanonicalToolCall>,
     pub pending_tool_results: Vec<CanonicalToolResult>,
@@ -239,6 +246,7 @@ pub fn clear_live_turn_progress(model: &mut UiModel) {
     model.live_activities.clear();
     model.live_thought.clear();
     model.live_thinking_full.clear();
+    model.live_thinking_tokens = 0;
     model.live_plan_steps.clear();
     model.live_subagents.clear();
     model.live_action_summary.clear();
@@ -260,7 +268,10 @@ pub fn cancel_active_stream(model: &mut UiModel, rt: &mut RuntimeState) {
                 &a.shell_cmd,
                 &model.shell_output_lines,
                 model.shell_overflow_lines,
-                Some("⊘ **скрипт остановлен по Esc**"),
+                Some(crate::i18n::tr(
+                    "⊘ **script stopped by Esc**",
+                    "⊘ **скрипт остановлен по Esc**",
+                )),
             );
         }
         model.shell_running = false;
@@ -294,9 +305,16 @@ pub fn cancel_active_stream(model: &mut UiModel, rt: &mut RuntimeState) {
         let header = trail.join("\n");
         if let Some(slot) = a.chat_log_idx.and_then(|i| model.chat_log.get_mut(i)) {
             if slot.1.trim().is_empty() {
-                slot.1 = format!("{header}\n\n*(ответ остановлен по Esc)*");
+                slot.1 = format!(
+                    "{header}\n\n*({})*",
+                    crate::i18n::tr("response stopped by Esc", "ответ остановлен по Esc")
+                );
             } else {
-                slot.1 = format!("{header}\n\n{}\n\n*(остановлено по Esc)*", slot.1);
+                slot.1 = format!(
+                    "{header}\n\n{}\n\n*({})*",
+                    slot.1,
+                    crate::i18n::tr("stopped by Esc", "остановлено по Esc")
+                );
             }
         }
     }
@@ -604,6 +622,32 @@ fn parse_ask_session_args(arguments_json: &str) -> Result<(usize, String), Strin
     Ok((target, msg.to_string()))
 }
 
+fn insert_finished_thinking(
+    chat_thoughts: &mut std::collections::BTreeMap<usize, String>,
+    chat_log_idx: Option<usize>,
+    thinking: &str,
+    thinking_tokens: usize,
+) {
+    if let Some(chat_idx) = chat_log_idx {
+        if !thinking.trim().is_empty() {
+            chat_thoughts.insert(chat_idx, thinking.to_string());
+        } else if thinking_tokens > 0 {
+            chat_thoughts.insert(
+                chat_idx,
+                format!(
+                    "[{} {} thinking tok — {}]",
+                    crate::i18n::tr("Hidden by provider:", "Скрыто провайдером:"),
+                    thinking_tokens,
+                    crate::i18n::tr(
+                        "CLI does not expose raw thought text",
+                        "CLI не отдаёт текст размышлений"
+                    )
+                ),
+            );
+        }
+    }
+}
+
 fn finish_stream(
     model: &mut UiModel,
     memory: &MemoryStore,
@@ -625,11 +669,12 @@ fn finish_stream(
         &model.live_activities,
     );
     prepend_trail_to_entry(&mut model.chat_log, a.chat_log_idx, header);
-    if let Some(chat_idx) = a.chat_log_idx {
-        if !a.thinking.trim().is_empty() {
-            model.chat_thoughts.insert(chat_idx, a.thinking.clone());
-        }
-    }
+    insert_finished_thinking(
+        &mut model.chat_thoughts,
+        a.chat_log_idx,
+        &a.thinking,
+        a.thinking_tokens,
+    );
     let finished_text = a.text.clone();
     let finished_uid = model.active_session_uid;
     record_finished_turn(ctx, a);
@@ -695,7 +740,13 @@ fn apply_shell_bg_event(target: ShellTargetMut<'_>, event: shell_exec::ShellBgEv
             *target.shell_running = false;
             let secs = duration_ms as f64 / 1000.0;
             let (footer, ok) = if let Some(err) = error {
-                (format!("✗ **ошибка запуска**: {err}"), false)
+                (
+                    format!(
+                        "✗ **{}**: {err}",
+                        crate::i18n::tr("launch error", "ошибка запуска")
+                    ),
+                    false,
+                )
             } else if exit_code == Some(0) {
                 (format!("✓ **exit 0** · {secs:.2}s"), true)
             } else {
@@ -774,6 +825,10 @@ fn handle_active_chat_stream(
             append_live_thinking_full(&mut model.live_thinking_full, &t);
             update_live_thought(&mut model.live_thought, &rt.accum.thinking);
         }
+        StreamEvent::ThinkingTokens(n) => {
+            rt.accum.thinking_tokens = rt.accum.thinking_tokens.max(n);
+            model.live_thinking_tokens = model.live_thinking_tokens.max(n);
+        }
         StreamEvent::Signature(s) => rt.accum.sig = Some(s),
         StreamEvent::PlanSteps(steps) => {
             model.live_plan_steps = steps;
@@ -788,7 +843,10 @@ fn handle_active_chat_stream(
                 model.live_action_summary = progress::summarize_activity(&act);
             }
             if act.finished && act.kind == ActivityKind::Write {
-                let _ = memory.record_edit_signal("edit:cli", &format!("Правка {}", act.target));
+                let _ = memory.record_edit_signal(
+                    "edit:cli",
+                    &format!("{} {}", crate::i18n::tr("Edit", "Правка"), act.target),
+                );
                 evolve_ctrl::refresh_evolve_state(model, memory);
             }
             if act.finished && matches!(act.kind, ActivityKind::Write | ActivityKind::Exec) {
@@ -932,6 +990,9 @@ fn handle_parked_chat_stream(
             append_live_thinking_full(&mut slot.live_thinking_full, &t);
             update_live_thought(&mut slot.live_thought, &prt.accum.thinking);
         }
+        StreamEvent::ThinkingTokens(n) => {
+            prt.accum.thinking_tokens = prt.accum.thinking_tokens.max(n);
+        }
         StreamEvent::Signature(s) => prt.accum.sig = Some(s),
         StreamEvent::PlanSteps(steps) => {
             slot.live_plan_steps = steps;
@@ -980,11 +1041,12 @@ fn handle_parked_chat_stream(
                 &slot.live_activities,
             );
             prepend_trail_to_entry(&mut slot.chat_log, a.chat_log_idx, header);
-            if let Some(chat_idx) = a.chat_log_idx {
-                if !a.thinking.trim().is_empty() {
-                    slot.chat_thoughts.insert(chat_idx, a.thinking.clone());
-                }
-            }
+            insert_finished_thinking(
+                &mut slot.chat_thoughts,
+                a.chat_log_idx,
+                &a.thinking,
+                a.thinking_tokens,
+            );
             let prt_text_asks_question = a.text.trim().ends_with('?');
             record_finished_turn(&mut prt.ctx, a);
             clear_slot_live_progress(slot);
@@ -1207,8 +1269,12 @@ pub fn handle_bg_event(
                 .any(|st| st.profile.id == "agy" && st.ready);
             if agy_ready && !catalogs.contains_key("agy") {
                 model.status_msg = format!(
-                    "{} · agy models: нет ответа за 15 sec, список agy не обновлён ([r] повторить)",
-                    model.status_msg
+                    "{} · {}",
+                    model.status_msg,
+                    crate::i18n::tr(
+                        "agy models: no response in 15 sec, agy list not updated ([r] retry)",
+                        "agy models: нет ответа за 15 sec, список agy не обновлён ([r] повторить)"
+                    )
                 );
             }
         }
@@ -1235,6 +1301,7 @@ pub fn handle_bg_event(
             }
         }
         RuntimeBgEvent::UpdateFinished(outcome) => {
+            use crate::i18n::tr;
             use crate::updater::UpdateOutcome;
             let (msg, color) = match outcome {
                 UpdateOutcome::Updated {
@@ -1244,42 +1311,81 @@ pub fn handle_bg_event(
                     ..
                 } => (
                     format!(
-                        "Обновление установлено ({old_sha} -> {new_sha}, +{behind} коммитов). Перезапустите m-agi для запуска новой версии."
+                        "{} ({old_sha} -> {new_sha}, +{behind} {}). {}",
+                        tr("Update installed", "Обновление установлено"),
+                        tr("commits", "коммитов"),
+                        tr(
+                            "Restart m-agi to launch the new version.",
+                            "Перезапустите m-agi для запуска новой версии."
+                        )
                     ),
                     NEON_GREEN,
                 ),
-                UpdateOutcome::UpToDate { sha } => {
-                    (format!("m-agi уже актуален (коммит {sha})."), NEON_GREEN)
-                }
+                UpdateOutcome::UpToDate { sha } => (
+                    format!(
+                        "m-agi {} ({} {sha}).",
+                        tr("is already up to date", "уже актуален"),
+                        tr("commit", "коммит")
+                    ),
+                    NEON_GREEN,
+                ),
                 UpdateOutcome::SkippedDirty => (
-                    "Обновление пропущено: в репозитории есть незакоммиченные изменения.".into(),
+                    tr(
+                        "Update skipped: repository has uncommitted changes.",
+                        "Обновление пропущено: в репозитории есть незакоммиченные изменения.",
+                    )
+                    .into(),
                     GOLD,
                 ),
                 UpdateOutcome::SkippedNotGit => (
-                    "Обновление пропущено: каталог kit_root не является git-репозиторием.".into(),
+                    tr(
+                        "Update skipped: kit_root directory is not a git repository.",
+                        "Обновление пропущено: каталог kit_root не является git-репозиторием.",
+                    )
+                    .into(),
                     GOLD,
                 ),
                 UpdateOutcome::SkippedNoUpstream => (
-                    "Обновление пропущено: не настроен upstream-трекинг ветки.".into(),
+                    tr(
+                        "Update skipped: no upstream tracking branch is configured.",
+                        "Обновление пропущено: не настроен upstream-трекинг ветки.",
+                    )
+                    .into(),
                     GOLD,
                 ),
                 UpdateOutcome::SkippedDisabled => (
-                    "Обновление пропущено: обновление отключено настройками.".into(),
+                    tr(
+                        "Update skipped: updates are disabled by settings.",
+                        "Обновление пропущено: обновление отключено настройками.",
+                    )
+                    .into(),
                     GOLD,
                 ),
                 UpdateOutcome::SkippedLocked => (
-                    "Обновление пропущено: уже выполняется другой процесс обновления.".into(),
+                    tr(
+                        "Update skipped: another update process is already running.",
+                        "Обновление пропущено: уже выполняется другой процесс обновления.",
+                    )
+                    .into(),
                     GOLD,
                 ),
                 UpdateOutcome::OfflineOrFetchFailed(reason) => (
                     format!(
-                        "Не удалось проверить обновления (офлайн или ошибка git fetch): {reason}"
+                        "{}: {reason}",
+                        tr(
+                            "Failed to check for updates (offline or git fetch error)",
+                            "Не удалось проверить обновления (офлайн или ошибка git fetch)"
+                        )
                     ),
                     CRIMSON,
                 ),
-                UpdateOutcome::Failed(reason) => {
-                    (format!("Ошибка обновления m-agi: {reason}"), CRIMSON)
-                }
+                UpdateOutcome::Failed(reason) => (
+                    format!(
+                        "{}: {reason}",
+                        tr("m-agi update error", "Ошибка обновления m-agi")
+                    ),
+                    CRIMSON,
+                ),
             };
             model.status_msg = msg.clone();
             model.chat_log.push(("SYSTEM".into(), msg, color));
@@ -1296,11 +1402,14 @@ fn handle_evolve_event(model: &mut UiModel, memory: &MemoryStore, eev: EvolveEve
             ..
         } => {
             model.evolve_running = true;
-            model.evolve_phase = format!("ЦИКЛ {cycle}/{total_cycles} · {goal}");
+            model.evolve_phase = format!(
+                "{} {cycle}/{total_cycles} · {goal}",
+                crate::i18n::tr("CYCLE", "ЦИКЛ")
+            );
             model.status_msg = format!("EVOLVE GEN {cycle}/{total_cycles}");
         }
         EvolveEvent::Phase { cycle, label } => {
-            model.evolve_phase = format!("ЦИКЛ {cycle} · {label}");
+            model.evolve_phase = format!("{} {cycle} · {label}", crate::i18n::tr("CYCLE", "ЦИКЛ"));
         }
         EvolveEvent::CouncilProgress(cev) => match cev {
             CouncilEvent::NodeDelta { role, text } => {
@@ -1348,7 +1457,7 @@ fn handle_evolve_event(model: &mut UiModel, memory: &MemoryStore, eev: EvolveEve
         EvolveEvent::Error(e) => {
             model.evolve_running = false;
             model.stream_elapsed_tenths = 0;
-            model.evolve_phase = format!("ОШИБКА: {e}");
+            model.evolve_phase = format!("{}: {e}", crate::i18n::tr("ERROR", "ОШИБКА"));
             model.status_msg = format!("EVOLVE ERROR: {e}");
             model.chat_log.push(("EVOLVE".into(), e, CRIMSON));
         }
@@ -1420,6 +1529,7 @@ pub fn draw_ui(frame: &mut Frame, model: &UiModel) {
         .as_ref()
         .map_or(model.config.theme.as_str(), |p| p.preview_id());
     let _ = theme::set_active_theme(active_theme_id);
+    let _ = crate::i18n::set_active_lang(&model.config.language);
     let area = state::render_chrome(frame, model);
     match model.screen {
         ActiveScreen::Chat => chat_view::draw_chat(frame, area, model),
@@ -1483,12 +1593,15 @@ fn draw_resume_picker_modal(frame: &mut Frame, area: Rect, picker: &state::Resum
     let mut lines: Vec<Line<'static>> = Vec::new();
     if total == 0 {
         lines.push(Line::styled(
-            "Сохранённые сессии этого workspace:",
+            crate::i18n::tr(
+                "Saved sessions for this workspace:",
+                "Сохранённые сессии этого workspace:",
+            ),
             theme::fg(pal.steel),
         ));
         lines.push(Line::raw(""));
         lines.push(Line::styled(
-            "  Нет сохранённых сессий.",
+            crate::i18n::tr("  No saved sessions.", "  Нет сохранённых сессий."),
             theme::fg(pal.steel),
         ));
     } else {
@@ -1503,7 +1616,9 @@ fn draw_resume_picker_modal(frame: &mut Frame, area: Rect, picker: &state::Resum
         lines.push(Line::styled(
             truncate_chars(
                 &format!(
-                    "Сохранённые сессии ({total}) — показаны {}–{}:",
+                    "{} ({total}) — {} {}–{}:",
+                    crate::i18n::tr("Saved sessions", "Сохранённые сессии"),
+                    crate::i18n::tr("showing", "показаны"),
                     start + 1,
                     end
                 ),
@@ -1521,7 +1636,7 @@ fn draw_resume_picker_modal(frame: &mut Frame, area: Rect, picker: &state::Resum
                 .unwrap_or(&s.active_provider);
             let title = truncate_chars(&collapse_ws(&s.title), 20);
             let model_lbl = truncate_chars(&collapse_ws(model_raw), 16);
-            let turns = format!("{} ходов", s.turn_count);
+            let turns = format!("{} {}", s.turn_count, crate::i18n::tr("turns", "ходов"));
             let fixed_chars = 2
                 + 4
                 + title.chars().count()
@@ -1556,14 +1671,20 @@ fn draw_resume_picker_modal(frame: &mut Frame, area: Rect, picker: &state::Resum
     lines.push(Line::raw(""));
     lines.push(Line::styled(
         truncate_chars(
-            "↑/↓:Выбор | Enter:Восстановить | d:Удалить | Esc:Закрыть",
+            crate::i18n::tr(
+                "↑/↓:Select | Enter:Resume | d:Delete | Esc:Close",
+                "↑/↓:Выбор | Enter:Восстановить | d:Удалить | Esc:Закрыть",
+            ),
             inner_w,
         ),
         theme::bold(pal.neon_green),
     ));
 
     let modal = Paragraph::new(lines).block(theme::thick_block(
-        " RESUME SESSION // ИСТОРИЯ СЕССИЙ ",
+        crate::i18n::tr(
+            " RESUME SESSION // SESSION HISTORY ",
+            " RESUME SESSION // ИСТОРИЯ СЕССИЙ ",
+        ),
         pal.cyan,
     ));
     frame.render_widget(modal, popup);
@@ -1601,7 +1722,10 @@ fn draw_exit_confirm_modal(frame: &mut Frame, area: Rect, choice_yes: bool) {
             Span::styled(" [ no (n) ] ", no_style),
         ]),
         Line::styled(
-            "[y] Да · [n / Esc] Нет · [←/→ + Enter]",
+            crate::i18n::tr(
+                "[y] Yes · [n / Esc] No · [←/→ + Enter]",
+                "[y] Да · [n / Esc] Нет · [←/→ + Enter]",
+            ),
             theme::fg(pal.steel),
         ),
     ];
@@ -1782,6 +1906,10 @@ mod tests {
 
     #[test]
     fn snapshot_renders_forge_chrome_and_core_groups() {
+        let _lang_lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_active_lang(crate::i18n::DEFAULT_LANG_ID);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .canonicalize()
@@ -1814,6 +1942,10 @@ mod tests {
 
     #[test]
     fn snapshot_renders_settings_models_role_list_and_picker() {
+        let _lang_lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_active_lang(crate::i18n::DEFAULT_LANG_ID);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .canonicalize()
@@ -1845,7 +1977,7 @@ mod tests {
         model.models_assign_role = Some(crate::config::OrchestrationRole::Developer);
         let picker_snap = render_snapshot(&model, 112, 30).expect("render picker");
         for needle in [
-            "ВЫБОР МОДЕЛИ ДЛЯ DEVELOPER",
+            "SELECT MODEL FOR DEVELOPER",
             "FOLDERS",
             "MAGI COUNCIL ROUTING",
         ] {
@@ -1854,5 +1986,73 @@ mod tests {
                 "missing {needle} in picker snapshot:\n{picker_snap}"
             );
         }
+    }
+
+    #[test]
+    fn thinking_tokens_stream_wires_live_counter_and_chat_thoughts() {
+        let _lang_lock = crate::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_active_lang(crate::i18n::DEFAULT_LANG_ID);
+        let ws = std::env::temp_dir().join(format!("m_agi_think_tok_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ws);
+        std::fs::create_dir_all(&ws).expect("create temp ws");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("repo root");
+        let bridge = LoadoutBridge::new(root.clone(), root.clone());
+        let state = bridge.fetch_state(None, None).expect("fetch bridge state");
+        let mut model = UiModel::new(
+            ActiveScreen::Chat,
+            AppConfig::default_with_presets(),
+            Vec::new(),
+            state,
+        );
+        let memory = MemoryStore::open_for_workspace(&ws).expect("open memory");
+        let mut ctx = ContextEngine::new(
+            "think-test",
+            crate::knowledge::KnowledgeSnapshot {
+                immutable_prefix: String::new(),
+                prefix_tokens: 0,
+                loaded_sources: Vec::new(),
+            },
+        );
+        let (bg_tx, _bg_rx) = mpsc::channel(8);
+        let mut rt = RuntimeState {
+            bg_tx,
+            workspace: ws.clone(),
+            kit_root: root,
+            evolve_cancel: Arc::new(AtomicBool::new(false)),
+            turn_seq: 7,
+            chat_abort: None,
+            accum: TurnAccum {
+                chat_log_idx: Some(0),
+                ..TurnAccum::default()
+            },
+        };
+        model
+            .chat_log
+            .push(("agy".into(), String::new(), NEON_GREEN));
+        model.streaming = true;
+
+        handle_active_chat_stream(
+            &mut model,
+            &memory,
+            &mut ctx,
+            &mut rt,
+            7,
+            StreamEvent::ThinkingTokens(42),
+        );
+        assert_eq!(model.live_thinking_tokens, 42);
+        assert_eq!(rt.accum.thinking_tokens, 42);
+
+        handle_active_chat_stream(&mut model, &memory, &mut ctx, &mut rt, 7, StreamEvent::Done);
+        assert_eq!(model.live_thinking_tokens, 0);
+        let recorded = model.chat_thoughts.get(&0).expect("chat_thoughts entry");
+        assert!(recorded.contains("42 thinking tok"));
+        assert!(recorded.contains("Hidden by provider:"));
+
+        let _ = std::fs::remove_dir_all(&ws);
     }
 }

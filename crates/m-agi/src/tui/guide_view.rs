@@ -1,4 +1,4 @@
-//! Screen 4: Built-in Russian M-AGI manual and quick-reference guide (`4:GUIDE`).
+//! Screen 4: Built-in M-AGI manual and quick-reference guide (`4:GUIDE`).
 
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -8,7 +8,175 @@ use ratatui::Frame;
 
 use super::theme::{self, ThemePalette};
 
-const CHAPTERS: &[(&str, &[&str])] = &[
+const CHAPTERS_EN: &[(&str, &[&str])] = &[
+    (
+        "1. Screens & Navigation",
+        &[
+            "## M-AGI Terminal Screens",
+            "- F1  1:CHAT        — chat, multi-line input (Shift+Enter), shortcuts, [IMAGE_N]/[PASTE_N] chips, 0/N steps progress, and ❖ agents",
+            "- Ctrl+O in 1:CHAT  — show/hide model reasoning (thinking) live and in chat history",
+            "- /model in 1:CHAT  — switch model for the current session only: typing `/model ` lists providers tagged [SUB] / [API] / [LOCAL] (subscriptions first; `/model reset` restores default), while F3 -> 4:MODELS (HEAD) sets the default model for all new sessions",
+            "- /auth in 1:CHAT   — enter/paste an API key into protected ~/.config/m-agi/secrets.toml (0600 permissions, supports ZHIPU_API_KEY / ZAI_API_KEY / GLM_API_KEY, MOONSHOT_API_KEY / KIMI_API_KEY, DASHSCOPE_API_KEY / QWEN_API_KEY) or run interactive subscription CLI login directly inside m-agi",
+            "- !<cmd> in 1:CHAT  — local $ SHELL MODE: enter !<command or script> (Shift+Enter for multi-line, Tab history, Esc stop; output is added to context)",
+            "- Session bar at the very bottom below INPUT (#1: title, #2: title, [Alt +] / [Alt -]): switch/create via Alt+1..Alt+9, new session Alt+= (/new [name]), close active Alt+- (/close), adjacent Alt+[ / Alt+], or click #N; run up to 9 parallel chats/scripts and track status by tab color (amber — active, cyan — streaming, green — shell/ready, yellow — needs your reply, red — error, gray — idle).",
+            "- Cross-session messaging in 1:CHAT: `/ask #N <query>` (alias `/send #N <msg>`) asks the model in session `#N` and returns its reply here, `/share #N [note]` copies the last reply into `#N` context, `/relay #N [rounds] <topic>` runs a 1..4 round dialogue between current session and `#N`; models can also call built-in `list_sessions` and `ask_session` tools.",
+            "- Telemetry bar at top of 1:CHAT (`Masked: N · Cache: X tok · Compact: M | Tokens: ... | Auto-compact: ...`): `Masked` — hidden stale tool outputs, `Cache` — pinned/cached context tokens, `Compact` — compacted history blocks.",
+            "- Full text cursor │ in INPUT (solid while typing, blinking when idle): ←/→ by character, Alt+←/→ and Ctrl+←/→ by word, ↑/↓ across lines, Home/End, Backspace and Delete at cursor.",
+            "- F2  2:MAGI        — 3-node consensus MELCHIOR-1 / BALTHASAR-2 / CASPER-3 and final verdict",
+            "- F3  3:SETTINGS    — settings for CURRENT project: 1:CORE (skills/packs/rules), 2:CTX (theme, limits, timeout), 3:SHORTCUTS, 4:MODELS (role models), 5:MAP (code index)",
+            "- F4  4:GUIDE       — this built-in reference manual (EN / RU via /lang)",
+            "- F5  5:EVOLVE      — recursive self-improvement: ON/OFF toggle, GEN tree, diffs, and rollback",
+            "- F6  6:EXP.HARNESS — export and install harness into any external folder (PATH) for the chosen TARGET CLI (3:SHOW -> APPLY)",
+            "",
+            "## Hotkeys",
+            "- Shift+Tab     — cycle screens (F1..F6)",
+            "- Up / Down     — select chapter on the left (or slash-command suggestions in chat)",
+            "- PgUp / PgDn   — scroll manual text",
+            "- Ctrl+C — quit with EXIT ? (y/n) confirmation; Ctrl+Q or /quit — quit immediately",
+        ],
+    ),
+    (
+        "2. Subscriptions, API & Offline",
+        &[
+            "## F3 3:SETTINGS -> 4:MODELS Hierarchy: Roles -> Folders -> Providers -> Models",
+            "- In 4:MODELS, first pick a role (HEAD, workers, or MAGI nodes), then navigate the 3-level tree:",
+            "- SUBSCRIPTIONS: agy (Antigravity Neon / Carbon / Hydrogen / Orchestrator / flash),",
+            "  codex, zcode, claude, opencode, kimi (Kimi Code CLI), qwen (Qwen Code CLI) — run on your existing CLI logins with zero API cost.",
+            "- API: environment keys OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY,",
+            "  GEMINI_API_KEY, DEEPSEEK_API_KEY, ZHIPU_API_KEY (also ZAI_API_KEY / GLM_API_KEY),",
+            "  MOONSHOT_API_KEY (also KIMI_API_KEY), DASHSCOPE_API_KEY (also QWEN_API_KEY),",
+            "  protected ~/.config/m-agi/secrets.toml (0600) and ~/.config/m-agi/providers.toml.",
+            "- In 4:MODELS, pressing [a] (or `/auth` in chat) opens API-key entry into secrets.toml (0600) or launches interactive subscription CLI login inside m-agi.",
+            "- Pressing [u] on an API/Local provider edits base_url (Tab cycles presets for GLM / Kimi / Qwen / DeepSeek).",
+            "- OFFLINE: auto-detection for local servers Ollama (:11434),",
+            "  vLLM / NVIDIA Triton (:8000), llama.cpp (:8080).",
+            "- Pressing [i] in the model picker lets you enter any custom model ID manually.",
+            "- Search [/] (or Ctrl+F) with [Tab] completion works at every level of model selection, and [r] syncs the live model catalog.",
+        ],
+    ),
+    (
+        "3. MAGI Consensus & Risk %",
+        &[
+            "## Assigning Models to Roles and MAGI Nodes",
+            "- In F3 3:SETTINGS -> 4:MODELS, choose a role (HEAD, ORCHESTRATOR, SCOUT, DEVELOPER, CHECKER, REVIEWER, or MAGI nodes):",
+            "  • HEAD sets the default model for all new sessions (`/model` in chat changes only the active session, `/model reset` restores default; Ctrl+O toggles live & historical thinking)",
+            "  • MELCHIOR-1  (Architecture & System Design)",
+            "  • BALTHASAR-2 (Security, Invariants & Risks)",
+            "  • CASPER-3    (Pragmatism, Change Scope & Delivery)",
+            "- Press [Enter] to assign a model; for workers [Backspace/Del] resets inheritance back to HEAD.",
+            "- In 4:MODELS on a provider: [a] (or `/auth` in chat) saves an API key to secrets.toml (0600, supports ZHIPU_API_KEY / ZAI_API_KEY / GLM_API_KEY, MOONSHOT_API_KEY / KIMI_API_KEY, DASHSCOPE_API_KEY / QWEN_API_KEY) or launches interactive CLI login (including kimi / qwen); [u] edits base_url (Tab cycles presets for GLM / Kimi / Qwen / DeepSeek).",
+            "",
+            "## Manual & Auto-Trigger",
+            "- Manual trigger from chat: `/magi <task>` -> results appear on 2:MAGI.",
+            "- Auto-trigger fires when risk % exceeds the threshold (configured in F3 3:SETTINGS -> 2:CTX).",
+        ],
+    ),
+    (
+        "4. SETTINGS (F3) & EXP. HARNESS (F6)",
+        &[
+            "## Architectural Split Between F3 and F6",
+            "- F3 3:SETTINGS (/settings, /shortcuts, /models) manages only the active workspace of the current session:",
+            "  1:CORE (skills, GO★/ML★/OFFICE★ packs, RULES, BUILDS), 2:CTX (THEME, context limits,",
+            "  risk %, M-AGI Idle Timeout), 3:SHORTCUTS (chat keybindings), 4:MODELS (role models), and 5:MAP.",
+            "- F6 6:EXP.HARNESS (/harness) exports the assembled harness to any external PATH directory for the chosen",
+            "  TARGET CLI (antigravity, claude, codex, cursor, zcode, opencode) via 1:CORE -> 2:TARGET -> 3:SHOW",
+            "  [ ▶ APPLY TO PROJECT ], without altering your current session workspace.",
+            "",
+            "## F3 3:SETTINGS — 1:CORE · 2:CTX · 3:SHORTCUTS · 4:MODELS · 5:MAP",
+            "- [1:CORE]: 7 core skill groups (CODE, PLAN, QUALITY, DATA, ROLES, TEXT, GIT), optional packs",
+            "  PACK: GO★, PACK: ML★, PACK: OFFICE★, RULES folder, and BUILDS presets.",
+            "  [Space] toggles a group or pack; [Enter / →] drills in; [← / Esc] goes back.",
+            "- [2:CTX]: choose among 8 color themes (THEME), context limits, MAGI risk %,",
+            "  Auto-Compact threshold (%), and M-AGI Idle Timeout (sec, 0 = unlimited).",
+            "- [3:SHORTCUTS]: chat shortcut list; [Enter] enters EDIT mode to record up to 3 physical keys,",
+            "  [r] resets the selected action to default.",
+            "- [4:MODELS]: assign models for HEAD, orchestration workers, and MAGI nodes; [Enter] opens model picker.",
+            "",
+            "## F6 6:EXP.HARNESS — 1:CORE · 2:TARGET · 3:SHOW",
+            "- [1:CORE]: configure skills, packs, rules, and builds for export to an external project.",
+            "- [2:TARGET]: pick external project PATH (type ~/..., ↑/↓ subdirs, Tab enter, Enter confirm)",
+            "  and TARGET CLI (antigravity, claude, codex, cursor, zcode, opencode).",
+            "- [3:SHOW]: final summary (PATH, TARGET CLI, token budget, dry-run diff) and [ ▶ APPLY TO PROJECT ]",
+            "  ([Enter] or [a]) to install the harness into PATH with a 3/3 MAGI ACCEPTED verdict.",
+        ],
+    ),
+    (
+        "5. Headless Install (CLI)",
+        &[
+            "## One-Line Installers for Any Project",
+            "- m-agi install antigravity   (also: claude, codex, cursor, zcode, opencode)",
+            "- m-agi install claude --pack ml,golang",
+            "- python3 -B kit/install.py --target /path/to/project --adapter codex --pack golang",
+            "  (pure Python 3.9+, works without compiling Rust).",
+        ],
+    ),
+    (
+        "6. Slash Commands, Shortcuts & Themes",
+        &[
+            "## Autocomplete, Settings (/settings), Shortcuts (/shortcuts) & Themes (/themes)",
+            "- Type `/` for the command list, filter by prefix, and press Tab to autocomplete.",
+            "- /settings — opens current project settings F3 3:SETTINGS (1:CORE, 2:CTX, 3:SHORTCUTS, 4:MODELS, 5:MAP).",
+            "- /shortcuts — jumps directly to F3 3:SETTINGS -> 3:SHORTCUTS to record up to 3-key shortcuts.",
+            "- /harness — opens F6 6:EXP.HARNESS to export a harness to an external PATH & TARGET CLI.",
+            "- /themes [id] — without argument opens the theme picker with live ↑/↓ preview;",
+            "  with a theme ID (`/themes unit-01`, `/themes matrix`, `/themes cyberpunk`, `/themes nord`, etc.) switches immediately.",
+            "- /lang [en|ru] — switches UI language between English (default) and Russian.",
+            "- /model [provider[@model]]  /models   /magi <task>   /evolve [on|off|N|accept|reject|switch|edit|delete]",
+            "- /new [name]   /close   /harness   /settings   /shortcuts   /themes   /guide   /help   /compact   /recall <query>   /copy   /paste   /image   /clear   /quit",
+            "",
+            "## Local Shell Mode (!<command>)",
+            "- Enter `!<command or script>` in 1:CHAT (e.g. `!git status`, `!pytest -q`, `!./script.sh`; multi-line via Shift+Enter):",
+            "  the chat switches to green $ SHELL MODE, streams output live, Esc kills the process,",
+            "  Tab autocompletes `!` history, and output enters conversation context for your next prompt.",
+            "",
+            "## Default Chat Shortcuts (customizable in /shortcuts)",
+            "- All 27 chat, word-navigation, and session shortcuts are customizable in F3 3:SETTINGS -> 3:SHORTCUTS (/shortcuts).",
+            "- Bottom session bar below INPUT (#1: title · [Alt +] · [Alt -]): switch/create Alt+1..Alt+9, new Alt+= (/new), close Alt+- (/close), adjacent Alt+[ / Alt+], or click #N; tab color reflects state (cyan: streaming, green: shell, yellow: needs reply, red: error).",
+            "- Ctrl+Delete — clear input line; Shift+Enter (fallback Alt+Enter or Ctrl+J) — insert newline.",
+            "- Ctrl+W — delete word left; Ctrl+V (EN) / Ctrl+М (RU) — paste [IMAGE_N]/[PASTE_N]; Ctrl+E — toggle chips.",
+            "- Ctrl+Y — copy; Ctrl+L — clear chat; Esc — stop stream / clear selection.",
+            "",
+            "## Attachments, Code Pastes & Chat Selection",
+            "- Image & large paste handling: Ctrl+V works on both EN and RU (Ctrl+М) layouts;",
+            "  if your IDE terminal intercepts Ctrl+V, use Alt+V, `/paste`, or `/image` for direct image paste.",
+            "  Images collapse into `[IMAGE_1]`, large pastes (>= 5 lines) into `[PASTE_1]`; click the badge (or Ctrl+E) to expand/collapse.",
+            "- Multi-page selection & copy: hold LMB in chat + scroll wheel to select across hundreds of lines",
+            "  without losing anchor, and auto-copy on release (Ctrl+Y, y, and `/copy` also work).",
+            "",
+            "## 3-Tier Context Compaction & SQLite FTS5",
+            "- Session database is stored locally at `.project-context/local/m-agi.db`.",
+            "- `/compact` runs Tier-1 masking and Tier-3 history summarization.",
+            "- `/recall <query>` searches past decisions via SQLite FTS5 full-text index.",
+        ],
+    ),
+    (
+        "7. Evolution (5:EVOLVE)",
+        &[
+            "## Evolution Folders & [!] Indicator",
+            "- 5:EVOLVE is organized into 3 folders (open with [Enter] / [→], exit with [Esc] / [←] or tab switch):",
+            "  1) Accepted — green rows (applied edits merged into skills and project)",
+            "  2) Reversed — red rows (rolled back and rejected edits)",
+            "  3) Awaiting — gray rows (pending decision: neither applied nor rolled back)",
+            "- [Space] toggle (or `/evolve on | off`) switches EVOLUTION: ON / OFF;",
+            "  [n] or [g] synthesizes a new fix (anti-cheat core remains protected).",
+            "- The [F5 5:EVOLVE !] badge lights up when Awaiting has candidates or failure signals accumulate.",
+            "",
+            "## Inspection, Apply (Enter) & Rollback (R)",
+            "- The left pane shows concise fix titles (1–5 words), and the right card explains:",
+            "  • Why the change is needed",
+            "  • Which skills are affected",
+            "  • Example: before and after",
+            "- [Enter] on a selected fix opens `Apply evolved fix? [YES] [NO]`: confirming animates to DONE,",
+            "  turns the row green (Accepted), and merges into project/skills.",
+            "- [R] opens `Reverse evolved fix? [YES] [NO]`: after DONE animation the row turns red (Reversed)",
+            "  and rolls back the changes.",
+            "- Recolored rows stay in place while browsing the open folder and move to their new folder",
+            "  when you exit the folder ([Esc] / [←] / switch tab).",
+        ],
+    ),
+];
+
+const CHAPTERS_RU: &[(&str, &[&str])] = &[
     (
         "1. Экраны и навигация",
         &[
@@ -176,12 +344,19 @@ const CHAPTERS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Returns the total number of chapters in the built-in Russian manual.
-pub fn guide_chapter_count() -> usize {
-    CHAPTERS.len()
+fn active_chapters() -> &'static [(&'static str, &'static [&'static str])] {
+    match crate::i18n::active_lang() {
+        crate::i18n::UiLang::En => CHAPTERS_EN,
+        crate::i18n::UiLang::Ru => CHAPTERS_RU,
+    }
 }
 
-/// Renders the 2-pane Russian manual (`32 %` chapter selector + `68 %` scrollable body).
+/// Returns the total number of chapters in the built-in manual.
+pub fn guide_chapter_count() -> usize {
+    active_chapters().len()
+}
+
+/// Renders the 2-pane manual (`32 %` chapter selector + `68 %` scrollable body).
 pub fn draw_guide(frame: &mut Frame, area: Rect, chapter_idx: usize, scroll: u16) {
     let ThemePalette {
         amber,
@@ -192,9 +367,10 @@ pub fn draw_guide(frame: &mut Frame, area: Rect, chapter_idx: usize, scroll: u16
     } = theme::palette();
     let cols =
         Layout::horizontal([Constraint::Percentage(32), Constraint::Percentage(68)]).split(area);
-    let idx = chapter_idx.min(CHAPTERS.len().saturating_sub(1));
+    let chapters = active_chapters();
+    let idx = chapter_idx.min(chapters.len().saturating_sub(1));
 
-    let items: Vec<ListItem<'static>> = CHAPTERS
+    let items: Vec<ListItem<'static>> = chapters
         .iter()
         .enumerate()
         .map(|(i, (title, _))| {
@@ -211,7 +387,10 @@ pub fn draw_guide(frame: &mut Frame, area: Rect, chapter_idx: usize, scroll: u16
     let mut list_state = ListState::default().with_selected(Some(idx));
     let left_split = Layout::vertical([Constraint::Min(5), Constraint::Length(2)]).split(cols[0]);
     let chapters_list = List::new(items)
-        .block(theme::thick_block(" 4:GUIDE // ГЛАВЫ ", amber))
+        .block(theme::thick_block(
+            crate::i18n::tr(" 4:GUIDE // CHAPTERS ", " 4:GUIDE // ГЛАВЫ "),
+            amber,
+        ))
         .highlight_style(
             Style::default()
                 .fg(dark_bg)
@@ -221,20 +400,23 @@ pub fn draw_guide(frame: &mut Frame, area: Rect, chapter_idx: usize, scroll: u16
     frame.render_stateful_widget(chapters_list, left_split[0], &mut list_state);
     frame.render_widget(
         Paragraph::new(Line::styled(
-            "[↑/↓] Глава  [PgUp/PgDn] Текст",
+            crate::i18n::tr(
+                "[↑/↓] Chapter  [PgUp/PgDn] Scroll",
+                "[↑/↓] Глава  [PgUp/PgDn] Текст",
+            ),
             Style::default().fg(gold),
         )),
         left_split[1],
     );
 
-    let (title, raw_lines) = CHAPTERS[idx];
+    let (title, raw_lines) = chapters[idx];
     let body_lines: Vec<Line<'static>> = raw_lines
         .iter()
         .map(|&line| format_guide_line(line))
         .collect();
     let body = Paragraph::new(body_lines)
         .block(theme::thick_block(
-            format!(" РУКОВОДСТВО // {title} "),
+            format!(" {} // {title} ", crate::i18n::tr("MANUAL", "РУКОВОДСТВО")),
             cyan,
         ))
         .wrap(Wrap { trim: false })

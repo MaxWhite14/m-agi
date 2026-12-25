@@ -1251,23 +1251,38 @@ fn recommended_scaffold_for_stack(stack: &[String]) -> (&'static str, &'static s
     match primary {
         "Rust" => (
             "Cargo.toml\nsrc/\n  main.rs / lib.rs",
-            "Cargo.toml\ncrates/ или src/\n  core/          # общий домен и хранилище\n  features/\n    <feature>/   # вертикальный срез: api, logic, tests",
+            crate::i18n::tr(
+                "Cargo.toml\ncrates/ or src/\n  core/          # shared domain and storage\n  features/\n    <feature>/   # vertical slice: api, logic, tests",
+                "Cargo.toml\ncrates/ или src/\n  core/          # общий домен и хранилище\n  features/\n    <feature>/   # вертикальный срез: api, logic, tests",
+            ),
         ),
         "Python" => (
             "pyproject.toml\napp.py",
-            "pyproject.toml\nsrc/<pkg>/\n  core/          # конфиг, БД, общие примитивы\n  features/\n    <feature>/   # router, service, schema, test_*.py",
+            crate::i18n::tr(
+                "pyproject.toml\nsrc/<pkg>/\n  core/          # config, DB, shared primitives\n  features/\n    <feature>/   # router, service, schema, test_*.py",
+                "pyproject.toml\nsrc/<pkg>/\n  core/          # конфиг, БД, общие примитивы\n  features/\n    <feature>/   # router, service, schema, test_*.py",
+            ),
         ),
         "TypeScript/JS" => (
             "package.json\nindex.ts",
-            "package.json\nsrc/\n  shared/        # UI-кит, http-клиент, конфиг\n  features/\n    <feature>/   # компоненты, хуки, api, тесты",
+            crate::i18n::tr(
+                "package.json\nsrc/\n  shared/        # UI kit, http client, config\n  features/\n    <feature>/   # components, hooks, api, tests",
+                "package.json\nsrc/\n  shared/        # UI-кит, http-клиент, конфиг\n  features/\n    <feature>/   # компоненты, хуки, api, тесты",
+            ),
         ),
         "Go" => (
             "go.mod\nmain.go",
-            "go.mod\ncmd/app/main.go\ninternal/\n  platform/      # конфиг, БД, транспорт\n  features/\n    <feature>/   # handler, service, repo, *_test.go",
+            crate::i18n::tr(
+                "go.mod\ncmd/app/main.go\ninternal/\n  platform/      # config, DB, transport\n  features/\n    <feature>/   # handler, service, repo, *_test.go",
+                "go.mod\ncmd/app/main.go\ninternal/\n  platform/      # конфиг, БД, транспорт\n  features/\n    <feature>/   # handler, service, repo, *_test.go",
+            ),
         ),
         _ => (
             "README.md\nsrc/",
-            "src/\n  core/          # базовые типы, конфиг, инфраструктура\n  features/\n    <feature>/   # логика, адаптеры и тесты одной фичи",
+            crate::i18n::tr(
+                "src/\n  core/          # base types, config, infrastructure\n  features/\n    <feature>/   # logic, adapters, and tests for one feature",
+                "src/\n  core/          # базовые типы, конфиг, инфраструктура\n  features/\n    <feature>/   # логика, адаптеры и тесты одной фичи",
+            ),
         ),
     }
 }
@@ -1330,7 +1345,7 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
     let mut proposals = Vec::new();
     if project_kind == ProjectKind::New {
         let stack_label = if detected_stack.is_empty() {
-            "базовый стек".to_string()
+            crate::i18n::tr("base stack", "базовый стек").to_string()
         } else {
             detected_stack.join(", ")
         };
@@ -1339,17 +1354,25 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
         proposals.push(StructureProposal {
             id: "new-project-scaffold".to_string(),
             severity: ProposalSeverity::Info,
-            title: "Рекомендуемый каркас: Hybrid Vertical Slice + Shared Core".to_string(),
-            reason: format!(
-                "В проекте пока {} исх. файл(ов) ({stack_label}). На старте выгоднее заложить гибридную структуру Vertical Slice + Shared Core, чтобы фичи росли изолированно.",
-                source_files.len()
-            ),
+            title: crate::i18n::tr(
+                "Recommended scaffold: Hybrid Vertical Slice + Shared Core",
+                "Рекомендуемый каркас: Hybrid Vertical Slice + Shared Core",
+            )
+            .to_string(),
+            reason: crate::i18n::tr(
+                "The project currently has {count} source file(s) ({stack}). Starting with Hybrid Vertical Slice + Shared Core keeps features isolated as they grow.",
+                "В проекте пока {count} исх. файл(ов) ({stack}). На старте выгоднее заложить гибридную структуру Vertical Slice + Shared Core, чтобы фичи росли изолированно.",
+            )
+            .replace("{count}", &source_files.len().to_string())
+            .replace("{stack}", &stack_label),
             affected_files,
             before_layout: before_layout.to_string(),
             after_layout: after_layout.to_string(),
-            chat_prompt: format!(
-                "Используй скилл project-structure и спроектируй каркас нового проекта ({stack_label}) по схеме Hybrid Vertical Slice + Shared Core."
-            ),
+            chat_prompt: crate::i18n::tr(
+                "Use the project-structure skill to design a Hybrid Vertical Slice + Shared Core scaffold for this new project ({stack}).",
+                "Используй скилл project-structure и спроектируй каркас нового проекта ({stack}) по схеме Hybrid Vertical Slice + Shared Core.",
+            )
+            .replace("{stack}", &stack_label),
         });
         return StructureAudit {
             project_kind,
@@ -1382,14 +1405,31 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
         proposals.push(StructureProposal {
             id: "god-files".to_string(),
             severity,
-            title: format!("Крупные God-файлы ({} шт., макс. {} строк)", god_files.len(), max_lines),
-            reason: "Файлы свыше 500 строк смешивают несколько зон ответственности, замедляют ревью и раздувают контекст LLM.".to_string(),
+            title: crate::i18n::tr(
+                "Large God-files ({count} files, max {max} lines)",
+                "Крупные God-файлы ({count} шт., макс. {max} строк)",
+            )
+            .replace("{count}", &god_files.len().to_string())
+            .replace("{max}", &max_lines.to_string()),
+            reason: crate::i18n::tr(
+                "Files over 500 lines mix multiple responsibilities, slow down reviews, and bloat LLM context.",
+                "Файлы свыше 500 строк смешивают несколько зон ответственности, замедляют ревью и раздувают контекст LLM.",
+            )
+            .to_string(),
             affected_files,
-            before_layout: format!("{top_path} ({max_lines} строк)"),
-            after_layout: format!("{stem}/\n  mod.rs / __init__.py  # публичный фасад\n  model.rs / types      # модели и состояние\n  service.rs / ops      # основная логика"),
-            chat_prompt: format!(
-                "Разбей крупный файл {top_path} на связные подмодули без изменения публичного API и прогони тесты."
-            ),
+            before_layout: crate::i18n::tr("{path} ({max} lines)", "{path} ({max} строк)")
+                .replace("{path}", top_path)
+                .replace("{max}", &max_lines.to_string()),
+            after_layout: crate::i18n::tr(
+                "{stem}/\n  mod.rs / __init__.py  # public facade\n  model.rs / types      # models and state\n  service.rs / ops      # core logic",
+                "{stem}/\n  mod.rs / __init__.py  # публичный фасад\n  model.rs / types      # модели и состояние\n  service.rs / ops      # основная логика",
+            )
+            .replace("{stem}", stem),
+            chat_prompt: crate::i18n::tr(
+                "Split large file {path} into cohesive submodules without changing its public API and run tests.",
+                "Разбей крупный файл {path} на связные подмодули без изменения публичного API и прогони тесты.",
+            )
+            .replace("{path}", top_path),
         });
     }
 
@@ -1409,12 +1449,28 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
         proposals.push(StructureProposal {
             id: "root-clutter".to_string(),
             severity: ProposalSeverity::Medium,
-            title: format!("Перегруженный корень репозитория ({} исх. файлов)", root_sources.len()),
-            reason: "В корне лежит слишком много разрозненных исходников — это усложняет навигацию и границы модулей.".to_string(),
+            title: crate::i18n::tr(
+                "Cluttered repository root ({count} source files)",
+                "Перегруженный корень репозитория ({count} исх. файлов)",
+            )
+            .replace("{count}", &root_sources.len().to_string()),
+            reason: crate::i18n::tr(
+                "Too many loose source files in the root complicate navigation and module boundaries.",
+                "В корне лежит слишком много разрозненных исходников — это усложняет навигацию и границы модулей.",
+            )
+            .to_string(),
             affected_files: root_sources,
             before_layout: sample,
-            after_layout: "src/\n  core/      # общие модули\n  features/  # функциональные срезы".to_string(),
-            chat_prompt: "Сгруппируй исходники из корня репозитория в src/ или feature-модули с обновлением импортов.".to_string(),
+            after_layout: crate::i18n::tr(
+                "src/\n  core/      # shared modules\n  features/  # feature slices",
+                "src/\n  core/      # общие модули\n  features/  # функциональные срезы",
+            )
+            .to_string(),
+            chat_prompt: crate::i18n::tr(
+                "Group loose source files from the repository root into src/ or feature modules and update imports.",
+                "Сгруппируй исходники из корня репозитория в src/ или feature-модули с обновлением импортов.",
+            )
+            .to_string(),
         });
     }
 
@@ -1454,12 +1510,32 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
         proposals.push(StructureProposal {
             id: "dumping-grounds".to_string(),
             severity: ProposalSeverity::Medium,
-            title: format!("Свалки утилит (utils/helpers/misc, {} файлов)", dump_affected.len()),
-            reason: "Каталоги utils/helpers/misc и раздутые utils.* накапливают несвязанный код и создают скрытую связанность.".to_string(),
+            title: crate::i18n::tr(
+                "Utility dumping grounds (utils/helpers/misc, {count} files)",
+                "Свалки утилит (utils/helpers/misc, {count} файлов)",
+            )
+            .replace("{count}", &dump_affected.len().to_string()),
+            reason: crate::i18n::tr(
+                "utils/helpers/misc directories and bloated utils.* files accumulate unrelated code and create hidden coupling.",
+                "Каталоги utils/helpers/misc и раздутые utils.* накапливают несвязанный код и создают скрытую связанность.",
+            )
+            .to_string(),
             affected_files: dump_affected.clone(),
-            before_layout: "utils/ или helpers.* (разрозненные хелперы)".to_string(),
-            after_layout: "features/<domain>/helpers  # рядом с владеющей фичей".to_string(),
-            chat_prompt: "Перенеси доменные хелперы из utils/helpers внутрь владеющих фич и оставь только по-настоящему общие примитивы.".to_string(),
+            before_layout: crate::i18n::tr(
+                "utils/ or helpers.* (scattered helpers)",
+                "utils/ или helpers.* (разрозненные хелперы)",
+            )
+            .to_string(),
+            after_layout: crate::i18n::tr(
+                "features/<domain>/helpers  # colocated with owning feature",
+                "features/<domain>/helpers  # рядом с владеющей фичей",
+            )
+            .to_string(),
+            chat_prompt: crate::i18n::tr(
+                "Move domain helpers out of utils/helpers into their owning features and keep only truly shared primitives.",
+                "Перенеси доменные хелперы из utils/helpers внутрь владеющих фич и оставь только по-настоящему общие примитивы.",
+            )
+            .to_string(),
         });
     }
 
@@ -1479,12 +1555,24 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
         proposals.push(StructureProposal {
             id: "horizontal-layer-scatter".to_string(),
             severity: ProposalSeverity::Medium,
-            title: format!("Горизонтальное расслоение ({})", layers.join(", ")),
-            reason: "Изменение одной бизнес-фичи требует правки файлов сразу в 3+ технических слоях.".to_string(),
+            title: crate::i18n::tr(
+                "Horizontal layer scatter ({layers})",
+                "Горизонтальное расслоение ({layers})",
+            )
+            .replace("{layers}", &layers.join(", ")),
+            reason: crate::i18n::tr(
+                "Changing a single business feature requires editing files across 3+ technical layers.",
+                "Изменение одной бизнес-фичи требует правки файлов сразу в 3+ технических слоях.",
+            )
+            .to_string(),
             affected_files,
             before_layout: layers.iter().map(|l| format!("{l}/")).collect::<Vec<_>>().join("\n"),
             after_layout: "features/<domain>/\n  handler + service + model + tests".to_string(),
-            chat_prompt: "Переведи новые фичи на инкрементальный Vertical Slice (features/<domain>/) без ломки существующих слоёв.".to_string(),
+            chat_prompt: crate::i18n::tr(
+                "Migrate new features to an incremental Vertical Slice (features/<domain>/) without breaking existing layers.",
+                "Переведи новые фичи на инкрементальный Vertical Slice (features/<domain>/) без ломки существующих слоёв.",
+            )
+            .to_string(),
         });
     }
 
@@ -1493,12 +1581,25 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
         proposals.push(StructureProposal {
             id: "missing-code-map".to_string(),
             severity: ProposalSeverity::Info,
-            title: "Отсутствует карта кода .project-context/code-map.md".to_string(),
-            reason: "Живая карта кода ускоряет поиск границ модулей и ключевых символов без повторного сканирования.".to_string(),
+            title: crate::i18n::tr(
+                "Missing code map .project-context/code-map.md",
+                "Отсутствует карта кода .project-context/code-map.md",
+            )
+            .to_string(),
+            reason: crate::i18n::tr(
+                "A live code map speeds up finding module boundaries and key symbols without rescanning.",
+                "Живая карта кода ускоряет поиск границ модулей и ключевых символов без повторного сканирования.",
+            )
+            .to_string(),
             affected_files: vec![".project-context/code-map.md".to_string()],
-            before_layout: "(карта кода отсутствует)".to_string(),
+            before_layout: crate::i18n::tr("(code map missing)", "(карта кода отсутствует)")
+                .to_string(),
             after_layout: ".project-context/code-map.md".to_string(),
-            chat_prompt: "Сгенерируй актуальную карту кода через [g] или write_code_map_md.".to_string(),
+            chat_prompt: crate::i18n::tr(
+                "Generate an up-to-date code map via [g] or write_code_map_md.",
+                "Сгенерируй актуальную карту кода через [g] или write_code_map_md.",
+            )
+            .to_string(),
         });
     }
 
@@ -1507,8 +1608,13 @@ pub fn analyze_structure(workspace: &Path, files: &[IndexedFile]) -> StructureAu
         proposals.push(StructureProposal {
             id: "structure-clean".to_string(),
             severity: ProposalSeverity::Info,
-            title: "Структура проекта чистая".to_string(),
-            reason: "Критичных God-файлов, свалок утилит и лишней фрагментации не обнаружено; рефакторинг не требуется.".to_string(),
+            title: crate::i18n::tr("Project structure is clean", "Структура проекта чистая")
+                .to_string(),
+            reason: crate::i18n::tr(
+                "No critical God-files, utility dumping grounds, or excessive fragmentation found; refactoring is not needed.",
+                "Критичных God-файлов, свалок утилит и лишней фрагментации не обнаружено; рефакторинг не требуется.",
+            )
+            .to_string(),
             affected_files: Vec::new(),
             before_layout: String::new(),
             after_layout: String::new(),

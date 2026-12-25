@@ -10,6 +10,8 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+use crate::i18n::tr;
+
 use super::markdown::sanitize_terminal_text;
 
 /// Maximum visual lines streamed into the chat card before summarizing middle/tail.
@@ -98,16 +100,19 @@ pub fn render_shell_card_markdown(
     if !lines.is_empty() || status_footer.is_none() {
         out.push_str("\n```text\n");
         if lines.is_empty() {
-            out.push_str("(выполняется...)");
+            out.push_str(tr("(running...)", "(выполняется...)"));
         } else {
             out.push_str(&lines.join("\n"));
         }
         if overflow_count > 0 {
-            out.push_str(&format!("\n… (+{overflow_count} строк скрыто)"));
+            out.push_str(&format!(
+                "\n… (+{overflow_count} {})",
+                tr("lines hidden", "строк скрыто")
+            ));
         }
         out.push_str("\n```");
     } else {
-        out.push_str("\n*(пустой вывод)*");
+        out.push_str(tr("\n*(empty output)*", "\n*(пустой вывод)*"));
     }
 
     if let Some(footer) = status_footer {
@@ -296,7 +301,7 @@ mod tests {
     #[test]
     fn render_shell_card_markdown_formats_running_finished_and_empty_states() {
         let running = render_shell_card_markdown("echo `hi`\npwd", &[], 0, None);
-        assert!(running.starts_with("`$ echo 'hi' ↵ pwd`\n```text\n(выполняется...)\n```"));
+        assert!(running.starts_with("`$ echo 'hi' ↵ pwd`\n```text\n(running...)\n```"));
 
         let finished = render_shell_card_markdown(
             "ls",
@@ -305,10 +310,10 @@ mod tests {
             Some("✓ exit 0 · 12 ms"),
         );
         assert!(finished
-            .contains("```text\nsrc\nCargo.toml\n… (+5 строк скрыто)\n```\n✓ exit 0 · 12 ms",));
+            .contains("```text\nsrc\nCargo.toml\n… (+5 lines hidden)\n```\n✓ exit 0 · 12 ms"));
 
         let empty = render_shell_card_markdown("true", &[], 0, Some("✓ exit 0 · 2 ms"));
-        assert_eq!(empty, "`$ true`\n*(пустой вывод)*\n✓ exit 0 · 2 ms");
+        assert_eq!(empty, "`$ true`\n*(empty output)*\n✓ exit 0 · 2 ms");
     }
 
     #[test]

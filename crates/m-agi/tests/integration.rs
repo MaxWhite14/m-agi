@@ -240,11 +240,11 @@ fn headless_ratatui_renders_all_four_screens_and_apply_modal() {
     ui.apply_modal = None;
     ui.screen = ActiveScreen::Settings;
     ui.settings_tab = SettingsTab::Models;
-    assert_hud(&ui, &["4:MODELS", "РОЛИ ОРКЕСТРАЦИИ", "┗━"]);
+    assert_hud(&ui, &["4:MODELS", "ORCHESTRATION ROLES", "┗━"]);
     ui.models_assign_role = Some(OrchestrationRole::Head);
     assert_hud(
         &ui,
-        &["ВЫБОР МОДЕЛИ ДЛЯ HEAD // FOLDERS", "SUBSCRIPTIONS", "┗━"],
+        &["SELECT MODEL FOR HEAD // FOLDERS", "SUBSCRIPTIONS", "┗━"],
     );
 }
 
@@ -313,9 +313,9 @@ fn harness_three_level_models_slash_popup_thinking_and_guide_render() {
     };
     assert_hud(&ui, &["Gemini Carbon (High)"]);
 
-    // 4:GUIDE Russian manual chapters
+    // 4:GUIDE English manual chapters
     ui.screen = ActiveScreen::Guide;
-    assert_hud(&ui, &["Экраны и навигация", "Установка без UI"]);
+    assert_hud(&ui, &["Screens & Navigation", "Headless Install (CLI)"]);
 }
 
 #[test]
@@ -483,9 +483,9 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
             && !chat_bang.contains("! NEXT-GEN -> F5")
             && chat_bang.contains("Model: agy · pro")
             && chat_bang.contains("CHAT // agy · pro")
-            && chat_bang.contains("Скрыто:")
-            && chat_bang.contains("Кэш:")
-            && chat_bang.contains("Сжато:")
+            && chat_bang.contains("Masked:")
+            && chat_bang.contains("Cache:")
+            && chat_bang.contains("Compact:")
             && chat_bang.contains("Tokens:")
             && chat_bang.contains("Auto-compact:")
             && !chat_bang.contains("Commands:")
@@ -545,10 +545,10 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
     for needle in [
         "Awaiting",
         "Async Stream Guard",
-        "Почему надо сделать изменение",
+        "Why this change is needed",
         "Prevent deadlocks",
-        "В каких скиллах",
-        "Пример: как было до и как станет после",
+        "Affected skills",
+        "Example: before vs after",
     ] {
         assert!(
             brief_snap.contains(needle),
@@ -556,7 +556,7 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
         );
     }
     assert!(
-        !brief_snap.contains("0 токенов"),
+        !brief_snap.contains("0 tokens") && !brief_snap.contains("0 токенов"),
         "token metric leaked into 5:EVOLVE brief:\n{brief_snap}"
     );
     ui.exit_evolve_folder();
@@ -722,7 +722,7 @@ async fn recursive_evolution_constitutional_gates_and_generation_controls() {
         );
     }
     assert!(
-        !snap_on.contains("0 токенов"),
+        !snap_on.contains("0 tokens") && !snap_on.contains("0 токенов"),
         "token metric leaked into 5:EVOLVE root:\n{snap_on}"
     );
 
@@ -856,7 +856,7 @@ fn harness_core_settings_show_apply_and_chat_steps_subagents_render() {
         "APPLY TO PROJECT",
         "Target CLI: claude",
         "Packs: golang",
-        "КУДА БУДЕТ УСТАНОВЛЕН ХАРНЕСС",
+        "HARNESS INSTALL TARGET",
     ] {
         assert!(
             show_snap.contains(needle),
@@ -1027,7 +1027,7 @@ fn slash_settings_and_themes_live_preview_recoloring_and_persistence() {
     assert!(ui.theme_picker.is_some());
     let modal_snap = render_snapshot(&ui, 116, 28).expect("render theme modal");
     for needle in [
-        "THEMES // ВЫБОР ЦВЕТОВОЙ ТЕМЫ",
+        "THEMES // SELECT COLOR THEME",
         "nerv",
         "unit-01",
         "matrix",
@@ -1189,7 +1189,7 @@ fn idle_timeout_ctx_clamped_scroll_collapsible_chips_selection_and_turn_isolatio
     ui.chat_follow_tail = true;
     let collapsed_snap = render_snapshot(&ui, 110, 24).expect("render collapsed chips");
     assert!(
-        collapsed_snap.contains("[PASTE_1]") && collapsed_snap.contains("развернуть"),
+        collapsed_snap.contains("[PASTE_1]") && collapsed_snap.contains("expand"),
         "expected collapsed [PASTE_1] badge in:\n{collapsed_snap}"
     );
     assert!(
@@ -1385,8 +1385,8 @@ fn f3_settings_shortcuts_recorder_multiline_shift_enter_and_f7_isolation() {
         "3:SHORTCUTS",
         "Ctrl+Delete",
         "Shift+Enter",
-        "Стереть всю строку ввода",
-        "Перенос строки",
+        "Clear input line",
+        "Insert newline",
     ] {
         assert!(
             shortcuts_snap.contains(needle),
@@ -1430,7 +1430,7 @@ fn f3_settings_shortcuts_recorder_multiline_shift_enter_and_f7_isolation() {
         assert_eq!(rec.recorded_buttons(), 3);
         let notice = rec.notice.as_deref().expect("limit notice");
         assert!(
-            notice.contains("Лимит 3 кнопки"),
+            notice.contains("3-button limit"),
             "unexpected limit notice: {notice}"
         );
     }
@@ -2481,8 +2481,8 @@ async fn bang_shell_green_mode_blinking_caret_navigation_and_alt_multisessions()
         .expect("q_snap session bar row");
     let q_bar_line = q_snap.lines().nth(q_bar_y).expect("q_bar_line");
     assert!(
-        !q_bar_line.contains("! ВОПРОС"),
-        "unexpected ! ВОПРОС text badge on bar:\n{q_bar_line}"
+        !q_bar_line.contains("! QUESTION") && !q_bar_line.contains("! ВОПРОС"),
+        "unexpected ! QUESTION / ! ВОПРОС text badge on bar:\n{q_bar_line}"
     );
     {
         use m_agi::tui::draw_ui;
@@ -2579,8 +2579,11 @@ async fn bang_shell_green_mode_blinking_caret_navigation_and_alt_multisessions()
         .expect("attn_snap session bar row");
     let attn_bar_line = attn_snap.lines().nth(attn_bar_y).expect("attn_bar_line");
     assert!(
-        !attn_bar_line.contains("! ОШИБКА") && !attn_bar_line.contains("! ОТВЕТ"),
-        "unexpected ! ОШИБКА / ! ОТВЕТ text badges on bar:\n{attn_bar_line}"
+        !attn_bar_line.contains("! ERROR")
+            && !attn_bar_line.contains("! REPLY")
+            && !attn_bar_line.contains("! ОШИБКА")
+            && !attn_bar_line.contains("! ОТВЕТ"),
+        "unexpected ! ERROR / ! REPLY text badges on bar:\n{attn_bar_line}"
     );
     {
         use m_agi::tui::draw_ui;
@@ -2708,9 +2711,9 @@ fn bottom_sessions_bar_alt_minus_close_and_all_26_shortcuts_rebind() {
         assert!(
             sess_line
                 .trim_start_matches('┃')
-                .starts_with(" #1: Сессия 1  [Alt +]")
+                .starts_with(" #1: Session 1  [Alt +]")
                 && !sess_line.contains('·'),
-            "expected exact ` #1: Сессия 1 ` pill without status dot on bar row:\n{sess_line}"
+            "expected exact ` #1: Session 1 ` pill without status dot on bar row:\n{sess_line}"
         );
         let plus_x = sess_line[..sess_line.find("[Alt +]").expect("[Alt +] column")]
             .chars()
@@ -2920,10 +2923,10 @@ fn input_border_embeds_telemetry_and_streaming_shows_rotating_contextual_tips() 
     let border_line = snap.lines().nth(border_y).expect("INPUT top border");
     assert!(
         border_line.trim_start_matches('┃').starts_with('┏')
-            && border_line.contains("Скрыто:")
-            && border_line.contains("Кэш:")
+            && border_line.contains("Masked:")
+            && border_line.contains("Cache:")
             && border_line.contains(" tok")
-            && border_line.contains("Сжато:")
+            && border_line.contains("Compact:")
             && border_line.contains("Tokens:")
             && border_line.contains("Auto-compact:")
             && border_line.contains(" %")
@@ -2955,7 +2958,7 @@ fn input_border_embeds_telemetry_and_streaming_shows_rotating_contextual_tips() 
         .expect("shell INPUT top border");
     assert!(
         shell_border_line.contains("$ SHELL MODE")
-            && shell_border_line.contains("Скрыто:")
+            && shell_border_line.contains("Masked:")
             && shell_border_line.contains("Model:"),
         "missing $ SHELL MODE or telemetry in shell INPUT border:\n{shell_border_line}\nfull:\n{shell_snap}"
     );
@@ -3224,7 +3227,7 @@ async fn evolve_folders_apply_reverse_modals_colors_and_deferred_move_on_exit() 
         .position(|l| l.contains("3) [Awaiting]"))
         .expect("Awaiting folder row");
     assert!(y_acc < y_rev && y_rev < y_aw);
-    assert!(!root_snap.contains("0 токенов"));
+    assert!(!root_snap.contains("0 tokens") && !root_snap.contains("0 токенов"));
 
     // 4. Press '3' to enter Awaiting, verify truncation, gray color, and right-hand card fields.
     send(&mut ui, &mut bridge, &mut ctx, &mut rt, KeyCode::Char('3'));
@@ -3239,10 +3242,10 @@ async fn evolve_folders_apply_reverse_modals_colors_and_deferred_move_on_exit() 
     let (_, fix2_fg) = render_and_find_title_fg(&ui, "○", fix2_short);
     assert_eq!(fix2_fg, palette().steel);
     for needle in [
-        "Почему надо сделать изменение",
-        "В каких скиллах",
-        "Как было до:",
-        "Как станет после:",
+        "Why this change is needed",
+        "Affected skills",
+        "Before:",
+        "After:",
         "-     10",
         "+     42",
     ] {
@@ -3529,7 +3532,7 @@ fn settings_models_assigns_any_model_to_every_orchestration_role_and_chat_histor
         send(ui, bridge, ctx, rt, key(KeyCode::Enter));
         assert_eq!(ui.models_assign_role, Some(target));
         let picker_snap = render_snapshot(ui, 128, 32).expect("render picker");
-        let expected_hdr = format!("ВЫБОР МОДЕЛИ ДЛЯ {}", target.label());
+        let expected_hdr = format!("SELECT MODEL FOR {}", target.label());
         assert!(
             picker_snap.contains(&expected_hdr),
             "missing {expected_hdr:?} in picker:\n{picker_snap}"
@@ -3771,9 +3774,9 @@ fn apply_modal_lists_conflicts_and_overwrites_with_backup_on_o_or_ru_shcha() {
     for needle in [
         "MAGI // CONFLICT: 1 FILE(S)",
         "BALTHASAR-2 [CONFLICT]",
-        "Эти файлы вы изменили после прошлой установки — кит их не перезаписал:",
+        "You modified these files after the previous install — the kit did not overwrite them:",
         "AGENTS.md",
-        "[Enter/Esc] Оставить как есть · [o] Перезаписать версией кита (бэкап *.m-agi-bak)",
+        "[Enter/Esc] Keep as is · [o] Overwrite with kit version (backup *.m-agi-bak)",
     ] {
         assert!(
             conflict_snap.contains(needle),
@@ -3800,7 +3803,7 @@ fn apply_modal_lists_conflicts_and_overwrites_with_backup_on_o_or_ru_shcha() {
     let resolved_snap = render_snapshot(&ui, 120, 32).expect("render resolved modal");
     for needle in [
         "MAGI // 3/3 ACCEPTED",
-        "Перезаписано: 1 · бэкапы: AGENTS.md.m-agi-bak",
+        "Overwritten: 1 · backups: AGENTS.md.m-agi-bak",
     ] {
         assert!(
             resolved_snap.contains(needle),
@@ -3880,7 +3883,7 @@ fn apply_modal_lists_conflicts_and_overwrites_with_backup_on_o_or_ru_shcha() {
         ..Default::default()
     });
     let many_snap = render_snapshot(&ui, 120, 32).expect("render >8 conflicts modal");
-    for needle in ["MAGI // CONFLICT: 10 FILE(S)", "file_8.md", "… и ещё 2"] {
+    for needle in ["MAGI // CONFLICT: 10 FILE(S)", "file_8.md", "… and 2"] {
         assert!(
             many_snap.contains(needle),
             "missing {needle:?} in >8 conflicts modal:\n{many_snap}"
@@ -4168,7 +4171,7 @@ fn dynamic_image_counter_per_session_model_and_ctrl_o_thinking_toggle() {
     assert!(ui.models_assign_session);
     let picker_snap = render_snapshot(&ui, 136, 30).expect("picker_snap");
     assert!(
-        picker_snap.contains("ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #1"),
+        picker_snap.contains("SELECT MODEL FOR SESSION #1"),
         "missing session picker banner:\n{picker_snap}"
     );
     send(
@@ -4228,7 +4231,7 @@ fn dynamic_image_counter_per_session_model_and_ctrl_o_thinking_toggle() {
     let live_expanded = render_snapshot(&ui, 136, 32).expect("live_expanded");
     assert!(
         live_expanded.contains("💭")
-            && live_expanded.contains("THINKING [Ctrl+O скрыть]")
+            && live_expanded.contains("THINKING [Ctrl+O hide]")
             && live_expanded.contains("Шаг 1: проверяю маршруты")
             && live_expanded.contains("Шаг 2: сверяю типы"),
         "expected expanded live thinking lines:\n{live_expanded}"
@@ -4281,7 +4284,7 @@ fn dynamic_image_counter_per_session_model_and_ctrl_o_thinking_toggle() {
 }
 
 #[test]
-fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
+fn ctrl_d_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use m_agi::tui::controller::handle_key_event;
     use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
@@ -4320,14 +4323,14 @@ fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
     let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
     assert!(ui.exit_confirm.is_none());
 
-    // 1. Ctrl+C opens modal with "no (n)" focused by default, does NOT quit.
+    // 1. Ctrl+D opens modal with "no (n)" focused by default, does NOT quit.
     assert!(!handle_key_event(
         &mut ui,
         &mut bridge,
         &mem,
         &mut ctx,
         &mut rt,
-        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     ));
     assert_eq!(ui.exit_confirm, Some(false));
     let modal_snap = render_snapshot(&ui, 120, 30).expect("modal_snap");
@@ -4349,14 +4352,14 @@ fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
     ));
     assert!(ui.exit_confirm.is_none());
 
-    // 3. Second Ctrl+C -> Esc closes the modal.
+    // 3. Second Ctrl+D -> Esc closes the modal.
     assert!(!handle_key_event(
         &mut ui,
         &mut bridge,
         &mem,
         &mut ctx,
         &mut rt,
-        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     ));
     assert_eq!(ui.exit_confirm, Some(false));
     assert!(!handle_key_event(
@@ -4369,14 +4372,14 @@ fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
     ));
     assert!(ui.exit_confirm.is_none());
 
-    // 4. Third Ctrl+C -> Enter while "no" is focused cancels instead of quitting.
+    // 4. Third Ctrl+D -> Enter while "no" is focused cancels instead of quitting.
     assert!(!handle_key_event(
         &mut ui,
         &mut bridge,
         &mem,
         &mut ctx,
         &mut rt,
-        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     ));
     assert_eq!(ui.exit_confirm, Some(false));
     assert!(!handle_key_event(
@@ -4389,14 +4392,14 @@ fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
     ));
     assert!(ui.exit_confirm.is_none());
 
-    // 5. Russian Ctrl+С opens modal -> Left selects "yes" -> Enter quits (returns true).
+    // 5. Ctrl+D opens modal -> Left selects "yes" -> Enter quits (returns true).
     assert!(!handle_key_event(
         &mut ui,
         &mut bridge,
         &mem,
         &mut ctx,
         &mut rt,
-        KeyEvent::new(KeyCode::Char('с'), KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     ));
     assert_eq!(ui.exit_confirm, Some(false));
     assert!(!handle_key_event(
@@ -4417,7 +4420,7 @@ fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     ));
 
-    // 6. Ctrl+C followed by 'y' quits immediately.
+    // 6. Ctrl+D followed by 'y' quits immediately.
     ui.exit_confirm = None;
     assert!(!handle_key_event(
         &mut ui,
@@ -4425,7 +4428,7 @@ fn ctrl_c_opens_exit_confirm_modal_yes_no_and_ctrl_q_quits_immediately() {
         &mem,
         &mut ctx,
         &mut rt,
-        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     ));
     assert!(handle_key_event(
         &mut ui,
@@ -5359,10 +5362,10 @@ fn hud_shows_real_model_context_window_and_clear_telemetry_labels() {
             && chat_snap.contains("/ 1000000 tok")
             && !chat_snap.contains("/12000")
             && !chat_snap.contains("/ 12000")
-            && chat_snap.contains("Скрыто:")
-            && chat_snap.contains("Кэш:")
-            && chat_snap.contains("Сжато:"),
-        "expected real model context window and Russian telemetry labels in chat HUD:\n{chat_snap}"
+            && chat_snap.contains("Masked:")
+            && chat_snap.contains("Cache:")
+            && chat_snap.contains("Compact:"),
+        "expected real model context window and English telemetry labels in chat HUD:\n{chat_snap}"
     );
 
     ui.screen = ActiveScreen::Settings;
@@ -5483,7 +5486,7 @@ fn inter_session_share_reply_delivery_and_loop_guards() {
     assert!(
         ui.chat_log
             .iter()
-            .any(|(s, b, _)| s.contains("[ОТВЕТ #2 → #1]") || b.contains("[ОТВЕТ #2 → #1]")),
+            .any(|(s, b, _)| s.contains("[REPLY #2 → #1]") || b.contains("[REPLY #2 → #1]")),
         "expected relay header in chat_log: {:?}",
         ui.chat_log
     );
@@ -5498,5 +5501,294 @@ fn inter_session_share_reply_delivery_and_loop_guards() {
         ctx.turns.iter().any(|t| t.content.contains("LGTM от #2")),
         "expected peer reply injected into caller context: {:?}",
         ctx.turns
+    );
+}
+
+#[test]
+fn language_switch_en_ru_has_zero_cyrillic_in_english_mode() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::state::SettingsTab;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    m_agi::i18n::set_active_lang("en");
+
+    struct Cleanup {
+        ws: std::path::PathBuf,
+        prev_cfg: Option<std::ffi::OsString>,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            m_agi::i18n::set_active_lang("en");
+            match self.prev_cfg.take() {
+                Some(v) => std::env::set_var("M_AGI_CONFIG", v),
+                None => std::env::remove_var("M_AGI_CONFIG"),
+            }
+            let _ = fs::remove_dir_all(&self.ws);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_lang_switch_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let prev_cfg = std::env::var_os("M_AGI_CONFIG");
+    std::env::set_var("M_AGI_CONFIG", ws.join("providers.toml"));
+    let _cleanup = Cleanup {
+        ws: ws.clone(),
+        prev_cfg,
+    };
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-lang", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = "en".into();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let has_cyrillic = |s: &str| s.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c));
+    let assert_no_cyrillic = |label: &str, snap: &str| {
+        assert!(
+            !has_cyrillic(snap),
+            "unexpected Cyrillic in {label} English snapshot:\n{snap}"
+        );
+    };
+
+    let chat_en = render_snapshot(&ui, 136, 30).expect("render Chat EN");
+    assert_no_cyrillic("Chat", &chat_en);
+
+    ui.screen = ActiveScreen::Settings;
+    for (label, tab) in [
+        ("Settings::Core", SettingsTab::Core),
+        ("Settings::Ctx", SettingsTab::Ctx),
+        ("Settings::Shortcuts", SettingsTab::Shortcuts),
+        ("Settings::Models", SettingsTab::Models),
+        ("Settings::Map", SettingsTab::Map),
+    ] {
+        ui.settings_tab = tab;
+        let snap = render_snapshot(&ui, 136, 30).expect(label);
+        assert_no_cyrillic(label, &snap);
+    }
+
+    ui.screen = ActiveScreen::Guide;
+    let guide_en = render_snapshot(&ui, 136, 30).expect("render Guide EN");
+    assert_no_cyrillic("Guide", &guide_en);
+
+    ui.screen = ActiveScreen::Evolve;
+    let evolve_en = render_snapshot(&ui, 136, 30).expect("render Evolve EN");
+    assert_no_cyrillic("Evolve", &evolve_en);
+
+    ui.screen = ActiveScreen::ExpHarness;
+    let harness_en = render_snapshot(&ui, 136, 30).expect("render ExpHarness EN");
+    assert_no_cyrillic("ExpHarness", &harness_en);
+
+    ui.screen = ActiveScreen::Chat;
+    ui.input_buffer = "/lang ru".into();
+    ui.set_input_cursor(ui.input_buffer.len());
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.config.language, "ru");
+
+    let chat_ru = render_snapshot(&ui, 136, 30).expect("render Chat RU");
+    for needle in [
+        "Скрыто:",
+        "Кэш:",
+        "Сжато:",
+        "Токены:",
+        "Автосжатие:",
+        "Модель:",
+    ] {
+        assert!(
+            chat_ru.contains(needle),
+            "missing {needle:?} in Russian Chat snapshot:\n{chat_ru}"
+        );
+    }
+
+    ui.screen = ActiveScreen::Guide;
+    let guide_ru = render_snapshot(&ui, 136, 30).expect("render Guide RU");
+    assert!(
+        has_cyrillic(&guide_ru),
+        "expected Cyrillic text in Russian Guide snapshot:\n{guide_ru}"
+    );
+
+    ui.screen = ActiveScreen::Chat;
+    ui.input_buffer = "/lang en".into();
+    ui.set_input_cursor(ui.input_buffer.len());
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert_eq!(ui.config.language, "en");
+    ui.chat_log.clear();
+
+    let chat_back_en = render_snapshot(&ui, 136, 30).expect("render Chat back to EN");
+    for needle in ["Masked:", "Cache:", "Compact:"] {
+        assert!(
+            chat_back_en.contains(needle),
+            "missing {needle:?} after /lang en:\n{chat_back_en}"
+        );
+    }
+    assert_no_cyrillic("Chat after /lang en", &chat_back_en);
+}
+
+#[test]
+fn ctrl_c_copies_selection_ctrl_d_opens_exit_and_agy_thinking_tokens_render() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::theme::{GOLD, NEON_GREEN};
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use m_agi::StreamEvent;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    struct Cleanup {
+        ws: std::path::PathBuf,
+        prev_cfg: Option<std::ffi::OsString>,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            match self.prev_cfg.take() {
+                Some(v) => std::env::set_var("M_AGI_CONFIG", v),
+                None => std::env::remove_var("M_AGI_CONFIG"),
+            }
+            let _ = fs::remove_dir_all(&self.ws);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_ctrl_c_d_think_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let prev_cfg = std::env::var_os("M_AGI_CONFIG");
+    std::env::set_var("M_AGI_CONFIG", ws.join("providers.toml"));
+    let _cleanup = Cleanup {
+        ws: ws.clone(),
+        prev_cfg,
+    };
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-ctrl-cd-think", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 1,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let cfg = AppConfig::default_with_presets();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    ui.chat_log
+        .push(("agy".into(), "copied line from chat".into(), NEON_GREEN));
+    render_snapshot(&ui, 120, 28).expect("populate chat_layout for selection");
+    let last_row = ui.chat_layout.borrow().rows.len().saturating_sub(1);
+    ui.chat_sel_anchor = Some((0, 0));
+    ui.chat_sel_head = Some((last_row, 21));
+    assert!(ui.selected_chat_text().is_some());
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+    ));
+    assert!(ui.exit_confirm.is_none());
+    assert!(ui.chat_sel_anchor.is_none());
+    assert!(ui.chat_sel_head.is_none());
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+    ));
+    assert_eq!(ui.exit_confirm, Some(false));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    ));
+    assert!(ui.exit_confirm.is_none());
+
+    ui.chat_log.clear();
+    ui.chat_thoughts.clear();
+    ui.chat_log.push(("USER".into(), "23*17".into(), GOLD));
+    ui.chat_log.push(("agy".into(), String::new(), NEON_GREEN));
+    ui.streaming = true;
+    rt.turn_seq = 1;
+    rt.accum = TurnAccum {
+        chat_log_idx: Some(1),
+        ..Default::default()
+    };
+
+    for ev in [
+        StreamEvent::ThinkingTokens(104),
+        StreamEvent::TextDelta("391".into()),
+        StreamEvent::Done,
+    ] {
+        handle_bg_event(
+            &mut ui,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            RuntimeBgEvent::ChatStream(1, ev),
+        );
+    }
+    assert!(!ui.streaming);
+
+    ui.show_thinking = true;
+    let chat_snap = render_snapshot(&ui, 120, 28).expect("render ThinkingTokens snapshot");
+    assert!(
+        chat_snap.contains("104 thinking tok") && chat_snap.contains("391"),
+        "expected '104 thinking tok' and '391' in 1:CHAT snapshot:\n{chat_snap}"
     );
 }

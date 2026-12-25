@@ -46,9 +46,15 @@ pub fn toggle_evolution(model: &mut UiModel, memory: &MemoryStore, force: Option
         Ok(()) => {
             model.evolve_enabled = next;
             let txt = if next {
-                "Самосовершенствование ВКЛЮЧЕНО (EVOLUTION: ON)"
+                crate::i18n::tr(
+                    "Self-evolution ENABLED (EVOLUTION: ON)",
+                    "Самосовершенствование ВКЛЮЧЕНО (EVOLUTION: ON)",
+                )
             } else {
-                "Самосовершенствование ВЫКЛЮЧЕНО (EVOLUTION: OFF — поколения сохранены, оверлей на паузе)"
+                crate::i18n::tr(
+                    "Self-evolution DISABLED (EVOLUTION: OFF — generations preserved, overlay paused)",
+                    "Самосовершенствование ВЫКЛЮЧЕНО (EVOLUTION: OFF — поколения сохранены, оверлей на паузе)",
+                )
             };
             model.evolve_phase = txt.into();
             model.status_msg = if next {
@@ -68,14 +74,19 @@ pub fn toggle_evolution(model: &mut UiModel, memory: &MemoryStore, force: Option
     }
 }
 
+fn default_evolve_goal() -> String {
+    crate::i18n::tr(
+        "Autonomous improvement from session failure signals and bottlenecks",
+        "Автономное улучшение по сигналам ошибок и узким местам сессии",
+    )
+    .into()
+}
+
 /// Parses optional leading cycle count `[1..5]` and goal text from user input.
 pub fn parse_cycles_and_goal(raw: &str) -> (usize, String) {
     let tr = raw.trim();
     if tr.is_empty() {
-        return (
-            1,
-            "Автономное улучшение по сигналам ошибок и узким местам сессии".into(),
-        );
+        return (1, default_evolve_goal());
     }
     let mut parts = tr.splitn(2, char::is_whitespace);
     let first = parts.next().unwrap_or("");
@@ -83,7 +94,7 @@ pub fn parse_cycles_and_goal(raw: &str) -> (usize, String) {
     if let Ok(n) = first.parse::<usize>() {
         if (1..=MAX_EVOLVE_CYCLES).contains(&n) {
             let goal = if rest.is_empty() {
-                "Автономное улучшение по сигналам ошибок и узким местам сессии".into()
+                default_evolve_goal()
             } else {
                 rest.to_string()
             };
@@ -106,7 +117,10 @@ pub fn launch_evolution(
     refresh_evolve_state(model, memory);
     model.screen = ActiveScreen::Evolve;
     if !model.evolve_enabled {
-        let msg = "Самосовершенствование сейчас ВЫКЛЮЧЕНО. Нажмите [Space] (или `/evolve on`), чтобы включить.";
+        let msg = crate::i18n::tr(
+            "Self-evolution is currently OFF. Press [Space] (or `/evolve on`) to enable.",
+            "Самосовершенствование сейчас ВЫКЛЮЧЕНО. Нажмите [Space] (или `/evolve on`), чтобы включить.",
+        );
         model.evolve_phase = msg.into();
         model.status_msg = "EVOLUTION IS OFF (PRESS SPACE)".into();
         model.chat_log.push(("EVOLVE".into(), msg.into(), CRIMSON));
@@ -137,7 +151,11 @@ pub fn launch_evolution(
     model.evolve_running = true;
     model.stream_elapsed_tenths = 0;
     let clamped = cycles.clamp(1, MAX_EVOLVE_CYCLES);
-    model.evolve_phase = format!("СТАРТ {clamped} ЦИКЛ. · {goal}");
+    model.evolve_phase = format!(
+        "{} {clamped} {} · {goal}",
+        crate::i18n::tr("START", "СТАРТ"),
+        crate::i18n::tr("CYCLES", "ЦИКЛ.")
+    );
     model.status_msg = format!("EVOLVE RUNNING ({clamped} CYCLES)");
 
     let req = EvolveRequest {
@@ -174,9 +192,15 @@ fn parse_id_and_rest(arg: &str) -> Result<(i64, &str), String> {
     let tr = arg.trim();
     let mut parts = tr.splitn(2, char::is_whitespace);
     let raw_id = parts.next().unwrap_or("").trim_start_matches('#');
-    let id = raw_id
-        .parse::<i64>()
-        .map_err(|_| format!("ожидался числовой ID поколения (получено '{raw_id}')"))?;
+    let id = raw_id.parse::<i64>().map_err(|_| {
+        format!(
+            "{} '{raw_id}')",
+            crate::i18n::tr(
+                "expected numeric generation ID (got",
+                "ожидался числовой ID поколения (получено"
+            )
+        )
+    })?;
     Ok((id, parts.next().unwrap_or("").trim()))
 }
 
@@ -244,13 +268,25 @@ pub fn handle_evolve_slash(
                 report_gen_res(
                     model,
                     memory,
-                    edit_generation(&rt.workspace, &rt.kit_root, memory, id, &title, body)
-                        .map(|g| format!("GEN #{:02} обновлён -> {}", g.id, g.status.badge())),
+                    edit_generation(&rt.workspace, &rt.kit_root, memory, id, &title, body).map(
+                        |g| {
+                            format!(
+                                "GEN #{:02} {} -> {}",
+                                g.id,
+                                crate::i18n::tr("updated", "обновлён"),
+                                g.status.badge()
+                            )
+                        },
+                    ),
                 );
             }
             _ => model.chat_log.push((
                 "EVOLVE".into(),
-                "Формат: `/evolve edit <id> <новый текст>`".into(),
+                crate::i18n::tr(
+                    "Usage: `/evolve edit <id> <new text>`",
+                    "Формат: `/evolve edit <id> <новый текст>`",
+                )
+                .into(),
                 AMBER,
             )),
         }
@@ -260,7 +296,10 @@ pub fn handle_evolve_slash(
         match parse_id_and_rest(arg) {
             Ok((id, goal)) => {
                 let g = if goal.is_empty() {
-                    format!("Улучшить и развить GEN #{id:02}")
+                    format!(
+                        "{} GEN #{id:02}",
+                        crate::i18n::tr("Improve and evolve", "Улучшить и развить")
+                    )
                 } else {
                     goal.to_string()
                 };
@@ -276,16 +315,38 @@ pub fn handle_evolve_slash(
 
 fn apply_gen_op(model: &mut UiModel, memory: &MemoryStore, rt: &RuntimeState, arg: &str, op: &str) {
     let res = parse_id_and_rest(arg).and_then(|(id, _)| match op {
-        "accept" => apply_evolved_fix(&rt.workspace, &rt.kit_root, memory, id)
-            .map(|g| format!("GEN #{:02} принят -> {}", g.id, g.status.badge())),
-        "reject" => reject_pending_generation(memory, id)
-            .map(|g| format!("GEN #{:02} отклонён -> {}", g.id, g.status.badge())),
+        "accept" => apply_evolved_fix(&rt.workspace, &rt.kit_root, memory, id).map(|g| {
+            format!(
+                "GEN #{:02} {} -> {}",
+                g.id,
+                crate::i18n::tr("accepted", "принят"),
+                g.status.badge()
+            )
+        }),
+        "reject" => reject_pending_generation(memory, id).map(|g| {
+            format!(
+                "GEN #{:02} {} -> {}",
+                g.id,
+                crate::i18n::tr("rejected", "отклонён"),
+                g.status.badge()
+            )
+        }),
         "switch" => switch_or_approve_generation(&rt.workspace, &rt.kit_root, memory, id)
             .map(|g| format!("GEN #{:02} -> {}", g.id, g.status.badge())),
-        "reverse" | "rollback" => reverse_evolved_fix(&rt.workspace, memory, id)
-            .map(|g| format!("GEN #{:02} откачен -> {}", g.id, g.status.badge())),
-        _ => delete_generation(&rt.workspace, memory, id)
-            .map(|()| format!("GEN #{id:02} удалён из архива")),
+        "reverse" | "rollback" => reverse_evolved_fix(&rt.workspace, memory, id).map(|g| {
+            format!(
+                "GEN #{:02} {} -> {}",
+                g.id,
+                crate::i18n::tr("reversed", "откачен"),
+                g.status.badge()
+            )
+        }),
+        _ => delete_generation(&rt.workspace, memory, id).map(|()| {
+            format!(
+                "GEN #{id:02} {}",
+                crate::i18n::tr("deleted from archive", "удалён из архива")
+            )
+        }),
     });
     report_gen_res(model, memory, res);
 }
@@ -299,7 +360,7 @@ fn report_gen_res(model: &mut UiModel, memory: &MemoryStore, res: Result<String,
             model.chat_log.push(("EVOLVE".into(), msg, CYAN));
         }
         Err(e) => {
-            model.evolve_phase = format!("ОШИБКА: {e}");
+            model.evolve_phase = format!("{}: {e}", crate::i18n::tr("ERROR", "ОШИБКА"));
             model.status_msg = format!("ERROR: {e}");
             model.chat_log.push(("EVOLVE".into(), e, CRIMSON));
         }
@@ -410,7 +471,7 @@ fn execute_confirm_action(
             });
         }
         Err(e) => {
-            model.evolve_phase = format!("ОШИБКА: {e}");
+            model.evolve_phase = format!("{}: {e}", crate::i18n::tr("ERROR", "ОШИБКА"));
             model.status_msg = format!("ERROR: {e}");
             model.chat_log.push(("EVOLVE".into(), e.clone(), CRIMSON));
             model.evolve_anim = Some(EvolveAnimModal {
@@ -453,7 +514,14 @@ fn handle_input_key(
                     .map_or_else(|| format!("GEN #{gen_id:02}"), |g| g.title);
                 let res =
                     edit_generation(&rt.workspace, &rt.kit_root, memory, gen_id, &title, &buffer)
-                        .map(|g| format!("GEN #{:02} изменён -> {}", g.id, g.status.badge()));
+                        .map(|g| {
+                            format!(
+                                "GEN #{:02} {} -> {}",
+                                g.id,
+                                crate::i18n::tr("edited", "изменён"),
+                                g.status.badge()
+                            )
+                        });
                 report_gen_res(model, memory, res);
             }
             EvolveInputMode::RunGoal { buffer } => {
@@ -462,7 +530,10 @@ fn handle_input_key(
             }
             EvolveInputMode::ForkChild { parent_id, buffer } => {
                 let goal = if buffer.trim().is_empty() {
-                    format!("Улучшить и развить GEN #{parent_id:02}")
+                    format!(
+                        "{} GEN #{parent_id:02}",
+                        crate::i18n::tr("Improve and evolve", "Улучшить и развить")
+                    )
                 } else {
                     buffer.trim().to_string()
                 };
@@ -488,7 +559,11 @@ fn handle_input_key(
 fn stop_running_evolution(model: &mut UiModel, rt: &RuntimeState) {
     rt.evolve_cancel.store(true, Ordering::Relaxed);
     model.evolve_running = false;
-    model.evolve_phase = "Цикл остановлен пользователем (Esc)".into();
+    model.evolve_phase = crate::i18n::tr(
+        "Cycle stopped by user (Esc)",
+        "Цикл остановлен пользователем (Esc)",
+    )
+    .into();
     model.status_msg = "EVOLVE STOPPED".into();
 }
 
@@ -627,7 +702,7 @@ fn handle_folder_items_key(
         KeyCode::Char('d') | KeyCode::Delete => {
             if let Some(g) = sel_gen {
                 let res = delete_generation(&rt.workspace, memory, g.id)
-                    .map(|()| format!("GEN #{:02} удалён", g.id));
+                    .map(|()| format!("GEN #{:02} {}", g.id, crate::i18n::tr("deleted", "удалён")));
                 model.evolve_pinned_ids.retain(|&id| id != g.id);
                 report_gen_res(model, memory, res);
             }

@@ -6,6 +6,7 @@ pub mod context;
 pub mod council;
 pub mod evolve;
 pub mod evolve_gates;
+pub mod i18n;
 pub mod knowledge;
 pub mod loadout_bridge;
 pub mod media;
@@ -222,6 +223,7 @@ pub struct SubagentTrace {
 pub enum StreamEvent {
     TextDelta(String),
     ThinkingDelta(String),
+    ThinkingTokens(usize),
     Signature(String),
     ToolCall(CanonicalToolCall),
     Activity(ActivityEvent),

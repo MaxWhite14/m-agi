@@ -46,6 +46,16 @@ fn push_usage(ev: &mut Vec<StreamEvent>, obj: &Value, allow_zero: bool) {
     }
 }
 
+fn push_thinking_tokens(ev: &mut Vec<StreamEvent>, usage: &Value) {
+    if let Some(n) = ["thinking_tokens", "thought_tokens", "thoughtTokens"]
+        .iter()
+        .find_map(|k| usage[*k].as_u64())
+        .filter(|&n| n > 0)
+    {
+        ev.push(StreamEvent::ThinkingTokens(n as usize));
+    }
+}
+
 /// Formats a compact prompt for external CLI agents that already load workspace instructions.
 pub fn format_cli_prompt(
     system_prefix: &str,
@@ -267,6 +277,7 @@ pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<Strea
                         *saw_text_delta = true;
                         ev.push(StreamEvent::TextDelta(delta.to_string()));
                     }
+                    push_thinking_tokens(&mut ev, &su["usage"]);
                 }
                 "tool" => {
                     if let Some(steps) = agy_plan_steps(su) {
@@ -324,6 +335,7 @@ pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<Strea
                 }
             }
             push_usage(&mut ev, &res["usage"], false);
+            push_thinking_tokens(&mut ev, &res["usage"]);
         }
         _ => {}
     }
@@ -1455,5 +1467,43 @@ mod tests {
                 StreamEvent::TextDelta("done".into()),
             ]
         );
+    }
+
+    #[test]
+    fn parses_agy_thinking_token_counts_on_step_update_and_result() {
+        let mut saw = false;
+        let step = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"\n","usage":{"input_tokens":15555,"output_tokens":108,"thinking_tokens":104}}}"#,
+            &mut saw,
+        );
+        assert!(saw);
+        assert_eq!(
+            step,
+            [
+                StreamEvent::TextDelta("\n".into()),
+                StreamEvent::ThinkingTokens(104),
+            ]
+        );
+
+        let res = parse_agy_stream_line(
+            r#"{"event":"result","result":{"status":"SUCCESS","response":"ok","usage":{"input_tokens":20,"output_tokens":5,"thought_tokens":17}}}"#,
+            &mut saw,
+        );
+        assert_eq!(
+            res,
+            [
+                StreamEvent::Usage {
+                    input_tokens: 20,
+                    output_tokens: 5,
+                },
+                StreamEvent::ThinkingTokens(17),
+            ]
+        );
+
+        let zero = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"a","usage":{"thoughtTokens":0}}}"#,
+            &mut saw,
+        );
+        assert_eq!(zero, [StreamEvent::TextDelta("a".into())]);
     }
 }

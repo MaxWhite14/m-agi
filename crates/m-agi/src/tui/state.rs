@@ -106,11 +106,20 @@ impl EvolveFolder {
         }
     }
 
-    pub const fn subtitle_ru(self) -> &'static str {
+    pub fn subtitle_ru(self) -> &'static str {
         match self {
-            Self::Accepted => "Применённые правки (влиты в скиллы и проект)",
-            Self::Reversed => "Откатанные и отменённые правки",
-            Self::Awaiting => "Ожидают решения (не применены и не откатаны)",
+            Self::Accepted => crate::i18n::tr(
+                "Applied edits (merged into skills and project)",
+                "Применённые правки (влиты в скиллы и проект)",
+            ),
+            Self::Reversed => crate::i18n::tr(
+                "Rolled back and rejected edits",
+                "Откатанные и отменённые правки",
+            ),
+            Self::Awaiting => crate::i18n::tr(
+                "Awaiting decision (not yet applied or rolled back)",
+                "Ожидают решения (не применены и не откатаны)",
+            ),
         }
     }
 
@@ -290,23 +299,32 @@ pub fn ghost_hint_suffix(typed: &str, best: &str) -> String {
     }
 }
 
-/// Static folder definitions for the top level of `4:MODELS`.
-pub const fn model_folder_defs() -> [(ProviderCategory, &'static str, &'static str); 3] {
+/// Folder definitions for the top level of `4:MODELS`.
+pub fn model_folder_defs() -> [(ProviderCategory, &'static str, &'static str); 3] {
     [
         (
             ProviderCategory::SubscriptionCli,
             "SUBSCRIPTIONS",
-            "Подписки CLI (agy, codex, zcode, claude, opencode, gemini, hermes)",
+            crate::i18n::tr(
+                "CLI subscriptions (agy, codex, zcode, claude, opencode, gemini, hermes)",
+                "Подписки CLI (agy, codex, zcode, claude, opencode, gemini, hermes)",
+            ),
         ),
         (
             ProviderCategory::ApiToken,
             "API",
-            "Облачные API по ключам (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, GLM)",
+            crate::i18n::tr(
+                "Cloud APIs by key (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, GLM)",
+                "Облачные API по ключам (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, GLM)",
+            ),
         ),
         (
             ProviderCategory::LocalModel,
             "OFFLINE",
-            "Локальные серверы (Ollama, vLLM, NVIDIA Triton, llama.cpp)",
+            crate::i18n::tr(
+                "Local servers (Ollama, vLLM, NVIDIA Triton, llama.cpp)",
+                "Локальные серверы (Ollama, vLLM, NVIDIA Triton, llama.cpp)",
+            ),
         ),
     ]
 }
@@ -455,14 +473,14 @@ pub enum SessionAttention {
 }
 
 impl SessionAttention {
-    /// Short Russian badge rendered on the session bar under the chat window.
-    pub const fn badge_ru(self) -> &'static str {
+    /// Short localized badge rendered on the session bar under the chat window.
+    pub fn badge_ru(self) -> &'static str {
         match self {
             Self::None => "",
-            Self::ReplyReady => "! ОТВЕТ",
-            Self::Question => "! ВОПРОС",
-            Self::ShellDone => "! SHELL ✓",
-            Self::Error => "! ОШИБКА",
+            Self::ReplyReady => crate::i18n::tr("! REPLY", "! ОТВЕТ"),
+            Self::Question => crate::i18n::tr("! QUESTION", "! ВОПРОС"),
+            Self::ShellDone => crate::i18n::tr("! SHELL ✓", "! SHELL ✓"),
+            Self::Error => crate::i18n::tr("! ERROR", "! ОШИБКА"),
         }
     }
 }
@@ -574,7 +592,7 @@ impl SessionSlot {
         Self {
             uid,
             persist_id: new_session_persist_id(uid),
-            title: format!("Сессия {index_1based}"),
+            title: format!("{} {index_1based}", crate::i18n::tr("Session", "Сессия")),
             chat_log: Vec::new(),
             input_buffer: String::new(),
             input_cursor: 0,
@@ -612,11 +630,17 @@ impl SessionSlot {
 /// Derives a compact tab title from the first non-empty line of `prompt`, truncated cleanly at 18 chars.
 pub fn derive_session_title(prompt: &str, fallback_idx_1based: usize) -> String {
     let Some(first_line) = prompt.lines().map(str::trim).find(|l| !l.is_empty()) else {
-        return format!("Сессия {fallback_idx_1based}");
+        return format!(
+            "{} {fallback_idx_1based}",
+            crate::i18n::tr("Session", "Сессия")
+        );
     };
     let cleaned = first_line.trim_start_matches(['!', '/']).trim();
     if cleaned.is_empty() {
-        return format!("Сессия {fallback_idx_1based}");
+        return format!(
+            "{} {fallback_idx_1based}",
+            crate::i18n::tr("Session", "Сессия")
+        );
     }
     if cleaned.chars().count() > 18 {
         let head: String = cleaned.chars().take(17).collect();
@@ -687,6 +711,7 @@ pub struct UiModel {
     pub live_thought: String,
     pub show_thinking: bool,
     pub live_thinking_full: String,
+    pub live_thinking_tokens: usize,
     pub chat_thoughts: std::collections::BTreeMap<usize, String>,
     pub live_plan_steps: Vec<PlanStep>,
     pub plan_from_provider: bool,
@@ -831,6 +856,7 @@ impl UiModel {
             live_thought: String::new(),
             show_thinking: false,
             live_thinking_full: String::new(),
+            live_thinking_tokens: 0,
             chat_thoughts: std::collections::BTreeMap::new(),
             live_plan_steps: Vec::new(),
             plan_from_provider: false,
@@ -892,7 +918,11 @@ impl UiModel {
             evolve_cursor: 0,
             evolve_scroll: 0,
             evolve_running: false,
-            evolve_phase: "IDLE // КОНСТИТУЦИОННЫЙ РЕЖИМ".into(),
+            evolve_phase: crate::i18n::tr(
+                "IDLE // CONSTITUTIONAL MODE",
+                "IDLE // КОНСТИТУЦИОННЫЙ РЕЖИМ",
+            )
+            .into(),
             evolve_input: None,
             evolve_folder_cursor: 0,
             evolve_drilled: None,
@@ -1637,11 +1667,19 @@ pub fn render_chrome(frame: &mut Frame, model: &UiModel) -> Rect {
         };
         let footer_text = match model.nav_focus {
             NavFocus::TopTabs => format!(
-                "{stream_prefix}←/→:Вкладки | ↓:Вниз | Enter:Внутрь | 1-6:Прыжок | Клик по вкладкам | {}",
+                "{stream_prefix}{} | {}",
+                crate::i18n::tr(
+                    "←/→:Tabs | ↓:Down | Enter:Focus | 1-6:Jump | Click tabs",
+                    "←/→:Вкладки | ↓:Вниз | Enter:Внутрь | 1-6:Прыжок | Клик по вкладкам",
+                ),
                 model.status_msg
             ),
             NavFocus::SubTabs => format!(
-                "{stream_prefix}←/→:Подвкладки | ↑:Верхнее меню | ↓/Enter:Внутрь | Клик по вкладкам | {}",
+                "{stream_prefix}{} | {}",
+                crate::i18n::tr(
+                    "←/→:Sub-tabs | ↑:Top bar | ↓/Enter:Focus | Click tabs",
+                    "←/→:Подвкладки | ↑:Верхнее меню | ↓/Enter:Внутрь | Клик по вкладкам",
+                ),
                 model.status_msg
             ),
             NavFocus::Content => format!(

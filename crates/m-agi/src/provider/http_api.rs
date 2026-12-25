@@ -340,6 +340,12 @@ pub fn parse_gemini_sse_data(data: &str) -> Vec<StreamEvent> {
         "promptTokenCount",
         "candidatesTokenCount",
     );
+    if let Some(n) = val["usageMetadata"]["thoughtsTokenCount"]
+        .as_u64()
+        .filter(|&n| n > 0)
+    {
+        ev.push(StreamEvent::ThinkingTokens(n as usize));
+    }
     ev
 }
 
@@ -736,12 +742,19 @@ mod tests {
         );
         assert_eq!(a, [StreamEvent::Signature("s1".into())]);
         let g = parse_gemini_sse_data(
-            r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"t"},{"text":"out"}]}}]}"#,
+            r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"t"},{"text":"out"}]}}],"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":4,"thoughtsTokenCount":33}}"#,
         );
-        assert!(
-            g.len() == 2
-                && g[0] == StreamEvent::ThinkingDelta("t".into())
-                && g[1] == StreamEvent::TextDelta("out".into())
+        assert_eq!(
+            g,
+            [
+                StreamEvent::ThinkingDelta("t".into()),
+                StreamEvent::TextDelta("out".into()),
+                StreamEvent::Usage {
+                    input_tokens: 12,
+                    output_tokens: 4,
+                },
+                StreamEvent::ThinkingTokens(33),
+            ]
         );
     }
 

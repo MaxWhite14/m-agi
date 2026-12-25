@@ -7,6 +7,7 @@ use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::evolve::build_fix_card;
+use crate::i18n::{active_lang, tr, UiLang};
 use crate::memory::EVOLVE_SIGNAL_THRESHOLD;
 use crate::{EvolutionGeneration, MutationKind};
 
@@ -22,6 +23,15 @@ fn folder_visual(folder: EvolveFolder, pal: ThemePalette) -> (Color, &'static st
         EvolveFolder::Reversed => (pal.crimson, "↩"),
         EvolveFolder::Awaiting => (pal.steel, "○"),
     }
+}
+
+fn folder_subtitle(folder: EvolveFolder) -> &'static str {
+    let en = match folder {
+        EvolveFolder::Accepted => "Applied fixes (merged into skills and project)",
+        EvolveFolder::Reversed => "Rolled back and cancelled fixes",
+        EvolveFolder::Awaiting => "Awaiting decision (neither applied nor reversed)",
+    };
+    tr(en, folder.subtitle_ru())
 }
 
 /// Draws `5:EVOLVE`: header with folder counts, left 3-folder or fix list, right structured card, and modals.
@@ -89,8 +99,8 @@ fn draw_status_header(frame: &mut Frame, rect: Rect, model: &UiModel) {
         ));
     } else {
         let crumb = match model.evolve_drilled {
-            Some(folder) => format!("   Папка: {}", folder.title()),
-            None => "   Папки".to_string(),
+            Some(folder) => format!("   {}: {}", tr("Folder", "Папка"), folder.title()),
+            None => tr("   Folders", "   Папки").to_string(),
         };
         spans.push(Span::styled(crumb, theme::fg(pal.cyan)));
     }
@@ -121,16 +131,20 @@ fn draw_folders_list(frame: &mut Frame, rect: Rect, model: &UiModel) {
 
     let rows_meta = [
         (
-            format!("1) [Accepted]  Применённые ({acc})"),
+            format!("1) [Accepted]  {} ({acc})", tr("Applied", "Применённые")),
             if acc > 0 { pal.neon_green } else { pal.steel },
             false,
         ),
         (
-            format!("2) [Reversed]  Откатанные ({rev})"),
+            format!("2) [Reversed]  {} ({rev})", tr("Reversed", "Откатанные")),
             if rev > 0 { pal.crimson } else { pal.steel },
             false,
         ),
-        (format!("3) [Awaiting]  Ожидают ({aw})"), pal.steel, aw > 0),
+        (
+            format!("3) [Awaiting]  {} ({aw})", tr("Awaiting", "Ожидают")),
+            pal.steel,
+            aw > 0,
+        ),
     ];
 
     let selected = model.evolve_folder_cursor.min(EvolveFolder::ALL.len() - 1);
@@ -165,7 +179,10 @@ fn draw_folders_list(frame: &mut Frame, rect: Rect, model: &UiModel) {
 
     let mut state = ListState::default().with_selected(Some(selected));
     let list = List::new(items).block(theme::thick_block(
-        " EVOLVE FOLDERS [↑↓:ВЫБОР · Enter/→:ОТКРЫТЬ · 1-3] ",
+        tr(
+            " EVOLVE FOLDERS [↑↓:SELECT · Enter/→:OPEN · 1-3] ",
+            " EVOLVE FOLDERS [↑↓:ВЫБОР · Enter/→:ОТКРЫТЬ · 1-3] ",
+        ),
         pal.cyan,
     ));
     frame.render_stateful_widget(list, rect, &mut state);
@@ -175,21 +192,29 @@ fn draw_folder_fixes(frame: &mut Frame, rect: Rect, model: &UiModel, folder: Evo
     let pal = theme::palette();
     let vis = model.visible_evolve_generations();
     let block_title = format!(
-        " {} [Enter:APPLY · R:REVERSE · Esc/←:ПАПКИ] ",
-        folder.title()
+        " {} [Enter:APPLY · R:REVERSE · Esc/←:{}] ",
+        folder.title(),
+        tr("FOLDERS", "ПАПКИ")
     );
     let border_col = folder_visual(folder, pal).0;
 
     if vis.is_empty() {
+        let empty_msg = match active_lang() {
+            UiLang::En => format!("Folder {} is empty.", folder.title()),
+            UiLang::Ru => format!("В папке {} пока пусто.", folder.title()),
+        };
         let empty = vec![
-            Line::styled(
-                format!("В папке {} пока пусто.", folder.title()),
-                theme::bold(pal.gold),
-            ),
+            Line::styled(empty_msg, theme::bold(pal.gold)),
             Line::raw(""),
-            Line::styled("[Esc / ←] Вернуться к папкам", theme::fg(pal.cyan)),
             Line::styled(
-                "[n] Синтезировать правку · [g] Задать цель",
+                tr("[Esc / ←] Back to folders", "[Esc / ←] Вернуться к папкам"),
+                theme::fg(pal.cyan),
+            ),
+            Line::styled(
+                tr(
+                    "[n] Synthesize fix · [g] Set goal",
+                    "[n] Синтезировать правку · [g] Задать цель",
+                ),
                 theme::fg(pal.steel),
             ),
         ];
@@ -255,15 +280,16 @@ fn draw_folder_overview(frame: &mut Frame, rect: Rect, model: &UiModel) {
         .collect();
     let (border_col, icon) = folder_visual(folder, pal);
 
-    let mut doc = format!("## {}\n{}\n\n", folder.title(), folder.subtitle_ru());
+    let mut doc = format!("## {}\n{}\n\n", folder.title(), folder_subtitle(folder));
     if items.is_empty() {
-        doc.push_str("Список пуст.\n\n");
+        doc.push_str(tr("List is empty.\n\n", "Список пуст.\n\n"));
         if folder == EvolveFolder::Awaiting
             && model.evolve_pending_signals >= EVOLVE_SIGNAL_THRESHOLD
         {
-            doc.push_str(
+            doc.push_str(tr(
+                "> [!IMPORTANT] Session signals ready — press [n] or [g] to draft a proposal in Awaiting.\n\n",
                 "> [!IMPORTANT] Готов материал по сессии — нажми [n] или [g], чтобы сформировать предложение в Awaiting.\n\n",
-            );
+            ));
         }
     } else {
         for g in items.iter().take(8) {
@@ -276,14 +302,15 @@ fn draw_folder_overview(frame: &mut Frame, rect: Rect, model: &UiModel) {
         }
         doc.push('\n');
     }
-    doc.push_str(
+    doc.push_str(tr(
+        "---\n\n`Enter` inside a folder applies a fix (green), `R` reverses a fix (red), gray means not yet applied or reversed.\n",
         "---\n\n`Enter` внутри папки — применить правку (зелёный), `R` — откатить правку (красный), серый — ещё не применена и не откатана.\n",
-    );
+    ));
 
     let lines = super::markdown::render_markdown(&doc, " ", w);
     let p = Paragraph::new(lines)
         .block(theme::thick_block(
-            format!(" {} // ОБЗОР ", folder.title()),
+            format!(" {} // {} ", folder.title(), tr("OVERVIEW", "ОБЗОР")),
             border_col,
         ))
         .wrap(Wrap { trim: false })
@@ -296,14 +323,21 @@ fn draw_fix_card_pane(frame: &mut Frame, rect: Rect, model: &UiModel, folder: Ev
     let w = rect.width.saturating_sub(4).max(20) as usize;
     let vis = model.visible_evolve_generations();
     let Some(&g) = vis.get(model.evolve_cursor.min(vis.len().saturating_sub(1))) else {
-        let doc = format!(
-            "## {}\n{}\n\nСписок пуст.\n\n- Нажми **[Esc / ←]**, чтобы вернуться к папкам.\n- Нажми **[n]** или **[g]**, чтобы синтезировать новую правку.\n",
-            folder.title(),
-            folder.subtitle_ru()
-        );
+        let doc = match active_lang() {
+            UiLang::En => format!(
+                "## {}\n{}\n\nList is empty.\n\n- Press **[Esc / ←]** to return to folders.\n- Press **[n]** or **[g]** to synthesize a new fix.\n",
+                folder.title(),
+                folder_subtitle(folder)
+            ),
+            UiLang::Ru => format!(
+                "## {}\n{}\n\nСписок пуст.\n\n- Нажми **[Esc / ←]**, чтобы вернуться к папкам.\n- Нажми **[n]** или **[g]**, чтобы синтезировать новую правку.\n",
+                folder.title(),
+                folder_subtitle(folder)
+            ),
+        };
         let p = Paragraph::new(super::markdown::render_markdown(&doc, " ", w))
             .block(theme::thick_block(
-                format!(" {} // КАРТОЧКА ", folder.title()),
+                format!(" {} // {} ", folder.title(), tr("CARD", "КАРТОЧКА")),
                 folder_visual(folder, pal).0,
             ))
             .wrap(Wrap { trim: false })
@@ -316,12 +350,12 @@ fn draw_fix_card_pane(frame: &mut Frame, rect: Rect, model: &UiModel, folder: Ev
     let live_f = EvolveFolder::for_status(g.status);
     let (border_col, _) = folder_visual(live_f, pal);
     let status_lbl = match live_f {
-        EvolveFolder::Accepted => "ACCEPTED (ПРИМЕНЕНА)",
-        EvolveFolder::Reversed => "REVERSED (ОТКАТАНА)",
-        EvolveFolder::Awaiting => "AWAITING (НЕ ПРИМЕНЕНА)",
+        EvolveFolder::Accepted => tr("ACCEPTED (APPLIED)", "ACCEPTED (ПРИМЕНЕНА)"),
+        EvolveFolder::Reversed => tr("REVERSED (ROLLED BACK)", "REVERSED (ОТКАТАНА)"),
+        EvolveFolder::Awaiting => tr("AWAITING (NOT APPLIED)", "AWAITING (НЕ ПРИМЕНЕНА)"),
     };
     let skills_md = if card.skills.is_empty() {
-        "- (не указано)".to_string()
+        tr("- (none specified)", "- (не указано)").to_string()
     } else {
         card.skills
             .iter()
@@ -334,16 +368,26 @@ fn draw_fix_card_pane(frame: &mut Frame, rect: Rect, model: &UiModel, folder: Ev
     } else {
         "text"
     };
-    let mut doc = format!(
-        "## {}\nСтатус: **{status_lbl}**\n\n### Почему надо сделать изменение\n{}\n\n### В каких скиллах\n{skills_md}\n\n### Пример: как было до и как станет после\n**Как было до:**\n```{fence}\n{}\n```\n\n**Как станет после:**\n```{fence}\n{}\n```\n",
-        card.short_title,
-        card.why.trim(),
-        card.before_example.trim_end(),
-        card.after_example.trim_end(),
-    );
+    let mut doc = match active_lang() {
+        UiLang::En => format!(
+            "## {}\nStatus: **{status_lbl}**\n\n### Why this change is needed\n{}\n\n### Affected skills\n{skills_md}\n\n### Example: before vs after\n**Before:**\n```{fence}\n{}\n```\n\n**After:**\n```{fence}\n{}\n```\n",
+            card.short_title,
+            card.why.trim(),
+            card.before_example.trim_end(),
+            card.after_example.trim_end(),
+        ),
+        UiLang::Ru => format!(
+            "## {}\nСтатус: **{status_lbl}**\n\n### Почему надо сделать изменение\n{}\n\n### В каких скиллах\n{skills_md}\n\n### Пример: как было до и как станет после\n**Как было до:**\n```{fence}\n{}\n```\n\n**Как станет после:**\n```{fence}\n{}\n```\n",
+            card.short_title,
+            card.why.trim(),
+            card.before_example.trim_end(),
+            card.after_example.trim_end(),
+        ),
+    };
     if !g.gate_passed {
         doc.push_str(&format!(
-            "\n> [!WARNING] Блокировка безопасности: {}\n",
+            "\n> [!WARNING] {}: {}\n",
+            tr("Safety gate blocked", "Блокировка безопасности"),
             g.gate_report
         ));
     }
@@ -363,17 +407,17 @@ fn draw_footer(frame: &mut Frame, rect: Rect, model: &UiModel, pal: ThemePalette
     let line = if model.evolve_drilled.is_none() {
         Line::from(vec![
             Span::styled(" [Enter/→] ", theme::bold(pal.neon_green)),
-            Span::styled("Открыть · ", theme::fg(pal.steel)),
+            Span::styled(tr("Open · ", "Открыть · "), theme::fg(pal.steel)),
             Span::styled("[1-3] ", theme::bold(pal.cyan)),
-            Span::styled("Папка · ", theme::fg(pal.steel)),
+            Span::styled(tr("Folder · ", "Папка · "), theme::fg(pal.steel)),
             Span::styled("[Space] ", theme::bold(pal.amber)),
             Span::styled("ON/OFF · ", theme::fg(pal.steel)),
             Span::styled("[n] ", theme::bold(pal.gold)),
-            Span::styled("Синтез · ", theme::fg(pal.steel)),
+            Span::styled(tr("Synthesize · ", "Синтез · "), theme::fg(pal.steel)),
             Span::styled("[g] ", theme::bold(pal.cyan)),
-            Span::styled("Цель · ", theme::fg(pal.steel)),
+            Span::styled(tr("Goal · ", "Цель · "), theme::fg(pal.steel)),
             Span::styled("[Esc] ", theme::bold(pal.crimson)),
-            Span::styled("Чат", theme::fg(pal.steel)),
+            Span::styled(tr("Chat", "Чат"), theme::fg(pal.steel)),
         ])
     } else {
         Line::from(vec![
@@ -382,11 +426,11 @@ fn draw_footer(frame: &mut Frame, rect: Rect, model: &UiModel, pal: ThemePalette
             Span::styled("[R] ", theme::bold(pal.crimson)),
             Span::styled("Reverse (YES/NO) · ", theme::fg(pal.steel)),
             Span::styled("[Esc/←] ", theme::bold(pal.cyan)),
-            Span::styled("Папки · ", theme::fg(pal.steel)),
+            Span::styled(tr("Folders · ", "Папки · "), theme::fg(pal.steel)),
             Span::styled("[e] ", theme::bold(pal.gold)),
-            Span::styled("Изменить · ", theme::fg(pal.steel)),
+            Span::styled(tr("Edit · ", "Изменить · "), theme::fg(pal.steel)),
             Span::styled("[d] ", theme::bold(pal.crimson)),
-            Span::styled("Удалить · ", theme::fg(pal.steel)),
+            Span::styled(tr("Delete · ", "Удалить · "), theme::fg(pal.steel)),
             Span::styled("[Space] ", theme::bold(pal.amber)),
             Span::styled("ON/OFF", theme::fg(pal.steel)),
         ])
@@ -409,20 +453,45 @@ fn draw_input_modal(frame: &mut Frame, area: Rect, mode: &EvolveInputMode) {
 
     let (title, hint, buf) = match mode {
         EvolveInputMode::EditPayload { gen_id, buffer } => (
-            format!(
-                " EDIT GEN #{gen_id:02} [ENTER:ПЕРЕПРОВЕРИТЬ ГЕЙТАМИ И СОХРАНИТЬ · ESC:ОТМЕНА] "
+            match active_lang() {
+                UiLang::En => {
+                    format!(" EDIT GEN #{gen_id:02} [ENTER:RE-VET WITH GATES & SAVE · ESC:CANCEL] ")
+                }
+                UiLang::Ru => format!(
+                    " EDIT GEN #{gen_id:02} [ENTER:ПЕРЕПРОВЕРИТЬ ГЕЙТАМИ И СОХРАНИТЬ · ESC:ОТМЕНА] "
+                ),
+            },
+            tr(
+                "New rule / generation instruction text:",
+                "Новый текст правила / инструкции поколения:",
             ),
-            "Новый текст правила / инструкции поколения:",
             buffer.as_str(),
         ),
         EvolveInputMode::RunGoal { buffer } => (
-            " RUN EVOLUTION [ENTER:СТАРТ · ESC:ОТМЕНА] ".to_string(),
-            "Введите `[1..5] <цель>` (например `2 ускорить парсинг стрима`):",
+            tr(
+                " RUN EVOLUTION [ENTER:START · ESC:CANCEL] ",
+                " RUN EVOLUTION [ENTER:СТАРТ · ESC:ОТМЕНА] ",
+            )
+            .to_string(),
+            tr(
+                "Enter `[1..5] <goal>` (e.g. `2 speed up stream parsing`):",
+                "Введите `[1..5] <цель>` (например `2 ускорить парсинг стрима`):",
+            ),
             buffer.as_str(),
         ),
         EvolveInputMode::ForkChild { parent_id, buffer } => (
-            format!(" FORK CHILD FROM GEN #{parent_id:02} [ENTER:СТАРТ · ESC:ОТМЕНА] "),
-            "Что улучшить относительно родительского поколения:",
+            match active_lang() {
+                UiLang::En => {
+                    format!(" FORK CHILD FROM GEN #{parent_id:02} [ENTER:START · ESC:CANCEL] ")
+                }
+                UiLang::Ru => {
+                    format!(" FORK CHILD FROM GEN #{parent_id:02} [ENTER:СТАРТ · ESC:ОТМЕНА] ")
+                }
+            },
+            tr(
+                "What to improve relative to the parent generation:",
+                "Что улучшить относительно родительского поколения:",
+            ),
             buffer.as_str(),
         ),
     };
@@ -486,7 +555,10 @@ fn draw_confirm_modal(frame: &mut Frame, area: Rect, confirm: &EvolveConfirmModa
             Span::styled(" [ NO ] ", no_style),
         ]),
         Line::styled(
-            "[←/→/Tab] Выбор · [Enter] Подтвердить · [Y/N/Esc]",
+            tr(
+                "[←/→/Tab] Select · [Enter] Confirm · [Y/N/Esc]",
+                "[←/→/Tab] Выбор · [Enter] Подтвердить · [Y/N/Esc]",
+            ),
             theme::fg(pal.steel),
         ),
     ];
@@ -516,9 +588,18 @@ fn draw_anim_modal(frame: &mut Frame, area: Rect, anim: &EvolveAnimModal) {
     if let Some(ref err) = anim.error {
         let lines = vec![
             Line::styled(anim.short_title.clone(), theme::bold(pal.gold)),
-            Line::styled(format!("Ошибка: {err}"), theme::fg(pal.crimson)),
+            Line::styled(
+                format!("{}: {err}", tr("Error", "Ошибка")),
+                theme::fg(pal.crimson),
+            ),
             Line::raw(""),
-            Line::styled("[Enter / Esc / Space] Закрыть", theme::fg(pal.cyan)),
+            Line::styled(
+                tr(
+                    "[Enter / Esc / Space] Close",
+                    "[Enter / Esc / Space] Закрыть",
+                ),
+                theme::fg(pal.cyan),
+            ),
         ];
         frame.render_widget(
             Paragraph::new(lines)
@@ -540,11 +621,17 @@ fn draw_anim_modal(frame: &mut Frame, area: Rect, anim: &EvolveAnimModal) {
     };
     let bar = format!("[{}{}] {pct}", "█".repeat(filled), "░".repeat(18 - filled));
 
-    let s1 = "✓ Проверка правки";
+    let s1 = tr("✓ Verifying fix", "✓ Проверка правки");
     let s2 = if anim.stage >= 2 {
-        "✓ Обновление скиллов и состояния"
+        tr(
+            "✓ Updating skills and state",
+            "✓ Обновление скиллов и состояния",
+        )
     } else {
-        "… Обновление скиллов и состояния"
+        tr(
+            "… Updating skills and state",
+            "… Обновление скиллов и состояния",
+        )
     };
     let s3_line = if anim.stage >= 3 {
         Line::from(vec![
@@ -553,7 +640,7 @@ fn draw_anim_modal(frame: &mut Frame, area: Rect, anim: &EvolveAnimModal) {
             Span::styled("  [Enter / Esc / Space]", theme::fg(pal.steel)),
         ])
     } else {
-        Line::styled("… Завершение", theme::fg(pal.steel))
+        Line::styled(tr("… Finalizing", "… Завершение"), theme::fg(pal.steel))
     };
 
     let lines = vec![

@@ -42,7 +42,18 @@ pub fn parse_acp_message(line: &str) -> AcpMessage {
     };
     if let Some(method) = val["method"].as_str() {
         return match method {
-            "session/update" => AcpMessage::Events(parse_update(&val["params"]["update"])),
+            "session/update" => {
+                let mut ev = parse_update(&val["params"]["update"]);
+                if !ev
+                    .iter()
+                    .any(|e| matches!(e, StreamEvent::ThinkingTokens(_)))
+                {
+                    if let Some(tok) = extract_thinking_tokens(&val["params"]) {
+                        ev.push(tok);
+                    }
+                }
+                AcpMessage::Events(ev)
+            }
             "session/request_permission" => {
                 let tc = &val["params"]["toolCall"];
                 let t = tc["title"].as_str().unwrap_or("");
@@ -63,6 +74,24 @@ pub fn parse_acp_message(line: &str) -> AcpMessage {
     AcpMessage::Ignore
 }
 
+fn extract_thinking_tokens(v: &Value) -> Option<StreamEvent> {
+    for container in [&v["usage"], &v["turnUsage"]] {
+        if let Some(n) = [
+            "thoughtTokens",
+            "thinking_tokens",
+            "thought_tokens",
+            "thoughtsTokenCount",
+        ]
+        .iter()
+        .find_map(|k| container[*k].as_u64())
+        .filter(|&n| n > 0)
+        {
+            return Some(StreamEvent::ThinkingTokens(n as usize));
+        }
+    }
+    None
+}
+
 fn pick<'a>(v: &'a Value, a: &str, b: &str) -> Option<&'a str> {
     v[a].as_str().or_else(|| v[b].as_str())
 }
@@ -73,7 +102,7 @@ fn parse_update(u: &Value) -> Vec<StreamEvent> {
         .as_str()
         .or_else(|| u["text"].as_str())
         .filter(|s| !s.is_empty());
-    match kind {
+    let mut events = match kind {
         "agent_message_chunk" => text
             .map(|t| vec![StreamEvent::TextDelta(t.into())])
             .unwrap_or_default(),
@@ -192,7 +221,11 @@ fn parse_update(u: &Value) -> Vec<StreamEvent> {
             vec![StreamEvent::Activity(act)]
         }
         _ => Vec::new(),
+    };
+    if let Some(tok) = extract_thinking_tokens(u) {
+        events.push(tok);
     }
+    events
 }
 
 async fn send_rpc(stdin: &mut ChildStdin, payload: &Value) -> Result<(), String> {
@@ -293,10 +326,13 @@ pub async fn stream_acp(
                     let msg = json!({"jsonrpc":"2.0","id":id,"result":{"outcome":out}});
                     send_rpc(&mut stdin, &msg).await?;
                 }
-                AcpMessage::Response(3, _, error) => {
+                AcpMessage::Response(3, result, error) => {
                     if let Some(err) = error {
                         let _ = tx.send(StreamEvent::Error(err.clone())).await;
                         return Err(err);
+                    }
+                    if let Some(tok) = extract_thinking_tokens(&result) {
+                        let _ = tx.send(tok).await;
                     }
                     let _ = tx.send(StreamEvent::Done).await;
                     return Ok(());
@@ -388,5 +424,32 @@ mod tests {
             StreamEvent::Done,
         ];
         assert_eq!(got, exp);
+    }
+
+    #[test]
+    fn parses_acp_thinking_token_counts() {
+        let u1 = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"ok"},"usage":{"thoughtTokens":51}}}}"#;
+        assert_eq!(
+            parse_acp_message(u1),
+            AcpMessage::Events(vec![
+                StreamEvent::TextDelta("ok".into()),
+                StreamEvent::ThinkingTokens(51),
+            ])
+        );
+
+        let u2 = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"usage_update","usage":{"thinking_tokens":23}}}}"#;
+        assert_eq!(
+            parse_acp_message(u2),
+            AcpMessage::Events(vec![StreamEvent::ThinkingTokens(23)])
+        );
+
+        let u3 = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"turn_usage","turnUsage":{"thoughtTokens":19}}}}"#;
+        assert_eq!(
+            parse_acp_message(u3),
+            AcpMessage::Events(vec![StreamEvent::ThinkingTokens(19)])
+        );
+
+        let zero = r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"usage_update","usage":{"thoughtTokens":0}}}}"#;
+        assert_eq!(parse_acp_message(zero), AcpMessage::Events(Vec::new()));
     }
 }

@@ -8,6 +8,7 @@ use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::code_index::{ProjectKind, ProposalSeverity};
+use crate::i18n::{active_lang, tr, UiLang};
 use crate::loadout_bridge::{BridgeState, ContextDef, SkillEntry};
 
 use super::shortcuts::{ChatAction, ShortcutMap, ShortcutRecorder};
@@ -197,7 +198,10 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
                 core_left_title(
                     &model.bridge_state,
                     model.settings_drilled,
-                    " 1:CORE // ТЕКУЩИЙ ПРОЕКТ (SKILLS · PACKS · RULES · BUILDS) ",
+                    tr(
+                        " 1:CORE // CURRENT PROJECT (SKILLS · PACKS · RULES · BUILDS) ",
+                        " 1:CORE // ТЕКУЩИЙ ПРОЕКТ (SKILLS · PACKS · RULES · BUILDS) ",
+                    ),
                 ),
                 " INSPECTOR ",
                 build_core_pane_for(
@@ -207,26 +211,42 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
                 ),
             ),
             SettingsTab::Ctx => (
-                " 2:CTX // ТЕМА И КОНТЕКСТ ТЕКУЩЕГО ПРОЕКТА ".into(),
+                tr(
+                    " 2:CTX // THEME, LANGUAGE & PROJECT CONTEXT ",
+                    " 2:CTX // ТЕМА, ЯЗЫК И КОНТЕКСТ ТЕКУЩЕГО ПРОЕКТА ",
+                )
+                .into(),
                 " INSPECTOR ",
                 build_settings_ctx_pane(model),
             ),
             SettingsTab::Shortcuts => {
                 let actions = ChatAction::all();
+                let idx = model.settings_cursor.saturating_add(1).min(actions.len());
+                let total = actions.len();
                 (
-                    format!(
-                        " 3:SHORTCUTS ({}/{}) // ENTER: EDIT ДО 3 КНОПОК ",
-                        model.settings_cursor.saturating_add(1).min(actions.len()),
-                        actions.len()
+                    match active_lang() {
+                        UiLang::En => {
+                            format!(" 3:SHORTCUTS ({idx}/{total}) // ENTER: EDIT UP TO 3 KEYS ")
+                        }
+                        UiLang::Ru => {
+                            format!(" 3:SHORTCUTS ({idx}/{total}) // ENTER: EDIT ДО 3 КНОПОК ")
+                        }
+                    },
+                    tr(
+                        " SHORTCUTS // KEYBINDINGS & RECORDER ",
+                        " SHORTCUTS // НАСТРОЙКА И ЗАПИСЬ КЛАВИШ ",
                     ),
-                    " SHORTCUTS // НАСТРОЙКА И ЗАПИСЬ КЛАВИШ ",
                     build_shortcuts_pane(model),
                 )
             }
             SettingsTab::Models => unreachable!(),
             SettingsTab::Map => {
                 let left_title = if model.code_index_loading {
-                    " 5:MAP // ИНДЕКСАЦИЯ MERKLE-ДЕРЕВА... ".into()
+                    tr(
+                        " 5:MAP // INDEXING MERKLE TREE... ",
+                        " 5:MAP // ИНДЕКСАЦИЯ MERKLE-ДЕРЕВА... ",
+                    )
+                    .into()
                 } else if let Some(ref rep) = model.code_index {
                     let short_root: String = rep.merkle_root.chars().take(8).collect();
                     format!(
@@ -234,7 +254,11 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
                         rep.total_files, rep.total_symbols
                     )
                 } else {
-                    " 5:MAP // КАРТА ФАЙЛОВ И СТРУКТУРА ".into()
+                    tr(
+                        " 5:MAP // FILE MAP & STRUCTURE ",
+                        " 5:MAP // КАРТА ФАЙЛОВ И СТРУКТУРА ",
+                    )
+                    .into()
                 };
                 (
                     left_title,
@@ -289,19 +313,29 @@ pub fn draw_exp_harness(frame: &mut Frame, area: Rect, model: &UiModel) {
             core_left_title(
                 &model.exp_state,
                 model.exp_drilled,
-                " 1:CORE // ЭКСПОРТ ХАРНЕССА (SKILLS · PACKS · RULES · BUILDS) ",
+                tr(
+                    " 1:CORE // EXPORT HARNESS (SKILLS · PACKS · RULES · BUILDS) ",
+                    " 1:CORE // ЭКСПОРТ ХАРНЕССА (SKILLS · PACKS · RULES · BUILDS) ",
+                ),
             ),
             " INSPECTOR ",
             build_core_pane_for(&model.exp_state, model.exp_cursor, model.exp_drilled),
         ),
         ExpHarnessTab::Target => (
-            " 2:TARGET // ПАПКА ПРОЕКТА (PATH) · TARGET CLI · CTX ".into(),
+            tr(
+                " 2:TARGET // PROJECT PATH · TARGET CLI · CTX ",
+                " 2:TARGET // ПАПКА ПРОЕКТА (PATH) · TARGET CLI · CTX ",
+            )
+            .into(),
             " INSPECTOR ",
             build_exp_target_pane(model),
         ),
         ExpHarnessTab::Show => (
             " 3:SHOW // SUMMARY & APPLY ".into(),
-            " HARNESS OVERVIEW // ИТОГОВАЯ СВОДКА ",
+            tr(
+                " HARNESS OVERVIEW // FINAL SUMMARY ",
+                " HARNESS OVERVIEW // ИТОГОВАЯ СВОДКА ",
+            ),
             build_show_pane(model),
         ),
     };
@@ -405,7 +439,10 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                 }
                 out.push(Line::raw(""));
                 out.push(ln(
-                    "[Space] Вкл/выкл группу  [Enter/→] Скиллы  [1-3/Tab] Вкладки",
+                    tr(
+                        "[Space] Toggle group  [Enter/→] Skills  [1-3/Tab] Tabs",
+                        "[Space] Вкл/выкл группу  [Enter/→] Скиллы  [1-3/Tab] Вкладки",
+                    ),
                     GOLD,
                 ));
                 out
@@ -434,7 +471,10 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                 }
                 out.push(Line::raw(""));
                 out.push(ln(
-                    "[Space] Вкл/выкл весь пак  [Enter/→] Выбрать скиллы",
+                    tr(
+                        "[Space] Toggle entire pack  [Enter/→] Select skills",
+                        "[Space] Вкл/выкл весь пак  [Enter/→] Выбрать скиллы",
+                    ),
                     GOLD,
                 ));
                 out
@@ -442,7 +482,10 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
             CoreFolder::Rules => {
                 let mut out = vec![
                     Line::styled("Workflow Guardrails [RULES]", theme::bold(AMBER)),
-                    Line::raw("Политики планирования, проверок, безопасности и делегирования."),
+                    Line::raw(tr(
+                        "Planning, verification, safety, and delegation policies.",
+                        "Политики планирования, проверок, безопасности и делегирования.",
+                    )),
                     Line::raw(""),
                 ];
                 for r in &bs.rule_defs {
@@ -453,16 +496,30 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                     ));
                 }
                 out.push(Line::raw(""));
-                out.push(ln("[Enter/→] Открыть и переключить правила", GOLD));
+                out.push(ln(
+                    tr(
+                        "[Enter/→] Open and toggle rules",
+                        "[Enter/→] Открыть и переключить правила",
+                    ),
+                    GOLD,
+                ));
                 out
             }
             CoreFolder::Builds => {
+                let title = match active_lang() {
+                    UiLang::En => {
+                        format!("Preset builds [BUILDS] — active <{}>", bs.loadout.preset)
+                    }
+                    UiLang::Ru => {
+                        format!("Готовые сборки [BUILDS] — активна <{}>", bs.loadout.preset)
+                    }
+                };
                 let mut out = vec![
-                    Line::styled(
-                        format!("Готовые сборки [BUILDS] — активна <{}>", bs.loadout.preset),
-                        theme::bold(AMBER),
-                    ),
-                    Line::raw("Быстрый выбор сбалансированного профиля скиллов и паков."),
+                    Line::styled(title, theme::bold(AMBER)),
+                    Line::raw(tr(
+                        "Quick selection of a balanced skill and pack profile.",
+                        "Быстрый выбор сбалансированного профиля скиллов и паков.",
+                    )),
                     Line::raw(""),
                 ];
                 for p in &bs.presets {
@@ -484,7 +541,13 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                     ));
                 }
                 out.push(Line::raw(""));
-                out.push(ln("[Enter/→] Открыть список сборок", GOLD));
+                out.push(ln(
+                    tr(
+                        "[Enter/→] Open preset builds list",
+                        "[Enter/→] Открыть список сборок",
+                    ),
+                    GOLD,
+                ));
                 out
             }
         })
@@ -524,7 +587,10 @@ fn skill_pane(bs: &BridgeState, skills: &[SkillEntry], cur: usize) -> ForgePane 
                     .map(|(i, st)| ln(format!("  {}. {st}", i + 1), STEEL)),
             );
             out.push(ln(
-                "[Space/Enter] Вкл/выкл скилл  [←/Esc] Назад в 1:CORE",
+                tr(
+                    "[Space/Enter] Toggle skill  [←/Esc] Back to 1:CORE",
+                    "[Space/Enter] Вкл/выкл скилл  [←/Esc] Назад в 1:CORE",
+                ),
                 NEON_GREEN,
             ));
             out
@@ -552,7 +618,10 @@ fn rules_pane(bs: &BridgeState, cur: usize) -> ForgePane {
                 Line::raw(r.description.clone()),
                 Line::raw(""),
                 ln(
-                    "[Space/Enter] Переключить правило  [←/Esc] Назад в 1:CORE",
+                    tr(
+                        "[Space/Enter] Toggle rule  [←/Esc] Back to 1:CORE",
+                        "[Space/Enter] Переключить правило  [←/Esc] Назад в 1:CORE",
+                    ),
                     GOLD,
                 ),
             ]
@@ -584,7 +653,10 @@ fn builds_pane(bs: &BridgeState, cur: usize) -> ForgePane {
                 ),
                 Line::raw(""),
                 ln(
-                    "[Enter/Space] Загрузить сборку  [←/Esc] Назад в 1:CORE",
+                    tr(
+                        "[Enter/Space] Load preset  [←/Esc] Back to 1:CORE",
+                        "[Enter/Space] Загрузить сборку  [←/Esc] Назад в 1:CORE",
+                    ),
                     GOLD,
                 ),
             ]
@@ -599,11 +671,20 @@ fn build_ctx_inspector(c: &ContextDef, val: usize, hint: &str) -> Vec<Line<'stat
         Line::raw(c.description.clone()),
         Line::raw(""),
         ln(
-            format!("Текущее значение: {}", fmt_unit(val, &c.unit)),
+            format!(
+                "{}: {}",
+                tr("Current value", "Текущее значение"),
+                fmt_unit(val, &c.unit)
+            ),
             NEON_GREEN,
         ),
         ln(
-            format!("Доступные шаги: {:?} ({})", c.choices, c.unit),
+            format!(
+                "{}: {:?} ({})",
+                tr("Available steps", "Доступные шаги"),
+                c.choices,
+                c.unit
+            ),
             CYAN,
         ),
         Line::raw(""),
@@ -611,13 +692,35 @@ fn build_ctx_inspector(c: &ContextDef, val: usize, hint: &str) -> Vec<Line<'stat
     ]
 }
 
+fn theme_description(id: &str, ru: &'static str) -> &'static str {
+    let en = match id {
+        "nerv" => "Classic NERV terminal: amber, MAGI neon green, and cyan",
+        "unit-01" => "EVA Unit-01 violet armor, acid green neon, and AT-field gold",
+        "unit-02" => "EVA Unit-02 crimson chassis, fiery gold, and warm amber",
+        "matrix" => "Monochrome green CRT phosphor, emerald accents, and black screen",
+        "cyberpunk" => "Night neon: hot magenta, electric cyan, and acid yellow",
+        "tokyo-night" => "Soft indigo, lavender, teal, and deep slate background",
+        "catppuccin" => "Pastel mocha: lavender, mint, peach, and soft dark background",
+        "nord" => "Arctic ice blue, aurora borealis, and polar night",
+        _ => "Custom terminal color palette",
+    };
+    tr(en, ru)
+}
+
 fn build_settings_ctx_pane(model: &UiModel) -> ForgePane {
     let bs = &model.bridge_state;
     let cur_theme = theme::resolve_theme(&model.config.theme);
-    let mut rows = vec![(
-        format!("THEME: {} ({})", cur_theme.id, cur_theme.name),
-        PURPLE,
-    )];
+    let cur_lang = UiLang::from_code(&model.config.language);
+    let mut rows = vec![
+        (
+            format!("THEME: {} ({})", cur_theme.id, cur_theme.name),
+            PURPLE,
+        ),
+        (
+            format!("{}: {}", tr("LANGUAGE", "ЯЗЫК"), cur_lang.display_name()),
+            CYAN,
+        ),
+    ];
     for c in &bs.context_defs {
         let val = bs.loadout.context.get(&c.key).copied().unwrap_or(c.default);
         rows.push((
@@ -633,7 +736,7 @@ fn build_settings_ctx_pane(model: &UiModel) -> ForgePane {
                 format!("THEME — {} ({})", cur_theme.name, cur_theme.id),
                 AMBER,
             ),
-            Line::raw(cur_theme.description_ru),
+            Line::raw(theme_description(cur_theme.id, cur_theme.description_ru)),
             Line::raw(""),
         ];
         for t in theme::all_themes() {
@@ -656,16 +759,62 @@ fn build_settings_ctx_pane(model: &UiModel) -> ForgePane {
         }
         out.push(Line::raw(""));
         out.push(ln(
-            "[← / → / Space] Сменить тему  [Enter] Интерактивный выбор (/themes)",
+            tr(
+                "[← / → / Space] Switch theme  [Enter] Interactive picker (/themes)",
+                "[← / → / Space] Сменить тему  [Enter] Интерактивный выбор (/themes)",
+            ),
             GOLD,
         ));
         out
-    } else if let Some(c) = bs.context_defs.get(cur - 1) {
+    } else if cur == 1 {
+        let en_active = cur_lang == UiLang::En;
+        vec![
+            bld(
+                format!("{} — {}", tr("LANGUAGE", "ЯЗЫК"), cur_lang.display_name()),
+                AMBER,
+            ),
+            Line::raw(tr(
+                "Controls the interface language across all HUD screens, modals, and status hints.",
+                "Управляет языком интерфейса всех экранов HUD, модальных окон и подсказок.",
+            )),
+            Line::raw(""),
+            ln(
+                format!("  {} en  — English (EN)", if en_active { "▸" } else { " " }),
+                if en_active { NEON_GREEN } else { CYAN },
+            ),
+            ln(
+                format!(
+                    "  {} ru  — {}",
+                    if !en_active { "▸" } else { " " },
+                    tr("Russian (RU)", "Русский (RU)")
+                ),
+                if !en_active { NEON_GREEN } else { CYAN },
+            ),
+            Line::raw(""),
+            ln(
+                tr(
+                    "[← / → / Enter / Space] Toggle UI language (en / ru)",
+                    "[← / → / Enter / Space] Переключить язык интерфейса (en / ru)",
+                ),
+                GOLD,
+            ),
+            ln(
+                tr(
+                    "Chat command: /lang [en|ru]",
+                    "Команда в чате: /lang [en|ru]",
+                ),
+                CYAN,
+            ),
+        ]
+    } else if let Some(c) = cur.checked_sub(2).and_then(|i| bs.context_defs.get(i)) {
         let val = bs.loadout.context.get(&c.key).copied().unwrap_or(c.default);
         build_ctx_inspector(
             c,
             val,
-            "[← / → / Space / Enter] Изменить параметр  [a] Применить к проекту",
+            tr(
+                "[← / → / Space / Enter] Change parameter  [a] Apply to project",
+                "[← / → / Space / Enter] Изменить параметр  [a] Применить к проекту",
+            ),
         )
     } else {
         Vec::new()
@@ -701,25 +850,58 @@ fn join_capped(items: &[String], limit: usize, suffix_unit: &str) -> String {
 fn build_settings_map_pane(model: &UiModel) -> ForgePane {
     let Some(ref rep) = model.code_index else {
         let rows = if model.code_index_loading {
-            vec![("  Индексация Merkle-дерева и символов...".to_string(), GOLD)]
+            vec![(
+                tr(
+                    "  Indexing Merkle tree and symbols...",
+                    "  Индексация Merkle-дерева и символов...",
+                )
+                .to_string(),
+                GOLD,
+            )]
         } else {
             vec![(
-                "  Индекс ещё не собран — нажмите [r] для сканирования".to_string(),
+                tr(
+                    "  Index not built yet — press [r] to scan",
+                    "  Индекс ещё не собран — нажмите [r] для сканирования",
+                )
+                .to_string(),
                 STEEL,
             )]
         };
         let detail = vec![
             bld("MERKLE CODE INDEX & STRUCTURE AUDIT", AMBER),
-            Line::raw("Локальный Merkle-индекс (в стиле Cursor) вычисляет SHA-256 хеши файлов,"),
-            Line::raw("извлекает символы/импорты и сохраняет их в SQLite FTS5."),
+            Line::raw(tr(
+                "Local Merkle index computes SHA-256 file hashes,",
+                "Локальный Merkle-индекс (в стиле Cursor) вычисляет SHA-256 хеши файлов,",
+            )),
+            Line::raw(tr(
+                "extracts symbols/imports, and stores them in SQLite FTS5.",
+                "извлекает символы/импорты и сохраняет их в SQLite FTS5.",
+            )),
             Line::raw(""),
-            Line::raw(
+            Line::raw(tr(
+                "Structure audit detects project kind (new / existing), stack, and style,",
                 "Аудит структуры определяет тип проекта (новый / существующий), стек и стиль,",
-            ),
-            Line::raw("а также формирует предложения по реструктуризации каталогов."),
+            )),
+            Line::raw(tr(
+                "and generates directory restructuring proposals.",
+                "а также формирует предложения по реструктуризации каталогов.",
+            )),
             Line::raw(""),
-            ln("[r] Переиндексировать рабочее пространство", NEON_GREEN),
-            ln("[g] Обновить .project-context/code-map.md", CYAN),
+            ln(
+                tr(
+                    "[r] Re-index workspace",
+                    "[r] Переиндексировать рабочее пространство",
+                ),
+                NEON_GREEN,
+            ),
+            ln(
+                tr(
+                    "[g] Update .project-context/code-map.md",
+                    "[g] Обновить .project-context/code-map.md",
+                ),
+                CYAN,
+            ),
         ];
         return (rows, detail);
     };
@@ -742,8 +924,8 @@ fn build_settings_map_pane(model: &UiModel) -> ForgePane {
     }
 
     let kind_label = match rep.audit.project_kind {
-        ProjectKind::New => "NEW (новый)",
-        ProjectKind::Existing => "EXISTING (существующий)",
+        ProjectKind::New => tr("NEW", "NEW (новый)"),
+        ProjectKind::Existing => tr("EXISTING", "EXISTING (существующий)"),
     };
     let stack = if rep.audit.detected_stack.is_empty() {
         "—".to_string()
@@ -773,7 +955,10 @@ fn build_settings_map_pane(model: &UiModel) -> ForgePane {
             STEEL,
         ),
         ln(
-            "[r] Re-index · [g] Write code-map.md · [Enter] В чат (реструктуризация)",
+            tr(
+                "[r] Re-index · [g] Write code-map.md · [Enter] Send to chat (restructure)",
+                "[r] Re-index · [g] Write code-map.md · [Enter] В чат (реструктуризация)",
+            ),
             NEON_GREEN,
         ),
         Line::raw(""),
@@ -800,7 +985,10 @@ fn build_settings_map_pane(model: &UiModel) -> ForgePane {
         ));
         detail.push(Line::raw(""));
         detail.push(ln(
-            "Нажмите Enter — план реструктуризации подставится в 1:CHAT",
+            tr(
+                "Press Enter to load the restructuring plan into 1:CHAT",
+                "Нажмите Enter — план реструктуризации подставится в 1:CHAT",
+            ),
             GOLD,
         ));
     } else if let Some(file) = rep.files.get(cur - prop_count) {
@@ -831,6 +1019,133 @@ fn build_settings_map_pane(model: &UiModel) -> ForgePane {
     (rows, detail)
 }
 
+fn shortcut_category(action: ChatAction) -> &'static str {
+    let en = match action {
+        ChatAction::ClearInput
+        | ChatAction::InsertNewline
+        | ChatAction::DeleteWord
+        | ChatAction::DeleteForward
+        | ChatAction::WordLeft
+        | ChatAction::WordRight
+        | ChatAction::LineHome
+        | ChatAction::LineEnd => "INPUT & CURSOR",
+        ChatAction::PasteClipboard
+        | ChatAction::ToggleChips
+        | ChatAction::ToggleThinking
+        | ChatAction::CopyChat
+        | ChatAction::ClearChat
+        | ChatAction::CancelStream => "CHAT & BUFFER",
+        ChatAction::CloseSession
+        | ChatAction::NewSession
+        | ChatAction::PrevSession
+        | ChatAction::NextSession
+        | ChatAction::Session1
+        | ChatAction::Session2
+        | ChatAction::Session3
+        | ChatAction::Session4
+        | ChatAction::Session5
+        | ChatAction::Session6
+        | ChatAction::Session7
+        | ChatAction::Session8
+        | ChatAction::Session9 => "CHAT SESSIONS",
+    };
+    tr(en, action.category_ru())
+}
+
+fn shortcut_label(action: ChatAction) -> &'static str {
+    let en = match action {
+        ChatAction::ClearInput => "Clear input line",
+        ChatAction::InsertNewline => "Insert newline (multiline input)",
+        ChatAction::DeleteWord => "Delete word left of cursor",
+        ChatAction::DeleteForward => "Delete character right of cursor",
+        ChatAction::WordLeft => "Move cursor one word left",
+        ChatAction::WordRight => "Move cursor one word right",
+        ChatAction::LineHome => "Move cursor to start of line",
+        ChatAction::LineEnd => "Move cursor to end of line",
+        ChatAction::PasteClipboard => "Paste from clipboard ([IMAGE_N] / [PASTE_N])",
+        ChatAction::ToggleChips => "Expand / collapse chips",
+        ChatAction::ToggleThinking => "Show / hide thinking",
+        ChatAction::CopyChat => "Copy selection / reply",
+        ChatAction::ClearChat => "Clear current session history",
+        ChatAction::CancelStream => "Stop reply / script / reset",
+        ChatAction::CloseSession => "Close active chat session",
+        ChatAction::NewSession => "Create new chat session",
+        ChatAction::PrevSession => "Previous chat session",
+        ChatAction::NextSession => "Next chat session",
+        ChatAction::Session1 => "Chat session #1 (switch / create)",
+        ChatAction::Session2 => "Chat session #2 (switch / create)",
+        ChatAction::Session3 => "Chat session #3 (switch / create)",
+        ChatAction::Session4 => "Chat session #4 (switch / create)",
+        ChatAction::Session5 => "Chat session #5 (switch / create)",
+        ChatAction::Session6 => "Chat session #6 (switch / create)",
+        ChatAction::Session7 => "Chat session #7 (switch / create)",
+        ChatAction::Session8 => "Chat session #8 (switch / create)",
+        ChatAction::Session9 => "Chat session #9 (switch / create)",
+    };
+    tr(en, action.label_ru())
+}
+
+fn shortcut_description(action: ChatAction) -> &'static str {
+    let en = match action {
+        ChatAction::ClearInput => {
+            "Clears all text in the chat input box (fallback: Ctrl+U)."
+        }
+        ChatAction::InsertNewline => {
+            "Inserts a newline in INPUT without sending (fallback in basic terminals: Alt+Enter / Ctrl+J)."
+        }
+        ChatAction::DeleteWord => {
+            "Deletes one word left of the cursor (fallback: Ctrl+Backspace / Alt+Backspace)."
+        }
+        ChatAction::DeleteForward => "Deletes one character right of the cursor in INPUT.",
+        ChatAction::WordLeft => {
+            "Moves the cursor one word left in INPUT (fallback: Ctrl+Left / Alt+B)."
+        }
+        ChatAction::WordRight => {
+            "Moves the cursor one word right in INPUT (fallback: Ctrl+Right / Alt+F)."
+        }
+        ChatAction::LineHome => "Moves the cursor to the start of the current input line (fallback: Ctrl+A).",
+        ChatAction::LineEnd => "Moves the cursor to the end of the current input line.",
+        ChatAction::PasteClipboard => {
+            "Reads an image or text from the system clipboard and folds large pastes into chips (fallback: Alt+V)."
+        }
+        ChatAction::ToggleChips => {
+            "Toggles expansion of attached [IMAGE_N] and [PASTE_N] blocks in input or last message."
+        }
+        ChatAction::ToggleThinking => {
+            "Expands or hides model reasoning (thinking) in chat during streaming and in history."
+        }
+        ChatAction::CopyChat => {
+            "Copies the active chat selection or the latest agent response to the clipboard."
+        }
+        ChatAction::ClearChat => "Clears the visible message log of the current session on 1:CHAT.",
+        ChatAction::CancelStream => {
+            "Clears text selection, closes popups, or aborts an active response stream."
+        }
+        ChatAction::CloseSession => "Closes the active chat session and switches to an adjacent one.",
+        ChatAction::NewSession => "Creates a new empty chat session (fallback: Alt++).",
+        ChatAction::PrevSession => "Switches chat to the previous open session.",
+        ChatAction::NextSession => "Switches chat to the next open session.",
+        ChatAction::Session1 => "Switches to session #1 or creates missing slots.",
+        ChatAction::Session2 => "Switches to session #2 or creates missing slots.",
+        ChatAction::Session3 => "Switches to session #3 or creates missing slots.",
+        ChatAction::Session4 => "Switches to session #4 or creates missing slots.",
+        ChatAction::Session5 => "Switches to session #5 or creates missing slots.",
+        ChatAction::Session6 => "Switches to session #6 or creates missing slots.",
+        ChatAction::Session7 => "Switches to session #7 or creates missing slots.",
+        ChatAction::Session8 => "Switches to session #8 or creates missing slots.",
+        ChatAction::Session9 => "Switches to session #9 or creates missing slots.",
+    };
+    tr(en, action.description_ru())
+}
+
+fn recorder_preview_label(rec: &ShortcutRecorder) -> String {
+    if rec.recorded_buttons() == 0 {
+        tr("press up to 3 keys...", "нажмите до 3 кнопок...").to_string()
+    } else {
+        rec.preview_label()
+    }
+}
+
 fn build_shortcuts_pane(model: &UiModel) -> ForgePane {
     let actions = ChatAction::all();
     let rows = actions
@@ -842,7 +1157,11 @@ fn build_shortcuts_pane(model: &UiModel) -> ForgePane {
                 .filter(|r| r.action == action)
             {
                 (
-                    format!("● [EDIT: {}] {}", rec.preview_label(), action.label_ru()),
+                    format!(
+                        "● [EDIT: {}] {}",
+                        recorder_preview_label(rec),
+                        shortcut_label(action)
+                    ),
                     AMBER,
                 )
             } else {
@@ -853,7 +1172,7 @@ fn build_shortcuts_pane(model: &UiModel) -> ForgePane {
                     CYAN
                 };
                 (
-                    format!("[{:<15}] {}", bind.display(), action.label_ru()),
+                    format!("[{:<15}] {}", bind.display(), shortcut_label(action)),
                     col,
                 )
             }
@@ -865,26 +1184,46 @@ fn build_shortcuts_pane(model: &UiModel) -> ForgePane {
             let bind = model.shortcuts.binding_for(action);
             let def = action.default_binding();
             vec![
-                bld(action.label_ru(), AMBER),
-                ln(format!("[{}]", action.category_ru()), PURPLE),
-                Line::raw(action.description_ru()),
+                bld(shortcut_label(action), AMBER),
+                ln(format!("[{}]", shortcut_category(action)), PURPLE),
+                Line::raw(shortcut_description(action)),
                 Line::raw(""),
                 ln(
                     format!(
-                        "Текущий шорткат : {} ({} / 3 кнопок)",
+                        "{:<16}: {} ({} / 3 {})",
+                        tr("Current shortcut", "Текущий шорткат"),
                         bind.display(),
-                        bind.total_buttons()
+                        bind.total_buttons(),
+                        tr("keys", "кнопок")
                     ),
                     NEON_GREEN,
                 ),
-                ln(format!("По умолчанию    : {}", def.display()), CYAN),
+                ln(
+                    format!("{:<16}: {}", tr("Default", "По умолчанию"), def.display()),
+                    CYAN,
+                ),
                 Line::raw(""),
                 ln(
-                    "[Enter] Режим EDIT — записать свой шорткат с клавиатуры (до 3 кнопок)",
+                    tr(
+                        "[Enter] EDIT mode — record custom shortcut from keyboard (up to 3 keys)",
+                        "[Enter] Режим EDIT — записать свой шорткат с клавиатуры (до 3 кнопок)",
+                    ),
                     GOLD,
                 ),
-                ln("[r]     Сбросить выбранный шорткат по умолчанию", GOLD),
-                ln("[R]     Сбросить все шорткаты чата по умолчанию", GOLD),
+                ln(
+                    tr(
+                        "[r]     Reset selected shortcut to default",
+                        "[r]     Сбросить выбранный шорткат по умолчанию",
+                    ),
+                    GOLD,
+                ),
+                ln(
+                    tr(
+                        "[R]     Reset all chat shortcuts to defaults",
+                        "[R]     Сбросить все шорткаты чата по умолчанию",
+                    ),
+                    GOLD,
+                ),
             ]
         })
         .unwrap_or_default();
@@ -911,48 +1250,91 @@ fn build_exp_target_pane(model: &UiModel) -> ForgePane {
     let cur = model.exp_cursor;
     let detail = if cur == 0 {
         vec![
-            bld("PATH — Целевая папка проекта для экспорта харнесса", AMBER),
-            Line::raw(""),
-            ln(format!("Текущий путь: {}", model.target_path), NEON_GREEN),
-            Line::raw(""),
-            Line::raw("Укажи любой существующий или новый каталог проекта (поддерживается ~/...)."),
-            Line::raw("После настройки перейди на вкладку [3:SHOW] и нажми APPLY TO PROJECT."),
-            Line::raw(""),
-            ln("[Enter / Space] Выбрать или ввести путь к проекту", GOLD),
-        ]
-    } else if cur == 1 {
-        let (files_hint, cli_cmd) = BridgeState::adapter_destination_hint(&bs.loadout.adapter);
-        vec![
             bld(
-                "TARGET CLI — Для какого агента/провайдера генерировать файлы",
+                tr(
+                    "PATH — Target project folder for harness export",
+                    "PATH — Целевая папка проекта для экспорта харнесса",
+                ),
                 AMBER,
             ),
             Line::raw(""),
             ln(
                 format!(
-                    "Выбран адаптер: {}  (все: {})",
+                    "{}: {}",
+                    tr("Current path", "Текущий путь"),
+                    model.target_path
+                ),
+                NEON_GREEN,
+            ),
+            Line::raw(""),
+            Line::raw(tr(
+                "Specify any existing or new project directory (~/... supported).",
+                "Укажи любой существующий или новый каталог проекта (поддерживается ~/...).",
+            )),
+            Line::raw(tr(
+                "After configuring, open [3:SHOW] and press APPLY TO PROJECT.",
+                "После настройки перейди на вкладку [3:SHOW] и нажми APPLY TO PROJECT.",
+            )),
+            Line::raw(""),
+            ln(
+                tr(
+                    "[Enter / Space] Choose or enter project path",
+                    "[Enter / Space] Выбрать или ввести путь к проекту",
+                ),
+                GOLD,
+            ),
+        ]
+    } else if cur == 1 {
+        let (files_hint, cli_cmd) = BridgeState::adapter_destination_hint(&bs.loadout.adapter);
+        vec![
+            bld(
+                tr(
+                    "TARGET CLI — Agent/provider to generate files for",
+                    "TARGET CLI — Для какого агента/провайдера генерировать файлы",
+                ),
+                AMBER,
+            ),
+            Line::raw(""),
+            ln(
+                format!(
+                    "{}: {}  ({}: {})",
+                    tr("Selected adapter", "Выбран адаптер"),
                     bs.loadout.adapter,
+                    tr("all", "все"),
                     bs.adapters.join(" · ")
                 ),
                 CYAN,
             ),
-            ln(format!("Файлы в проекте: {files_hint}"), NEON_GREEN),
+            ln(
+                format!("{}: {files_hint}", tr("Project files", "Файлы в проекте")),
+                NEON_GREEN,
+            ),
             ln(
                 format!(
-                    "Как работать дальше в своём CLI: cd {} && {cli_cmd}",
+                    "{}: cd {} && {cli_cmd}",
+                    tr("Next step in your CLI", "Как работать дальше в своём CLI"),
                     shorten_path_display(&model.target_path, 34)
                 ),
                 GOLD,
             ),
             Line::raw(""),
-            ln("[← / → / Space / Enter] Сменить целевой CLI адаптер", GOLD),
+            ln(
+                tr(
+                    "[← / → / Space / Enter] Switch target CLI adapter",
+                    "[← / → / Space / Enter] Сменить целевой CLI адаптер",
+                ),
+                GOLD,
+            ),
         ]
     } else if let Some(c) = bs.context_defs.get(cur - 2) {
         let val = bs.loadout.context.get(&c.key).copied().unwrap_or(c.default);
         build_ctx_inspector(
             c,
             val,
-            "[← / → / Space / Enter] Изменить параметр контекста",
+            tr(
+                "[← / → / Space / Enter] Change context parameter",
+                "[← / → / Space / Enter] Изменить параметр контекста",
+            ),
         )
     } else {
         Vec::new()
@@ -970,7 +1352,7 @@ fn build_show_pane(model: &UiModel) -> ForgePane {
         .filter(|r| bs.loadout.rules.get(&r.key).copied().unwrap_or(r.default))
         .count();
     let packs_str = if bs.loadout.packs.is_empty() {
-        "нет (только базовый CORE)".to_string()
+        tr("none (base CORE only)", "нет (только базовый CORE)").to_string()
     } else {
         bs.loadout.packs.join(", ")
     };
@@ -982,7 +1364,11 @@ fn build_show_pane(model: &UiModel) -> ForgePane {
             rep.removed.len(),
             rep.conflicts.len()
         ),
-        None => "Dry-Run: нажми [r] для предпросмотра файлов".into(),
+        None => tr(
+            "Dry-Run: press [r] to preview files",
+            "Dry-Run: нажми [r] для предпросмотра файлов",
+        )
+        .into(),
     };
 
     let rows = vec![
@@ -1027,18 +1413,30 @@ fn build_show_pane(model: &UiModel) -> ForgePane {
         .collect();
 
     let mut det = vec![
-        Line::styled("КУДА БУДЕТ УСТАНОВЛЕН ХАРНЕСС", theme::bold(AMBER)),
+        Line::styled(
+            tr("HARNESS INSTALL TARGET", "КУДА БУДЕТ УСТАНОВЛЕН ХАРНЕСС"),
+            theme::bold(AMBER),
+        ),
         ln(
-            format!("  Папка проекта : {}", model.target_path),
+            format!(
+                "  {} : {}",
+                tr("Project path", "Папка проекта"),
+                model.target_path
+            ),
             NEON_GREEN,
         ),
         ln(
-            format!("  Целевой CLI   : {} -> {files_hint}", bs.loadout.adapter),
+            format!(
+                "  {}   : {} -> {files_hint}",
+                tr("Target CLI", "Целевой CLI"),
+                bs.loadout.adapter
+            ),
             CYAN,
         ),
         ln(
             format!(
-                "  Сборка и бюджет: <{}> · {live_tok}/{} tok · Risk: {} % · Auto-compact: {} % · Idle: {} sec",
+                "  {}: <{}> · {live_tok}/{} tok · Risk: {} % · Auto-compact: {} % · Idle: {} sec",
+                tr("Build & budget", "Сборка и бюджет"),
                 bs.loadout.preset,
                 bs.budget.soft_ceiling,
                 bs.risk_threshold(),
@@ -1048,7 +1446,10 @@ fn build_show_pane(model: &UiModel) -> ForgePane {
             GOLD,
         ),
         Line::raw(""),
-        Line::styled("СВОДКА СКИЛЛОВ И ПРАВИЛ", theme::bold(AMBER)),
+        Line::styled(
+            tr("SKILLS & RULES SUMMARY", "СВОДКА СКИЛЛОВ И ПРАВИЛ"),
+            theme::bold(AMBER),
+        ),
         ln(
             format!(
                 "  CORE ({core_on}/{core_total}): {}",
@@ -1057,15 +1458,20 @@ fn build_show_pane(model: &UiModel) -> ForgePane {
             CYAN,
         ),
         ln(
-            format!("  Доп. паки    : {packs_str} ({pack_on} скиллов)"),
+            format!(
+                "  {}    : {packs_str} ({pack_on} {})",
+                tr("Extra packs", "Доп. паки"),
+                tr("skills", "скиллов")
+            ),
             GOLD,
         ),
         ln(
             format!(
-                "  Правила ({rules_on}/{}): {}",
+                "  {} ({rules_on}/{}): {}",
+                tr("Rules", "Правила"),
                 bs.rule_defs.len(),
                 if active_rules.is_empty() {
-                    "все выключены".into()
+                    tr("all disabled", "все выключены").into()
                 } else {
                     active_rules.join(", ")
                 }
@@ -1076,16 +1482,23 @@ fn build_show_pane(model: &UiModel) -> ForgePane {
     ];
 
     if let Some(rep) = &model.show_preview {
-        det.push(Line::styled(
-            format!(
+        let preview_hdr = match active_lang() {
+            UiLang::En => format!(
+                "FILE PREVIEW (+{} created · ~{} updated · -{} removed · !{} conflicts)",
+                rep.created.len(),
+                rep.updated.len(),
+                rep.removed.len(),
+                rep.conflicts.len()
+            ),
+            UiLang::Ru => format!(
                 "ПРЕДПРОСМОТР ФАЙЛОВ (+{} создано · ~{} обновлено · -{} удалено · !{} конфликтов)",
                 rep.created.len(),
                 rep.updated.len(),
                 rep.removed.len(),
                 rep.conflicts.len()
             ),
-            theme::bold(AMBER),
-        ));
+        };
+        det.push(Line::styled(preview_hdr, theme::bold(AMBER)));
         for f in rep.created.iter().take(3) {
             det.push(ln(format!("  + {f}"), NEON_GREEN));
         }
@@ -1098,13 +1511,19 @@ fn build_show_pane(model: &UiModel) -> ForgePane {
         det.push(Line::raw(""));
     }
 
-    det.push(Line::styled("ГОТОВО К УСТАНОВКЕ", theme::bold(NEON_GREEN)));
-    det.push(ln(
-        format!(
+    det.push(Line::styled(
+        tr("READY TO INSTALL", "ГОТОВО К УСТАНОВКЕ"),
+        theme::bold(NEON_GREEN),
+    ));
+    let ready_hint = match active_lang() {
+        UiLang::En => format!(
+            "  Press [Enter] on APPLY TO PROJECT (or [a]), then run `{cli_cmd}` in the selected folder."
+        ),
+        UiLang::Ru => format!(
             "  Нажми [Enter] на APPLY TO PROJECT (или [a]), затем запускай `{cli_cmd}` в выбранной папке."
         ),
-        GOLD,
-    ));
+    };
+    det.push(ln(ready_hint, GOLD));
     (rows, det)
 }
 
@@ -1126,17 +1545,30 @@ fn draw_shortcut_recorder_modal(
     frame.render_widget(Clear, popup);
 
     let mut lines = vec![
-        ln(format!("Действие: {}", rec.action.label_ru()), CYAN),
         ln(
-            format!("Текущий : {}", shortcuts.binding_for(rec.action).display()),
+            format!(
+                "{}: {}",
+                tr("Action", "Действие"),
+                shortcut_label(rec.action)
+            ),
+            CYAN,
+        ),
+        ln(
+            format!(
+                "{} : {}",
+                tr("Current", "Текущий"),
+                shortcuts.binding_for(rec.action).display()
+            ),
             STEEL,
         ),
         Line::raw(""),
         bld(
             format!(
-                "Запись ({}/3 кнопок): [ {} ]",
+                "{} ({}/3 {}): [ {} ]",
+                tr("Recording", "Запись"),
                 rec.recorded_buttons(),
-                rec.preview_label()
+                tr("keys", "кнопок"),
+                recorder_preview_label(rec)
             ),
             AMBER,
         ),
@@ -1147,14 +1579,20 @@ fn draw_shortcut_recorder_modal(
         lines.push(Line::raw(""));
     }
     lines.push(ln(
-        "[Клавиши] Нажмите до 3 кнопок · [Enter] Сохранить · [Backspace] Стереть · [Esc] Отмена",
+        tr(
+            "[Keys] Press up to 3 keys · [Enter] Save · [Backspace] Clear · [Esc] Cancel",
+            "[Клавиши] Нажмите до 3 кнопок · [Enter] Сохранить · [Backspace] Стереть · [Esc] Отмена",
+        ),
         GOLD,
     ));
 
     frame.render_widget(
         Paragraph::new(lines)
             .block(theme::thick_block(
-                " EDIT SHORTCUT // ЗАПИСЬ ШОРТКАТА (ДО 3 КНОПОК) ",
+                tr(
+                    " EDIT SHORTCUT // RECORD KEYBINDING (UP TO 3 KEYS) ",
+                    " EDIT SHORTCUT // ЗАПИСЬ ШОРТКАТА (ДО 3 КНОПОК) ",
+                ),
                 pal.amber,
             ))
             .wrap(Wrap { trim: false }),
@@ -1178,7 +1616,13 @@ fn draw_path_picker_modal(frame: &mut Frame, area: Rect, picker: &PathPickerStat
     if let Some(err) = &picker.error {
         lines.push(ln(format!("!! {err}"), CRIMSON));
     } else {
-        lines.push(ln("Введи путь (~/...) или выбери подпапку ниже:", STEEL));
+        lines.push(ln(
+            tr(
+                "Enter path (~/...) or select a subfolder below:",
+                "Введи путь (~/...) или выбери подпапку ниже:",
+            ),
+            STEEL,
+        ));
     }
     let max_rows = (h.saturating_sub(5) as usize).max(1);
     let cur = picker
@@ -1187,7 +1631,7 @@ fn draw_path_picker_modal(frame: &mut Frame, area: Rect, picker: &PathPickerStat
     let start = cur.saturating_sub(max_rows.saturating_sub(1));
     for (idx, dir_name) in picker.subdirs.iter().enumerate().skip(start).take(max_rows) {
         let label = if dir_name == ".." {
-            "📁 .. (родительская папка)".to_string()
+            tr("📁 .. (parent directory)", "📁 .. (родительская папка)").to_string()
         } else {
             format!("📁 {dir_name}/")
         };
@@ -1198,14 +1642,20 @@ fn draw_path_picker_modal(frame: &mut Frame, area: Rect, picker: &PathPickerStat
         }
     }
     lines.push(ln(
-        "[↑/↓] Папка  [Tab/→] Войти  [Enter] Выбрать путь  [Esc] Отмена",
+        tr(
+            "[↑/↓] Folder  [Tab/→] Open  [Enter] Select path  [Esc] Cancel",
+            "[↑/↓] Папка  [Tab/→] Войти  [Enter] Выбрать путь  [Esc] Отмена",
+        ),
         GOLD,
     ));
 
     frame.render_widget(
         Paragraph::new(lines)
             .block(theme::thick_block(
-                " SELECT TARGET PATH // ВЫБОР ПАПКИ ПРОЕКТА ",
+                tr(
+                    " SELECT TARGET PATH // CHOOSE PROJECT DIRECTORY ",
+                    " SELECT TARGET PATH // ВЫБОР ПАПКИ ПРОЕКТА ",
+                ),
                 pal.cyan,
             ))
             .wrap(Wrap { trim: false }),
@@ -1262,19 +1712,25 @@ fn draw_apply_modal(frame: &mut Frame, area: Rect, anim: &ApplyModalState) {
     ];
     if final_stage && conflict {
         text.push(ln(
-            "Эти файлы вы изменили после прошлой установки — кит их не перезаписал:",
+            tr(
+                "You modified these files after the previous install — the kit did not overwrite them:",
+                "Эти файлы вы изменили после прошлой установки — кит их не перезаписал:",
+            ),
             GOLD,
         ));
         for f in anim.conflicts.iter().take(8) {
             text.push(ln(format!("  • {f}"), CRIMSON));
         }
         if anim.conflicts.len() > 8 {
-            text.push(ln(format!("  … и ещё {}", anim.conflicts.len() - 8), GOLD));
+            text.push(ln(
+                format!("  {} {}", tr("… and", "… и ещё"), anim.conflicts.len() - 8),
+                GOLD,
+            ));
         }
     }
     if final_stage && !anim.overwritten.is_empty() {
         let backups_str = if anim.backups.is_empty() {
-            "нет".to_string()
+            tr("none", "нет").to_string()
         } else if anim.backups.len() <= 4 {
             anim.backups.join(", ")
         } else {
@@ -1286,18 +1742,23 @@ fn draw_apply_modal(frame: &mut Frame, area: Rect, anim: &ApplyModalState) {
         };
         text.push(ln(
             format!(
-                "Перезаписано: {} · бэкапы: {backups_str}",
-                anim.overwritten.len()
+                "{}: {} · {}: {backups_str}",
+                tr("Overwritten", "Перезаписано"),
+                anim.overwritten.len(),
+                tr("backups", "бэкапы")
             ),
             NEON_GREEN,
         ));
     }
     if let Some(err) = &anim.error {
-        text.push(ln(format!("Ошибка: {err}"), CRIMSON));
+        text.push(ln(format!("{}: {err}", tr("Error", "Ошибка")), CRIMSON));
     }
     if final_stage && conflict {
         text.push(ln(
-            "[Enter/Esc] Оставить как есть · [o] Перезаписать версией кита (бэкап *.m-agi-bak)",
+            tr(
+                "[Enter/Esc] Keep as is · [o] Overwrite with kit version (backup *.m-agi-bak)",
+                "[Enter/Esc] Оставить как есть · [o] Перезаписать версией кита (бэкап *.m-agi-bak)",
+            ),
             CYAN,
         ));
     } else {

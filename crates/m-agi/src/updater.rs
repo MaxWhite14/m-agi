@@ -679,7 +679,13 @@ pub async fn check_and_update(kit_root: &Path, opts: UpdateOptions) -> UpdateOut
     }
 
     if opts.verbose {
-        eprintln!("m-agi: проверка обновлений...");
+        eprintln!(
+            "{}",
+            crate::i18n::tr(
+                "m-agi: checking for updates...",
+                "m-agi: проверка обновлений...",
+            )
+        );
     }
 
     if let Err(reason) = fetch_upstream(kit_root, opts.fetch_timeout_secs).await {
@@ -704,12 +710,22 @@ pub async fn check_and_update(kit_root: &Path, opts: UpdateOptions) -> UpdateOut
 
     if behind == 0 {
         if opts.verbose {
-            eprintln!("m-agi: уже актуальная версия ({old_sha})");
+            eprintln!(
+                "{} ({old_sha})",
+                crate::i18n::tr("m-agi: already up to date", "m-agi: уже актуальная версия")
+            );
         }
         return UpdateOutcome::UpToDate { sha: old_sha };
     }
 
-    eprintln!("m-agi: найдено обновление (+{behind} коммитов) — загружаю и пересобираю...");
+    eprintln!(
+        "{}",
+        crate::i18n::tr(
+            "m-agi: update found (+{n} commits) — downloading and rebuilding...",
+            "m-agi: найдено обновление (+{n} коммитов) — загружаю и пересобираю...",
+        )
+        .replace("{n}", &behind.to_string())
+    );
 
     if let Err(err) = run_git_stdout(kit_root, &["pull", "--ff-only", "--quiet"]).await {
         return UpdateOutcome::Failed(err);
@@ -746,7 +762,14 @@ pub async fn check_and_update(kit_root: &Path, opts: UpdateOptions) -> UpdateOut
         match try_download_prebuilt_binary(kit_root, &new_full_sha).await {
             Ok(downloaded_path) => {
                 eprintln!(
-                    "m-agi: скачан готовый бинарник ({old_sha} -> {new_sha}, +{behind} коммитов)"
+                    "{}",
+                    crate::i18n::tr(
+                        "m-agi: downloaded prebuilt binary ({old} -> {new}, +{n} commits)",
+                        "m-agi: скачан готовый бинарник ({old} -> {new}, +{n} коммитов)",
+                    )
+                    .replace("{old}", &old_sha)
+                    .replace("{new}", &new_sha)
+                    .replace("{n}", &behind.to_string())
                 );
                 return UpdateOutcome::Updated {
                     old_sha,
@@ -757,7 +780,12 @@ pub async fn check_and_update(kit_root: &Path, opts: UpdateOptions) -> UpdateOut
             }
             Err(_) => {
                 eprintln!(
-                    "m-agi: готовый бинарник для {new_sha} недоступен — собираю через cargo..."
+                    "{}",
+                    crate::i18n::tr(
+                        "m-agi: prebuilt binary for {sha} unavailable — building with cargo...",
+                        "m-agi: готовый бинарник для {sha} недоступен — собираю через cargo...",
+                    )
+                    .replace("{sha}", &new_sha)
                 );
                 if let Err(err) = rebuild_release_binary(kit_root, &binary_path).await {
                     return UpdateOutcome::Failed(err);
@@ -766,7 +794,16 @@ pub async fn check_and_update(kit_root: &Path, opts: UpdateOptions) -> UpdateOut
         }
     }
 
-    eprintln!("m-agi: обновлено ({old_sha} -> {new_sha}, +{behind} коммитов)");
+    eprintln!(
+        "{}",
+        crate::i18n::tr(
+            "m-agi: updated ({old} -> {new}, +{n} commits)",
+            "m-agi: обновлено ({old} -> {new}, +{n} коммитов)",
+        )
+        .replace("{old}", &old_sha)
+        .replace("{new}", &new_sha)
+        .replace("{n}", &behind.to_string())
+    );
     UpdateOutcome::Updated {
         old_sha,
         new_sha,

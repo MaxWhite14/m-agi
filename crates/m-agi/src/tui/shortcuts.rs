@@ -189,8 +189,8 @@ impl ChatAction {
         )
     }
 
-    /// Returns the Russian UI category badge for grouping shortcuts in settings.
-    pub const fn category_ru(self) -> &'static str {
+    /// Returns the localized UI category badge for grouping shortcuts in settings.
+    pub fn category_ru(self) -> &'static str {
         match self {
             Self::ClearInput
             | Self::InsertNewline
@@ -199,13 +199,13 @@ impl ChatAction {
             | Self::WordLeft
             | Self::WordRight
             | Self::LineHome
-            | Self::LineEnd => "ВВОД И КУРСОР",
+            | Self::LineEnd => crate::i18n::tr("INPUT & CURSOR", "ВВОД И КУРСОР"),
             Self::PasteClipboard
             | Self::ToggleChips
             | Self::ToggleThinking
             | Self::CopyChat
             | Self::ClearChat
-            | Self::CancelStream => "ЧАТ И БУФЕР",
+            | Self::CancelStream => crate::i18n::tr("CHAT & CLIPBOARD", "ЧАТ И БУФЕР"),
             Self::CloseSession
             | Self::NewSession
             | Self::PrevSession
@@ -218,93 +218,217 @@ impl ChatAction {
             | Self::Session6
             | Self::Session7
             | Self::Session8
-            | Self::Session9 => "СЕССИИ ЧАТА",
+            | Self::Session9 => crate::i18n::tr("CHAT SESSIONS", "СЕССИИ ЧАТА"),
         }
     }
 
-    /// Returns the Russian UI title shown in the shortcut settings modal.
-    pub const fn label_ru(self) -> &'static str {
+    /// Returns the localized UI title shown in the shortcut settings modal.
+    pub fn label_ru(self) -> &'static str {
         match self {
-            Self::ClearInput => "Стереть всю строку ввода",
-            Self::InsertNewline => "Перенос строки (многострочный ввод)",
-            Self::DeleteWord => "Удалить слово слева от курсора",
-            Self::DeleteForward => "Удалить символ справа от курсора",
-            Self::WordLeft => "Курсор на слово влево",
-            Self::WordRight => "Курсор на слово вправо",
-            Self::LineHome => "Курсор в начало строки",
-            Self::LineEnd => "Курсор в конец строки",
-            Self::PasteClipboard => "Вставить из буфера ([IMAGE_N] / [PASTE_N])",
-            Self::ToggleChips => "Развернуть / свернуть чипы",
-            Self::ToggleThinking => "Показать / скрыть thinking",
-            Self::CopyChat => "Скопировать выделение / ответ",
-            Self::ClearChat => "Очистить историю текущей сессии",
-            Self::CancelStream => "Остановить ответ / скрипт / сброс",
-            Self::CloseSession => "Удалить активную сессию чата",
-            Self::NewSession => "Создать новую сессию чата",
-            Self::PrevSession => "Предыдущая сессия чата",
-            Self::NextSession => "Следующая сессия чата",
-            Self::Session1 => "Сессия чата #1 (переключить / создать)",
-            Self::Session2 => "Сессия чата #2 (переключить / создать)",
-            Self::Session3 => "Сессия чата #3 (переключить / создать)",
-            Self::Session4 => "Сессия чата #4 (переключить / создать)",
-            Self::Session5 => "Сессия чата #5 (переключить / создать)",
-            Self::Session6 => "Сессия чата #6 (переключить / создать)",
-            Self::Session7 => "Сессия чата #7 (переключить / создать)",
-            Self::Session8 => "Сессия чата #8 (переключить / создать)",
-            Self::Session9 => "Сессия чата #9 (переключить / создать)",
-        }
-    }
-
-    /// Returns the Russian UI description explaining what the action does.
-    pub const fn description_ru(self) -> &'static str {
-        match self {
-            Self::ClearInput => "Полностью очищает текущий текст в поле ввода чата (резерв: Ctrl+U).",
-            Self::InsertNewline => {
-                "Вставляет новую строку в поле INPUT без отправки сообщения (резерв в обычных терминалах: Alt+Enter / Ctrl+J)."
+            Self::ClearInput => {
+                crate::i18n::tr("Clear entire input line", "Стереть всю строку ввода")
             }
-            Self::DeleteWord => {
-                "Удаляет одно слово слева от курсора в поле ввода (резерв: Ctrl+Backspace / Alt+Backspace)."
-            }
-            Self::DeleteForward => "Удаляет один символ справа от курсора в поле ввода.",
-            Self::WordLeft => {
-                "Перемещает курсор на одно слово влево в поле ввода (резерв: Ctrl+Left / Alt+B)."
-            }
+            Self::InsertNewline => crate::i18n::tr(
+                "Insert newline (multi-line input)",
+                "Перенос строки (многострочный ввод)",
+            ),
+            Self::DeleteWord => crate::i18n::tr(
+                "Delete word left of cursor",
+                "Удалить слово слева от курсора",
+            ),
+            Self::DeleteForward => crate::i18n::tr(
+                "Delete character right of cursor",
+                "Удалить символ справа от курсора",
+            ),
+            Self::WordLeft => crate::i18n::tr("Move cursor one word left", "Курсор на слово влево"),
             Self::WordRight => {
-                "Перемещает курсор на одно слово вправо в поле ввода (резерв: Ctrl+Right / Alt+F)."
+                crate::i18n::tr("Move cursor one word right", "Курсор на слово вправо")
             }
             Self::LineHome => {
-                "Перемещает курсор в начало текущей строки ввода (резерв: Ctrl+A)."
+                crate::i18n::tr("Move cursor to start of line", "Курсор в начало строки")
             }
-            Self::LineEnd => "Перемещает курсор в конец текущей строки ввода.",
-            Self::PasteClipboard => {
-                "Читает изображение или текст из системного буфера обмена и сворачивает большие вставки в чипы (резерв: Alt+V)."
-            }
-            Self::ToggleChips => {
-                "Переключает раскрытие вложенных блоков [IMAGE_N] и [PASTE_N] в вводе или последнем сообщении."
-            }
+            Self::LineEnd => crate::i18n::tr("Move cursor to end of line", "Курсор в конец строки"),
+            Self::PasteClipboard => crate::i18n::tr(
+                "Paste from clipboard ([IMAGE_N] / [PASTE_N])",
+                "Вставить из буфера ([IMAGE_N] / [PASTE_N])",
+            ),
+            Self::ToggleChips => crate::i18n::tr(
+                "Expand / collapse inline chips",
+                "Развернуть / свернуть чипы",
+            ),
             Self::ToggleThinking => {
-                "Разворачивает или скрывает рассуждения (thinking) модели в чате во время ответа и в истории."
+                crate::i18n::tr("Show / hide thinking", "Показать / скрыть thinking")
             }
-            Self::CopyChat => {
-                "Копирует активное выделение текста чата или последний ответ агента в системный буфер."
+            Self::CopyChat => crate::i18n::tr(
+                "Copy selection / last reply",
+                "Скопировать выделение / ответ",
+            ),
+            Self::ClearChat => crate::i18n::tr(
+                "Clear current session chat log",
+                "Очистить историю текущей сессии",
+            ),
+            Self::CancelStream => crate::i18n::tr(
+                "Stop reply / script / clear selection",
+                "Остановить ответ / скрипт / сброс",
+            ),
+            Self::CloseSession => {
+                crate::i18n::tr("Close active chat session", "Удалить активную сессию чата")
             }
-            Self::ClearChat => "Очищает визуальный лог сообщений текущей сессии на экране 1:CHAT.",
-            Self::CancelStream => {
-                "Снимает выделение текста, закрывает подсказку или прерывает активную генерацию ответа."
+            Self::NewSession => {
+                crate::i18n::tr("Create new chat session", "Создать новую сессию чата")
             }
-            Self::CloseSession => "Удаляет активную сессию чата и переключается на соседнюю.",
-            Self::NewSession => "Создаёт новую пустую сессию чата (резерв: Alt++).",
-            Self::PrevSession => "Переключает чат на предыдущую открытую сессию.",
-            Self::NextSession => "Переключает чат на следующую открытую сессию.",
-            Self::Session1 => "Переключается на сессию #1 или создаёт недостающие слоты.",
-            Self::Session2 => "Переключается на сессию #2 или создаёт недостающие слоты.",
-            Self::Session3 => "Переключается на сессию #3 или создаёт недостающие слоты.",
-            Self::Session4 => "Переключается на сессию #4 или создаёт недостающие слоты.",
-            Self::Session5 => "Переключается на сессию #5 или создаёт недостающие слоты.",
-            Self::Session6 => "Переключается на сессию #6 или создаёт недостающие слоты.",
-            Self::Session7 => "Переключается на сессию #7 или создаёт недостающие слоты.",
-            Self::Session8 => "Переключается на сессию #8 или создаёт недостающие слоты.",
-            Self::Session9 => "Переключается на сессию #9 или создаёт недостающие слоты.",
+            Self::PrevSession => crate::i18n::tr("Previous chat session", "Предыдущая сессия чата"),
+            Self::NextSession => crate::i18n::tr("Next chat session", "Следующая сессия чата"),
+            Self::Session1 => crate::i18n::tr(
+                "Chat session #1 (switch / create)",
+                "Сессия чата #1 (переключить / создать)",
+            ),
+            Self::Session2 => crate::i18n::tr(
+                "Chat session #2 (switch / create)",
+                "Сессия чата #2 (переключить / создать)",
+            ),
+            Self::Session3 => crate::i18n::tr(
+                "Chat session #3 (switch / create)",
+                "Сессия чата #3 (переключить / создать)",
+            ),
+            Self::Session4 => crate::i18n::tr(
+                "Chat session #4 (switch / create)",
+                "Сессия чата #4 (переключить / создать)",
+            ),
+            Self::Session5 => crate::i18n::tr(
+                "Chat session #5 (switch / create)",
+                "Сессия чата #5 (переключить / создать)",
+            ),
+            Self::Session6 => crate::i18n::tr(
+                "Chat session #6 (switch / create)",
+                "Сессия чата #6 (переключить / создать)",
+            ),
+            Self::Session7 => crate::i18n::tr(
+                "Chat session #7 (switch / create)",
+                "Сессия чата #7 (переключить / создать)",
+            ),
+            Self::Session8 => crate::i18n::tr(
+                "Chat session #8 (switch / create)",
+                "Сессия чата #8 (переключить / создать)",
+            ),
+            Self::Session9 => crate::i18n::tr(
+                "Chat session #9 (switch / create)",
+                "Сессия чата #9 (переключить / создать)",
+            ),
+        }
+    }
+
+    /// Returns the localized UI description explaining what the action does.
+    pub fn description_ru(self) -> &'static str {
+        match self {
+            Self::ClearInput => crate::i18n::tr(
+                "Clears all text in the chat input box (fallback: Ctrl+U).",
+                "Полностью очищает текущий текст в поле ввода чата (резерв: Ctrl+U).",
+            ),
+            Self::InsertNewline => crate::i18n::tr(
+                "Inserts a newline in INPUT without sending (fallback in standard terminals: Alt+Enter / Ctrl+J).",
+                "Вставляет новую строку в поле INPUT без отправки сообщения (резерв в обычных терминалах: Alt+Enter / Ctrl+J).",
+            ),
+            Self::DeleteWord => crate::i18n::tr(
+                "Deletes one word left of the cursor in INPUT (fallback: Ctrl+Backspace / Alt+Backspace).",
+                "Удаляет одно слово слева от курсора в поле ввода (резерв: Ctrl+Backspace / Alt+Backspace).",
+            ),
+            Self::DeleteForward => crate::i18n::tr(
+                "Deletes one character right of the cursor in INPUT.",
+                "Удаляет один символ справа от курсора в поле ввода.",
+            ),
+            Self::WordLeft => crate::i18n::tr(
+                "Moves cursor one word left in INPUT (fallback: Ctrl+Left / Alt+B).",
+                "Перемещает курсор на одно слово влево в поле ввода (резерв: Ctrl+Left / Alt+B).",
+            ),
+            Self::WordRight => crate::i18n::tr(
+                "Moves cursor one word right in INPUT (fallback: Ctrl+Right / Alt+F).",
+                "Перемещает курсор на одно слово вправо в поле ввода (резерв: Ctrl+Right / Alt+F).",
+            ),
+            Self::LineHome => crate::i18n::tr(
+                "Moves cursor to the start of the current input line (fallback: Ctrl+A).",
+                "Перемещает курсор в начало текущей строки ввода (резерв: Ctrl+A).",
+            ),
+            Self::LineEnd => crate::i18n::tr(
+                "Moves cursor to the end of the current input line.",
+                "Перемещает курсор в конец текущей строки ввода.",
+            ),
+            Self::PasteClipboard => crate::i18n::tr(
+                "Reads image or text from system clipboard and collapses large pastes into chips (fallback: Alt+V).",
+                "Читает изображение или текст из системного буфера обмена и сворачивает большие вставки в чипы (резерв: Alt+V).",
+            ),
+            Self::ToggleChips => crate::i18n::tr(
+                "Toggles expansion of [IMAGE_N] and [PASTE_N] blocks in input or the last message.",
+                "Переключает раскрытие вложенных блоков [IMAGE_N] и [PASTE_N] в вводе или последнем сообщении.",
+            ),
+            Self::ToggleThinking => crate::i18n::tr(
+                "Expands or hides model reasoning (thinking) in chat while streaming and in history.",
+                "Разворачивает или скрывает рассуждения (thinking) модели в чате во время ответа и в истории.",
+            ),
+            Self::CopyChat => crate::i18n::tr(
+                "Copies active chat text selection or the last agent reply to the system clipboard.",
+                "Копирует активное выделение текста чата или последний ответ агента в системный буфер.",
+            ),
+            Self::ClearChat => crate::i18n::tr(
+                "Clears the visible message log of the current session on 1:CHAT.",
+                "Очищает визуальный лог сообщений текущей сессии на экране 1:CHAT.",
+            ),
+            Self::CancelStream => crate::i18n::tr(
+                "Clears text selection, closes popups, or cancels active response streaming.",
+                "Снимает выделение текста, закрывает подсказку или прерывает активную генерацию ответа.",
+            ),
+            Self::CloseSession => crate::i18n::tr(
+                "Closes the active chat session and switches to an adjacent one.",
+                "Удаляет активную сессию чата и переключается на соседнюю.",
+            ),
+            Self::NewSession => crate::i18n::tr(
+                "Creates a new empty chat session (fallback: Alt++).",
+                "Создаёт новую пустую сессию чата (резерв: Alt++).",
+            ),
+            Self::PrevSession => crate::i18n::tr(
+                "Switches chat to the previous open session.",
+                "Переключает чат на предыдущую открытую сессию.",
+            ),
+            Self::NextSession => crate::i18n::tr(
+                "Switches chat to the next open session.",
+                "Переключает чат на следующую открытую сессию.",
+            ),
+            Self::Session1 => crate::i18n::tr(
+                "Switches to session #1 or creates missing slots.",
+                "Переключается на сессию #1 или создаёт недостающие слоты.",
+            ),
+            Self::Session2 => crate::i18n::tr(
+                "Switches to session #2 or creates missing slots.",
+                "Переключается на сессию #2 или создаёт недостающие слоты.",
+            ),
+            Self::Session3 => crate::i18n::tr(
+                "Switches to session #3 or creates missing slots.",
+                "Переключается на сессию #3 или создаёт недостающие слоты.",
+            ),
+            Self::Session4 => crate::i18n::tr(
+                "Switches to session #4 or creates missing slots.",
+                "Переключается на сессию #4 или создаёт недостающие слоты.",
+            ),
+            Self::Session5 => crate::i18n::tr(
+                "Switches to session #5 or creates missing slots.",
+                "Переключается на сессию #5 или создаёт недостающие слоты.",
+            ),
+            Self::Session6 => crate::i18n::tr(
+                "Switches to session #6 or creates missing slots.",
+                "Переключается на сессию #6 или создаёт недостающие слоты.",
+            ),
+            Self::Session7 => crate::i18n::tr(
+                "Switches to session #7 or creates missing slots.",
+                "Переключается на сессию #7 или создаёт недостающие слоты.",
+            ),
+            Self::Session8 => crate::i18n::tr(
+                "Switches to session #8 or creates missing slots.",
+                "Переключается на сессию #8 или создаёт недостающие слоты.",
+            ),
+            Self::Session9 => crate::i18n::tr(
+                "Switches to session #9 or creates missing slots.",
+                "Переключается на сессию #9 или создаёт недостающие слоты.",
+            ),
         }
     }
 
@@ -865,7 +989,7 @@ impl ShortcutRecorder {
     /// Formats the live preview string shown inside the recorder modal.
     pub fn preview_label(&self) -> String {
         if self.strokes.is_empty() {
-            "нажмите до 3 кнопок...".to_string()
+            crate::i18n::tr("press up to 3 keys...", "нажмите до 3 кнопок...").to_string()
         } else {
             ShortcutBinding {
                 strokes: self.strokes.clone(),
@@ -889,8 +1013,11 @@ impl ShortcutRecorder {
                 });
             }
             self.notice = Some(
-                "Enter без модификаторов отправляет сообщение; нажмите клавишу с Ctrl/Alt/Shift."
-                    .to_string(),
+                crate::i18n::tr(
+                    "Plain Enter sends the message; press a key with Ctrl/Alt/Shift.",
+                    "Enter без модификаторов отправляет сообщение; нажмите клавишу с Ctrl/Alt/Shift.",
+                )
+                .to_string(),
             );
             return RecordStep::Continue;
         }
@@ -909,8 +1036,11 @@ impl ShortcutRecorder {
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
         {
             self.notice = Some(
-                "Первая клавиша с буквой/символом требует Ctrl или Alt (чтобы не блокировать ввод текста в чате)."
-                    .to_string(),
+                crate::i18n::tr(
+                    "First key with a letter/symbol requires Ctrl or Alt (to avoid blocking chat typing).",
+                    "Первая клавиша с буквой/символом требует Ctrl или Alt (чтобы не блокировать ввод текста в чате).",
+                )
+                .to_string(),
             );
             return RecordStep::Continue;
         }
@@ -918,8 +1048,13 @@ impl ShortcutRecorder {
             && matches!(stroke.code, KeyCode::F(1..=6))
             && stroke.modifiers.is_empty()
         {
-            self.notice =
-                Some("F1..F6 зарезервированы под переключение вкладок экрана.".to_string());
+            self.notice = Some(
+                crate::i18n::tr(
+                    "F1..F6 are reserved for switching HUD screen tabs.",
+                    "F1..F6 зарезервированы под переключение вкладок экрана.",
+                )
+                .to_string(),
+            );
             return RecordStep::Continue;
         }
         let used = self.recorded_buttons();
@@ -927,9 +1062,15 @@ impl ShortcutRecorder {
         if used + need > ShortcutBinding::MAX_BUTTONS
             || self.strokes.len() >= ShortcutBinding::MAX_BUTTONS
         {
-            self.notice = Some(format!(
-                "Лимит 3 кнопки ({used}/3 уже записано). Нажмите [Enter] сохранить, [Backspace] стереть или [Esc] отмена."
-            ));
+            self.notice = Some(if crate::i18n::active_lang() == crate::i18n::UiLang::En {
+                format!(
+                    "3-button limit ({used}/3 already recorded). Press [Enter] to save, [Backspace] to undo, or [Esc] to cancel."
+                )
+            } else {
+                format!(
+                    "Лимит 3 кнопки ({used}/3 уже записано). Нажмите [Enter] сохранить, [Backspace] стереть или [Esc] отмена."
+                )
+            });
             return RecordStep::Continue;
         }
         self.strokes.push(stroke);
@@ -1020,7 +1161,7 @@ mod tests {
         assert!(rec
             .notice
             .as_deref()
-            .is_some_and(|n| n.contains("Лимит 3 кнопки")));
+            .is_some_and(|n| n.contains("3-button limit")));
 
         let three_btn = KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
         assert_eq!(rec.feed_key(three_btn), RecordStep::Continue);
@@ -1035,7 +1176,7 @@ mod tests {
     #[test]
     fn sequential_chord_record_commit_and_match() {
         let mut rec = ShortcutRecorder::new(ChatAction::ClearChat);
-        assert_eq!(rec.preview_label(), "нажмите до 3 кнопок...");
+        assert_eq!(rec.preview_label(), "press up to 3 keys...");
         assert_eq!(
             rec.feed_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
             RecordStep::Continue
@@ -1117,7 +1258,7 @@ mod tests {
         assert!(rec
             .notice
             .as_deref()
-            .is_some_and(|n| n.contains("требует Ctrl или Alt")));
+            .is_some_and(|n| n.contains("requires Ctrl or Alt")));
 
         assert_eq!(
             rec.feed_key(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT)),

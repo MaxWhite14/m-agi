@@ -51,23 +51,53 @@ impl NodeOutcome {
     }
 }
 
-const FACTORS: [(&str, &str, u8, u8); 5] = [
-    ("необратимость/схема", "migration|drop |delete|backfill|rm -|overwrite|rewrite|миграц|удал|перепис|очист|снес", 22, 30),
-    ("безопасность/доступ", "auth|rbac|secret|token|api_key|crypto|sandbox|permission|subprocess|авториз|секрет|токен|подписк|безопасн|прав", 18, 25),
-    ("радиус поражения", "all modules|across|architecture|refactor|breaking|adapters|workspace|архитектур|рефактор|всех|иерархи|модул", 15, 20),
-    ("конкурентность/состояние", "async|tokio|mutex|lock|race|parallel|stream|sqlite|cache|асинхрон|конкурент|поток|параллел|кэш", 10, 15),
-    ("архитектурная развилка", "consensus|tradeoff|compare|design|magi|консенсус|выбрать|сравн|спроектир", 10, 10),
+const FACTORS: [(&str, &str, &str, u8, u8); 5] = [
+    (
+        "irreversibility/schema",
+        "необратимость/схема",
+        "migration|drop |delete|backfill|rm -|overwrite|rewrite|миграц|удал|перепис|очист|снес",
+        22,
+        30,
+    ),
+    (
+        "security/access",
+        "безопасность/доступ",
+        "auth|rbac|secret|token|api_key|crypto|sandbox|permission|subprocess|авториз|секрет|токен|подписк|безопасн|прав",
+        18,
+        25,
+    ),
+    (
+        "blast radius",
+        "радиус поражения",
+        "all modules|across|architecture|refactor|breaking|adapters|workspace|архитектур|рефактор|всех|иерархи|модул",
+        15,
+        20,
+    ),
+    (
+        "concurrency/state",
+        "конкурентность/состояние",
+        "async|tokio|mutex|lock|race|parallel|stream|sqlite|cache|асинхрон|конкурент|поток|параллел|кэш",
+        10,
+        15,
+    ),
+    (
+        "architectural fork",
+        "архитектурная развилка",
+        "consensus|tradeoff|compare|design|magi|консенсус|выбрать|сравн|спроектир",
+        10,
+        10,
+    ),
 ];
 
 /// Scores task risk on a 0-100% scale across 5 engineering risk dimensions.
 pub fn score_task_risk(prompt: &str, threshold_pct: u8) -> RiskAssessment {
     let lower = prompt.to_lowercase();
     let (mut s, mut reasons) = ([0u8; 5], Vec::new());
-    for (i, (label, kws, one, multi)) in FACTORS.iter().enumerate() {
+    for (i, (label_en, label_ru, kws, one, multi)) in FACTORS.iter().enumerate() {
         let hits = kws.split('|').filter(|kw| lower.contains(kw)).count();
         if hits > 0 {
             s[i] = if hits == 1 { *one } else { *multi };
-            reasons.push(*label);
+            reasons.push(crate::i18n::tr(label_en, label_ru));
         }
     }
     if s[2] == 0 && !prompt.trim().is_empty() {
@@ -83,11 +113,17 @@ pub fn score_task_risk(prompt: &str, threshold_pct: u8) -> RiskAssessment {
     let score_pct = s.into_iter().map(u16::from).sum::<u16>().min(100) as u8;
     let rs = reasons.join(", ");
     let j = if rs.is_empty() {
-        "базовый риск"
+        crate::i18n::tr("baseline risk", "базовый риск")
     } else {
         &rs
     };
-    let banner_ru = format!("[M-AGI] РИСК ЗАДАЧИ: {score_pct} % (порог: {threshold_pct} % | {j}) — ЗАПУСКАЮ КОНСЕНСУС M-AGI (MELCHIOR-1 · BALTHASAR-2 · CASPER-3).");
+    let banner_ru = crate::i18n::tr(
+        "[M-AGI] TASK RISK: {score}% (threshold: {threshold}% | {reasons}) — LAUNCHING M-AGI CONSENSUS (MELCHIOR-1 · BALTHASAR-2 · CASPER-3).",
+        "[M-AGI] РИСК ЗАДАЧИ: {score} % (порог: {threshold} % | {reasons}) — ЗАПУСКАЮ КОНСЕНСУС M-AGI (MELCHIOR-1 · BALTHASAR-2 · CASPER-3).",
+    )
+    .replace("{score}", &score_pct.to_string())
+    .replace("{threshold}", &threshold_pct.to_string())
+    .replace("{reasons}", j);
     RiskAssessment {
         score_pct,
         threshold_pct,
@@ -192,16 +228,25 @@ pub fn synthesize_verdict(outcomes: &[NodeOutcome; 3]) -> (usize, String) {
             .text
             .lines()
             .find(|l| !l.trim().is_empty())
-            .unwrap_or("нет ответа");
+            .unwrap_or_else(|| crate::i18n::tr("no response", "нет ответа"));
         let s: String = l.trim().chars().take(72).collect();
         let (n, b, m) = (o.role.display_name(), o.decision.badge(), &o.model);
         rows.push_str(&format!("\n- {n} [{b}] ({m}): {s}"));
     }
     let head = match acc {
-        3 if !cond => "ВЕРДИКТ M-AGI: 3/3 ACCEPTED",
-        3 => "ВЕРДИКТ M-AGI: 3/3 ACCEPTED (С УСЛОВИЯМИ)",
-        2 => "ВЕРДИКТ M-AGI: 2/3 ACCEPTED (С УСЛОВИЯМИ)",
-        _ => "ВЕРДИКТ M-AGI: ОТКЛОНЕНО / ТУПИК (<=1/3)",
+        3 if !cond => crate::i18n::tr("M-AGI VERDICT: 3/3 ACCEPTED", "ВЕРДИКТ M-AGI: 3/3 ACCEPTED"),
+        3 => crate::i18n::tr(
+            "M-AGI VERDICT: 3/3 ACCEPTED (WITH CONDITIONS)",
+            "ВЕРДИКТ M-AGI: 3/3 ACCEPTED (С УСЛОВИЯМИ)",
+        ),
+        2 => crate::i18n::tr(
+            "M-AGI VERDICT: 2/3 ACCEPTED (WITH CONDITIONS)",
+            "ВЕРДИКТ M-AGI: 2/3 ACCEPTED (С УСЛОВИЯМИ)",
+        ),
+        _ => crate::i18n::tr(
+            "M-AGI VERDICT: REJECTED / DEADLOCK (<=1/3)",
+            "ВЕРДИКТ M-AGI: ОТКЛОНЕНО / ТУПИК (<=1/3)",
+        ),
     };
     (acc, format!("{head}{rows}"))
 }
@@ -317,7 +362,7 @@ mod tests {
         let h = score_task_risk("DB migration, auth RBAC, async tokio lock, refactor", 60);
         assert!(l.score_pct < 60 && !l.triggers_council);
         assert!(
-            h.score_pct >= 60 && h.triggers_council && h.banner_ru.contains("[M-AGI] РИСК ЗАДАЧИ:")
+            h.score_pct >= 60 && h.triggers_council && h.banner_ru.contains("[M-AGI] TASK RISK:")
         );
         assert_eq!(parse_node_decision("VERDICT: ACCEPT"), Accept);
         assert_eq!(parse_node_decision("VERDICT: CONDITIONAL"), Conditional);
@@ -333,9 +378,9 @@ mod tests {
         let (a3, s3) = syn(Accept, Accept, Accept);
         let (a2, s2) = syn(Accept, Conditional, Reject);
         let (a1, s1) = syn(Accept, Reject, Failed);
-        assert!(a3 == 3 && s3.starts_with("ВЕРДИКТ M-AGI: 3/3 ACCEPTED"));
-        assert!(a2 == 2 && s2.starts_with("ВЕРДИКТ M-AGI: 2/3 ACCEPTED (С УСЛОВИЯМИ)"));
-        assert!(a1 == 1 && s1.starts_with("ВЕРДИКТ M-AGI: ОТКЛОНЕНО / ТУПИК (<=1/3)"));
+        assert!(a3 == 3 && s3.starts_with("M-AGI VERDICT: 3/3 ACCEPTED"));
+        assert!(a2 == 2 && s2.starts_with("M-AGI VERDICT: 2/3 ACCEPTED (WITH CONDITIONS)"));
+        assert!(a1 == 1 && s1.starts_with("M-AGI VERDICT: REJECTED / DEADLOCK (<=1/3)"));
     }
 
     #[test]

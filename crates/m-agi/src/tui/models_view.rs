@@ -7,6 +7,7 @@ use ratatui::widgets::{Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::config::OrchestrationRole;
+use crate::i18n::{active_lang, tr, UiLang};
 use crate::provider::ProviderStatus;
 use crate::ProviderCategory;
 
@@ -24,16 +25,46 @@ pub fn draw_settings_models(frame: &mut Frame, area: Rect, model: &UiModel) {
 
 fn role_group_title(role: OrchestrationRole) -> &'static str {
     match role {
-        OrchestrationRole::Head => "ГОЛОВА",
+        OrchestrationRole::Head => tr("HEAD", "ГОЛОВА"),
         OrchestrationRole::Orchestrator
         | OrchestrationRole::Scout
         | OrchestrationRole::Developer
         | OrchestrationRole::Checker
-        | OrchestrationRole::Reviewer => "ВОРКЕРЫ",
+        | OrchestrationRole::Reviewer => tr("WORKERS", "ВОРКЕРЫ"),
         OrchestrationRole::Melchior | OrchestrationRole::Balthasar | OrchestrationRole::Casper => {
             "MAGI"
         }
     }
+}
+
+fn role_description(role: OrchestrationRole) -> &'static str {
+    let en = match role {
+        OrchestrationRole::Head => "Head: leads dialogue, plans, and accepts the final result",
+        OrchestrationRole::Orchestrator => {
+            "Orchestrator: splits the task into atoms and dispatches workers"
+        }
+        OrchestrationRole::Scout => "Scout: codebase and web search, facts with path:line",
+        OrchestrationRole::Developer => "Developer: implements one brief within its assigned files",
+        OrchestrationRole::Checker => "Checker: runs checks and delivers Passed/Failed verdict",
+        OrchestrationRole::Reviewer => "Reviewer: independent review of the final diff",
+        OrchestrationRole::Melchior => "MAGI node: correctness, invariants, and edge cases",
+        OrchestrationRole::Balthasar => "MAGI node: security, risks, and resilience",
+        OrchestrationRole::Casper => "MAGI node: simplicity, YAGNI, and maintenance cost",
+    };
+    tr(en, role.description_ru())
+}
+
+fn folder_description(cat: ProviderCategory, ru_fallback: &'static str) -> &'static str {
+    let en = match cat {
+        ProviderCategory::SubscriptionCli => {
+            "CLI subscriptions (agy, codex, zcode, claude, opencode, gemini, hermes)"
+        }
+        ProviderCategory::ApiToken => {
+            "Cloud APIs by key (OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, GLM)"
+        }
+        ProviderCategory::LocalModel => "Local servers (Ollama, vLLM, NVIDIA Triton, llama.cpp)",
+    };
+    tr(en, ru_fallback)
 }
 
 fn is_worker_role(role: OrchestrationRole) -> bool {
@@ -115,7 +146,10 @@ fn draw_role_list(frame: &mut Frame, area: Rect, model: &UiModel) {
     let mut list_state = ListState::default().with_selected(selected);
     let left_list = List::new(items)
         .block(theme::thick_block(
-            " 4:MODELS // РОЛИ ОРКЕСТРАЦИИ (ENTER:ВЫБРАТЬ) ",
+            tr(
+                " 4:MODELS // ORCHESTRATION ROLES (ENTER:SELECT) ",
+                " 4:MODELS // РОЛИ ОРКЕСТРАЦИИ (ENTER:ВЫБРАТЬ) ",
+            ),
             pal.amber,
         ))
         .highlight_style(
@@ -131,13 +165,37 @@ fn draw_role_list(frame: &mut Frame, area: Rect, model: &UiModel) {
     let (pid, mdl, _) = resolved_role_display(model, role);
     let inherited = model.config.role_is_inherited(role);
     let mode_line = if inherited {
-        ("Наследование: наследует от HEAD (= HEAD)", pal.steel)
+        (
+            tr(
+                "Inheritance : inherits from HEAD (= HEAD)",
+                "Наследование: наследует от HEAD (= HEAD)",
+            ),
+            pal.steel,
+        )
     } else if role == OrchestrationRole::Head {
-        ("Назначение  : активная модель чата (HEAD)", pal.neon_green)
+        (
+            tr(
+                "Assignment  : active chat model (HEAD)",
+                "Назначение  : активная модель чата (HEAD)",
+            ),
+            pal.neon_green,
+        )
     } else if is_worker_role(role) {
-        ("Назначение  : явная модель воркера", pal.neon_green)
+        (
+            tr(
+                "Assignment  : explicit worker model",
+                "Назначение  : явная модель воркера",
+            ),
+            pal.neon_green,
+        )
     } else {
-        ("Назначение  : узел консенсуса MAGI", pal.neon_green)
+        (
+            tr(
+                "Assignment  : MAGI consensus node",
+                "Назначение  : узел консенсуса MAGI",
+            ),
+            pal.neon_green,
+        )
     };
 
     let mut detail = vec![
@@ -145,13 +203,14 @@ fn draw_role_list(frame: &mut Frame, area: Rect, model: &UiModel) {
             format!("{}  [{}]", role.label(), role_group_title(role)),
             Style::default().fg(pal.amber).add_modifier(Modifier::BOLD),
         ),
-        Line::raw(role.description_ru()),
+        Line::raw(role_description(role)),
         Line::raw(""),
         Line::styled(
             format!(
-                "Текущий spec : {}",
+                "{}: {}",
+                tr("Current spec ", "Текущий spec "),
                 if spec.trim().is_empty() {
-                    "(не задан)"
+                    tr("(unset)", "(не задан)")
                 } else {
                     spec.as_str()
                 }
@@ -159,25 +218,37 @@ fn draw_role_list(frame: &mut Frame, area: Rect, model: &UiModel) {
             Style::default().fg(pal.cyan),
         ),
         Line::styled(
-            format!("Провайдер    : {pid} · {mdl}"),
+            format!("{}: {pid} · {mdl}", tr("Provider     ", "Провайдер    ")),
             Style::default().fg(pal.gold),
         ),
         Line::styled(mode_line.0, Style::default().fg(mode_line.1)),
     ];
     if role == OrchestrationRole::Head {
         detail.push(Line::styled(
-            "Базовая модель для новых сессий (в чате /model меняет модель только текущей сессии)",
+            tr(
+                "Default model for new sessions (/model in chat switches the current session only)",
+                "Базовая модель для новых сессий (в чате /model меняет модель только текущей сессии)",
+            ),
             Style::default().fg(pal.steel),
         ));
     }
     detail.extend([
         Line::raw(""),
-        Line::styled("[Enter] Выбрать модель", Style::default().fg(pal.gold)),
         Line::styled(
-            "[Backspace/Del] Наследовать от HEAD (только воркеры)",
+            tr("[Enter] Select model", "[Enter] Выбрать модель"),
             Style::default().fg(pal.gold),
         ),
-        Line::styled("[r] Синхронизировать модели", Style::default().fg(pal.gold)),
+        Line::styled(
+            tr(
+                "[Backspace/Del] Inherit from HEAD (workers only)",
+                "[Backspace/Del] Наследовать от HEAD (только воркеры)",
+            ),
+            Style::default().fg(pal.gold),
+        ),
+        Line::styled(
+            tr("[r] Sync models", "[r] Синхронизировать модели"),
+            Style::default().fg(pal.gold),
+        ),
     ]);
     frame.render_widget(
         Paragraph::new(detail)
@@ -201,16 +272,34 @@ fn draw_models_picker(frame: &mut Frame, area: Rect, model: &UiModel, role: Orch
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
     let (picker_badge, picker_desc) = if model.models_assign_session {
         (
-            format!(
-                " ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #{} (НЕ МЕНЯЕТ БАЗОВУЮ) ",
-                model.active_session_idx + 1
-            ),
-            " — активная модель только этой сессии  [Esc/←: к ролям]".to_string(),
+            match active_lang() {
+                UiLang::En => format!(
+                    " SELECT MODEL FOR SESSION #{} (DOES NOT CHANGE DEFAULT) ",
+                    model.active_session_idx + 1
+                ),
+                UiLang::Ru => format!(
+                    " ВЫБОР МОДЕЛИ ДЛЯ СЕССИИ #{} (НЕ МЕНЯЕТ БАЗОВУЮ) ",
+                    model.active_session_idx + 1
+                ),
+            },
+            tr(
+                " — active model for this session only  [Esc/←: to roles]",
+                " — активная модель только этой сессии  [Esc/←: к ролям]",
+            )
+            .to_string(),
         )
     } else {
         (
-            format!(" ВЫБОР МОДЕЛИ ДЛЯ {} ", role.label()),
-            format!(" — {}  [Esc/←: к ролям]", role.description_ru()),
+            format!(
+                " {}{} ",
+                tr("SELECT MODEL FOR ", "ВЫБОР МОДЕЛИ ДЛЯ "),
+                role.label()
+            ),
+            format!(
+                " — {}  {}",
+                role_description(role),
+                tr("[Esc/←: to roles]", "[Esc/←: к ролям]")
+            ),
         )
     };
     frame.render_widget(
@@ -258,13 +347,22 @@ fn draw_models_picker(frame: &mut Frame, area: Rect, model: &UiModel, role: Orch
             let mut items = provider_model_items(model, role_spec.as_ref(), provider_id, &filtered);
             let trimmed = buf.trim();
             if !trimmed.is_empty() && !filtered.iter().any(|m| m.eq_ignore_ascii_case(trimmed)) {
+                let msg = match active_lang() {
+                    UiLang::En => format!("  [+] New model ID: \"{trimmed}\" (Enter to save)"),
+                    UiLang::Ru => {
+                        format!("  [+] Новый ID модели: \"{trimmed}\" (Enter для сохранения)")
+                    }
+                };
                 items.push(ListItem::new(Line::styled(
-                    format!("  [+] Новый ID модели: \"{trimmed}\" (Enter для сохранения)"),
+                    msg,
                     Style::default().fg(gold).add_modifier(Modifier::BOLD),
                 )));
             } else if trimmed.is_empty() {
                 items.push(ListItem::new(Line::styled(
-                    "  [i] Ввести свой ID модели...",
+                    tr(
+                        "  [i] Enter custom model ID...",
+                        "  [i] Ввести свой ID модели...",
+                    ),
                     Style::default().fg(gold).add_modifier(Modifier::BOLD),
                 )));
             }
@@ -508,7 +606,8 @@ fn build_search_left_pane(
         ModelsNav::Folders | ModelsNav::Providers(_) => {
             let title = match &model.models_nav {
                 ModelsNav::Folders => format!(
-                    " ВЫБОР МОДЕЛИ ДЛЯ {} // SEARCH ALL (ENTER:SELECT · ESC:CLEAR) ",
+                    " {}{} // SEARCH ALL (ENTER:SELECT · ESC:CLEAR) ",
+                    tr("SELECT MODEL FOR ", "ВЫБОР МОДЕЛИ ДЛЯ "),
                     role.label()
                 ),
                 ModelsNav::Providers(cat) => {
@@ -527,7 +626,10 @@ fn build_search_left_pane(
                 return (
                     title,
                     vec![ListItem::new(Line::styled(
-                        "  Нет совпадений — нажмите [i] на провайдере для кастомного ID или [Esc] сброс",
+                        tr(
+                            "  No matches — press [i] on a provider for a custom ID or [Esc] to clear",
+                            "  Нет совпадений — нажмите [i] на провайдере для кастомного ID или [Esc] сброс",
+                        ),
                         Style::default().fg(steel),
                     ))],
                 );
@@ -578,8 +680,12 @@ fn build_search_left_pane(
             if !q_trimmed.is_empty()
                 && !hits.iter().any(|h| h.model.eq_ignore_ascii_case(q_trimmed))
             {
+                let msg = match active_lang() {
+                    UiLang::En => format!("  [+] Use custom model ID: \"{q_trimmed}\""),
+                    UiLang::Ru => format!("  [+] Использовать свой ID модели: \"{q_trimmed}\""),
+                };
                 items.push(ListItem::new(Line::styled(
-                    format!("  [+] Использовать свой ID модели: \"{q_trimmed}\""),
+                    msg,
                     Style::default().fg(gold).add_modifier(Modifier::BOLD),
                 )));
             }
@@ -639,13 +745,17 @@ fn build_left_pane(
                             format!("({ready}/{total} {unit}) "),
                             Style::default().fg(count_color),
                         ),
-                        Span::styled(format!("— {desc}"), Style::default().fg(steel)),
+                        Span::styled(
+                            format!("— {}", folder_description(cat, desc)),
+                            Style::default().fg(steel),
+                        ),
                     ]))
                 })
                 .collect();
             (
                 format!(
-                    " ВЫБОР МОДЕЛИ ДЛЯ {} // FOLDERS (ENTER/→:OPEN) ",
+                    " {}{} // FOLDERS (ENTER/→:OPEN) ",
+                    tr("SELECT MODEL FOR ", "ВЫБОР МОДЕЛИ ДЛЯ "),
                     role.label()
                 ),
                 items,
@@ -757,7 +867,10 @@ fn build_left_pane(
                 .unwrap_or_default();
             let mut items = provider_model_items(model, active_spec, provider_id, &models);
             items.push(ListItem::new(Line::styled(
-                "  [i] Ввести свой ID модели...",
+                tr(
+                    "  [i] Enter custom model ID...",
+                    "  [i] Ввести свой ID модели...",
+                ),
                 Style::default().fg(gold).add_modifier(Modifier::BOLD),
             )));
             (title, items)
@@ -826,7 +939,10 @@ fn append_provider_detail_lines(
             ));
             let (key_text, key_color) = match crate::config::api_key_source_label(profile) {
                 Some(src) => (format!("Key: {src}"), pal.neon_green),
-                None => ("Key: не задан (нажми [a])".to_string(), pal.gold),
+                None => (
+                    tr("Key: unset (press [a])", "Key: не задан (нажми [a])").to_string(),
+                    pal.gold,
+                ),
             };
             lines.push(Line::styled(key_text, Style::default().fg(key_color)));
         }
@@ -834,7 +950,10 @@ fn append_provider_detail_lines(
             let binary = profile.cli_binary.as_deref().unwrap_or(&profile.id);
             if st.ready {
                 lines.push(Line::styled(
-                    format!("CLI: {binary} · [a] интерактивный вход"),
+                    format!(
+                        "CLI: {binary} · [a] {}",
+                        tr("interactive login", "интерактивный вход")
+                    ),
                     Style::default().fg(pal.neon_green),
                 ));
             } else {
@@ -848,7 +967,7 @@ fn append_provider_detail_lines(
         ProviderCategory::LocalModel => {
             let url = profile.base_url.as_deref().unwrap_or("—");
             lines.push(Line::styled(
-                format!("URL: {url} · [u] изменить"),
+                format!("URL: {url} · [u] {}", tr("edit", "изменить")),
                 Style::default().fg(pal.cyan),
             ));
         }
@@ -883,7 +1002,11 @@ fn draw_api_key_modal(frame: &mut Frame, area: Rect, modal: &super::state::ApiKe
         aliases.join(" / ")
     };
     let input_preview = if modal.buffer.is_empty() {
-        "> (введите или вставьте ключ Ctrl+V)_".to_string()
+        tr(
+            "> (type or paste key with Ctrl+V)_",
+            "> (введите или вставьте ключ Ctrl+V)_",
+        )
+        .to_string()
     } else {
         format!(
             "> {} ({} chars)_",
@@ -898,11 +1021,18 @@ fn draw_api_key_modal(frame: &mut Frame, area: Rect, modal: &super::state::ApiKe
     };
     let lines = vec![
         Line::styled(
-            format!("Провайдер: {} ({env_display})", modal.provider_label),
+            format!(
+                "{}: {} ({env_display})",
+                tr("Provider", "Провайдер"),
+                modal.provider_label
+            ),
             Style::default().fg(pal.cyan).add_modifier(Modifier::BOLD),
         ),
         Line::styled(
-            "Хранение : ~/.config/m-agi/secrets.toml (права 0600, не в git)",
+            tr(
+                "Storage : ~/.config/m-agi/secrets.toml (mode 0600, gitignored)",
+                "Хранение : ~/.config/m-agi/secrets.toml (права 0600, не в git)",
+            ),
             Style::default().fg(pal.steel),
         ),
         Line::raw(""),
@@ -914,7 +1044,10 @@ fn draw_api_key_modal(frame: &mut Frame, area: Rect, modal: &super::state::ApiKe
         ),
         Line::raw(""),
         Line::styled(
-            "[Ctrl+V] Вставить · [Enter] Сохранить (пустой = удалить) · [Esc] Отмена",
+            tr(
+                "[Ctrl+V] Paste · [Enter] Save (empty = delete) · [Esc] Cancel",
+                "[Ctrl+V] Вставить · [Enter] Сохранить (пустой = удалить) · [Esc] Отмена",
+            ),
             Style::default().fg(pal.gold),
         ),
     ];
@@ -938,7 +1071,7 @@ fn draw_base_url_modal(frame: &mut Frame, area: Rect, modal: &super::state::Base
 
     let mut lines = vec![
         Line::styled(
-            format!("Провайдер: {}", modal.provider_label),
+            format!("{}: {}", tr("Provider", "Провайдер"), modal.provider_label),
             Style::default().fg(pal.cyan).add_modifier(Modifier::BOLD),
         ),
         Line::raw(""),
@@ -950,16 +1083,34 @@ fn draw_base_url_modal(frame: &mut Frame, area: Rect, modal: &super::state::Base
     ];
     if !presets.is_empty() {
         let hint = match modal.provider_id.as_str() {
-            "glm" => "[Tab] Пресеты: api.z.ai · api.z.ai/coding · open.bigmodel.cn",
-            "kimi-api" => "[Tab] Пресеты: api.moonshot.ai · api.kimi.com/coding · api.moonshot.cn",
-            "qwen-api" => "[Tab] Пресеты: dashscope-intl · dashscope.cn · coding-intl",
-            "deepseek" => "[Tab] Пресеты: api.deepseek.com/v1 · api.deepseek.com/beta",
-            _ => "[Tab] Переключить пресеты Base URL",
+            "glm" => tr(
+                "[Tab] Presets: api.z.ai · api.z.ai/coding · open.bigmodel.cn",
+                "[Tab] Пресеты: api.z.ai · api.z.ai/coding · open.bigmodel.cn",
+            ),
+            "kimi-api" => tr(
+                "[Tab] Presets: api.moonshot.ai · api.kimi.com/coding · api.moonshot.cn",
+                "[Tab] Пресеты: api.moonshot.ai · api.kimi.com/coding · api.moonshot.cn",
+            ),
+            "qwen-api" => tr(
+                "[Tab] Presets: dashscope-intl · dashscope.cn · coding-intl",
+                "[Tab] Пресеты: dashscope-intl · dashscope.cn · coding-intl",
+            ),
+            "deepseek" => tr(
+                "[Tab] Presets: api.deepseek.com/v1 · api.deepseek.com/beta",
+                "[Tab] Пресеты: api.deepseek.com/v1 · api.deepseek.com/beta",
+            ),
+            _ => tr(
+                "[Tab] Cycle Base URL presets",
+                "[Tab] Переключить пресеты Base URL",
+            ),
         };
         lines.push(Line::styled(hint, Style::default().fg(pal.neon_green)));
     }
     lines.push(Line::styled(
-        "[Ctrl+V] Вставить · [Enter] Сохранить · [Esc] Отмена",
+        tr(
+            "[Ctrl+V] Paste · [Enter] Save · [Esc] Cancel",
+            "[Ctrl+V] Вставить · [Enter] Сохранить · [Esc] Отмена",
+        ),
         Style::default().fg(pal.gold),
     ));
     let title = format!(" BASE URL // {} ", modal.provider_id);

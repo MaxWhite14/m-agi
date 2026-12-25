@@ -341,10 +341,15 @@ async fn run_headless_prompt(
 }
 
 fn print_update_outcome(outcome: &m_agi::updater::UpdateOutcome) -> u8 {
+    use m_agi::i18n::tr;
     use m_agi::updater::UpdateOutcome;
     match outcome {
         UpdateOutcome::UpToDate { sha } => {
-            println!("m-agi уже актуален (коммит {sha}).");
+            println!(
+                "m-agi {} ({} {sha}).",
+                tr("is already up to date", "уже актуален"),
+                tr("commit", "коммит")
+            );
             0
         }
         UpdateOutcome::Updated {
@@ -354,37 +359,79 @@ fn print_update_outcome(outcome: &m_agi::updater::UpdateOutcome) -> u8 {
             binary_path,
         } => {
             println!(
-                "m-agi обновлён: {old_sha} -> {new_sha} (+{behind} коммитов). Бинарник: {}",
+                "m-agi {}: {old_sha} -> {new_sha} (+{behind} {}). {}: {}",
+                tr("updated", "обновлён"),
+                tr("commits", "коммитов"),
+                tr("Binary", "Бинарник"),
                 binary_path.display()
             );
             0
         }
         UpdateOutcome::SkippedDirty => {
-            println!("Обновление пропущено: в репозитории есть незакоммиченные изменения.");
+            println!(
+                "{}",
+                tr(
+                    "Update skipped: repository has uncommitted changes.",
+                    "Обновление пропущено: в репозитории есть незакоммиченные изменения."
+                )
+            );
             0
         }
         UpdateOutcome::SkippedNotGit => {
-            println!("Обновление пропущено: каталог kit_root не является git-репозиторием.");
+            println!(
+                "{}",
+                tr(
+                    "Update skipped: kit_root directory is not a git repository.",
+                    "Обновление пропущено: каталог kit_root не является git-репозиторием."
+                )
+            );
             0
         }
         UpdateOutcome::SkippedNoUpstream => {
-            println!("Обновление пропущено: не настроен upstream-трекинг ветки.");
+            println!(
+                "{}",
+                tr(
+                    "Update skipped: no upstream tracking branch is configured.",
+                    "Обновление пропущено: не настроен upstream-трекинг ветки."
+                )
+            );
             0
         }
         UpdateOutcome::SkippedDisabled => {
-            println!("Обновление пропущено: обновление отключено настройками.");
+            println!(
+                "{}",
+                tr(
+                    "Update skipped: updates are disabled by settings.",
+                    "Обновление пропущено: обновление отключено настройками."
+                )
+            );
             0
         }
         UpdateOutcome::SkippedLocked => {
-            println!("Обновление пропущено: уже выполняется другой процесс обновления.");
+            println!(
+                "{}",
+                tr(
+                    "Update skipped: another update process is already running.",
+                    "Обновление пропущено: уже выполняется другой процесс обновления."
+                )
+            );
             0
         }
         UpdateOutcome::OfflineOrFetchFailed(reason) => {
-            eprintln!("Не удалось проверить обновления (офлайн или ошибка git fetch): {reason}");
+            eprintln!(
+                "{}: {reason}",
+                tr(
+                    "Failed to check for updates (offline or git fetch error)",
+                    "Не удалось проверить обновления (офлайн или ошибка git fetch)"
+                )
+            );
             1
         }
         UpdateOutcome::Failed(reason) => {
-            eprintln!("Ошибка обновления m-agi: {reason}");
+            eprintln!(
+                "{}: {reason}",
+                tr("m-agi update error", "Ошибка обновления m-agi")
+            );
             1
         }
     }
@@ -397,6 +444,9 @@ async fn run_cli() -> Result<u8, String> {
         return Ok(0);
     }
     if args.subcommand.as_deref() == Some("update") {
+        let (cfg_for_lang, _) = AppConfig::load_default_with_origin()
+            .unwrap_or_else(|_| (AppConfig::default_with_presets(), false));
+        let _ = m_agi::i18n::init_lang_from_config_or_env(&cfg_for_lang.language);
         let kit_root = kit_root_from_exe_or_env();
         let outcome =
             m_agi::updater::check_and_update(&kit_root, m_agi::updater::UpdateOptions::explicit())
@@ -418,6 +468,7 @@ async fn run_cli() -> Result<u8, String> {
     }
     let (mut cfg, from_disk_config) = AppConfig::load_default_with_origin()
         .unwrap_or_else(|_| (AppConfig::default_with_presets(), false));
+    let _ = m_agi::i18n::init_lang_from_config_or_env(&cfg.language);
     let providers = hydrate_and_autoselect(&mut cfg, from_disk_config).await;
     if let Some(ref pid) = args.provider_override {
         if cfg.resolve_provider_spec(pid).is_none() {
@@ -527,8 +578,13 @@ async fn run_cli() -> Result<u8, String> {
                 proposer,
                 council_profiles: [m, b, c],
                 sterile_knowledge: kb.immutable_prefix,
-                goal: inline_goal
-                    .unwrap_or_else(|| "Автономное улучшение по сигналам ошибок сессии".into()),
+                goal: inline_goal.unwrap_or_else(|| {
+                    m_agi::i18n::tr(
+                        "Autonomous improvement from session failure signals",
+                        "Автономное улучшение по сигналам ошибок сессии",
+                    )
+                    .into()
+                }),
                 cycles: args.cycles.unwrap_or(1),
                 parent_id: None,
                 cancel: Arc::new(AtomicBool::new(false)),
@@ -589,7 +645,13 @@ async fn run_cli() -> Result<u8, String> {
             m_agi::updater::check_and_update(&kit_root, m_agi::updater::UpdateOptions::prelaunch())
                 .await
         {
-            eprintln!("m-agi: перезапускаю новую версию...");
+            eprintln!(
+                "{}",
+                m_agi::i18n::tr(
+                    "m-agi: restarting with updated version...",
+                    "m-agi: перезапускаю новую версию...",
+                )
+            );
             let _ = m_agi::updater::reexec_updated_binary(&binary_path);
         }
     }
@@ -604,7 +666,13 @@ async fn run_cli() -> Result<u8, String> {
                 &memory,
             ) {
                 Ok(Some(title)) => ui_model.status_msg = format!("RESUMED: {title}"),
-                Ok(None) => ui_model.status_msg = "RESUME: нет сохранённых сессий".into(),
+                Ok(None) => {
+                    ui_model.status_msg = m_agi::i18n::tr(
+                        "RESUME: no saved sessions",
+                        "RESUME: нет сохранённых сессий",
+                    )
+                    .into()
+                }
                 Err(e) => ui_model.status_msg = format!("RESUME ERROR: {e}"),
             }
         } else {

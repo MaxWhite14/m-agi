@@ -14,7 +14,7 @@ use crate::ImageAttachment;
 pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 
 /// Default prompt used when the user submits attached images without typing text.
-pub const DEFAULT_IMAGE_PROMPT: &str = "Опиши это изображение и учти его в контексте задачи.";
+pub const DEFAULT_IMAGE_PROMPT: &str = "Describe this image and factor it into the task context.";
 
 const IMAGE_MIME_PRIORITY: &[&str] = &[
     "image/png",
@@ -304,29 +304,51 @@ pub fn load_image_attachment(path: &Path) -> Result<ImageAttachment, String> {
             .unwrap_or_else(|_| path.to_path_buf())
     };
     if !abs.exists() {
-        return Err(format!("Файл не найден: {}", path.display()));
-    }
-    if !abs.is_file() {
         return Err(format!(
-            "Указанный путь не является файлом: {}",
+            "{}: {}",
+            crate::i18n::tr("File not found", "Файл не найден"),
             path.display()
         ));
     }
-    let meta = fs::metadata(&abs).map_err(|e| format!("Не удалось прочитать файл: {e}"))?;
-    let len = meta.len() as usize;
-    if len == 0 {
-        return Err("Файл изображения пуст (0 B).".into());
-    }
-    if len > MAX_IMAGE_BYTES {
+    if !abs.is_file() {
         return Err(format!(
-            "Изображение слишком большое ({}, максимум {}).",
-            format_byte_size(len),
-            format_byte_size(MAX_IMAGE_BYTES)
+            "{}: {}",
+            crate::i18n::tr("Path is not a file", "Указанный путь не является файлом"),
+            path.display()
         ));
     }
-    let bytes = fs::read(&abs).map_err(|e| format!("Ошибка чтения файла: {e}"))?;
+    let meta = fs::metadata(&abs).map_err(|e| {
+        format!(
+            "{}: {e}",
+            crate::i18n::tr("Failed to read file", "Не удалось прочитать файл")
+        )
+    })?;
+    let len = meta.len() as usize;
+    if len == 0 {
+        return Err(
+            crate::i18n::tr("Image file is empty (0 B).", "Файл изображения пуст (0 B).").into(),
+        );
+    }
+    if len > MAX_IMAGE_BYTES {
+        return Err(crate::i18n::tr(
+            "Image is too large ({size}, max {max}).",
+            "Изображение слишком большое ({size}, максимум {max}).",
+        )
+        .replace("{size}", &format_byte_size(len))
+        .replace("{max}", &format_byte_size(MAX_IMAGE_BYTES)));
+    }
+    let bytes = fs::read(&abs).map_err(|e| {
+        format!(
+            "{}: {e}",
+            crate::i18n::tr("File read error", "Ошибка чтения файла")
+        )
+    })?;
     let mime = detect_image_mime(&bytes).ok_or_else(|| {
-        "Неподдерживаемый формат файла: ожидается PNG, JPEG, WebP или GIF.".to_string()
+        crate::i18n::tr(
+            "Unsupported file format: expected PNG, JPEG, WebP, or GIF.",
+            "Неподдерживаемый формат файла: ожидается PNG, JPEG, WebP или GIF.",
+        )
+        .to_string()
     })?;
     let filename = abs
         .file_name()
@@ -357,19 +379,36 @@ pub fn read_image_base64(att: &ImageAttachment) -> Result<String, String> {
 /// Validates raw clipboard image bytes, persists them into `dir`, and returns the attachment.
 pub fn save_clipboard_image_bytes(bytes: &[u8], dir: &Path) -> Result<ImageAttachment, String> {
     if bytes.is_empty() {
-        return Err("В буфере обмена пустое изображение.".into());
+        return Err(crate::i18n::tr(
+            "Clipboard image is empty.",
+            "В буфере обмена пустое изображение.",
+        )
+        .into());
     }
     if bytes.len() > MAX_IMAGE_BYTES {
-        return Err(format!(
-            "Изображение из буфера слишком большое ({}, максимум {}).",
-            format_byte_size(bytes.len()),
-            format_byte_size(MAX_IMAGE_BYTES)
-        ));
+        return Err(crate::i18n::tr(
+            "Clipboard image is too large ({size}, max {max}).",
+            "Изображение из буфера слишком большое ({size}, максимум {max}).",
+        )
+        .replace("{size}", &format_byte_size(bytes.len()))
+        .replace("{max}", &format_byte_size(MAX_IMAGE_BYTES)));
     }
     let mime = detect_image_mime(bytes).ok_or_else(|| {
-        "Данные из буфера обмена не являются PNG/JPEG/WebP/GIF изображением.".to_string()
+        crate::i18n::tr(
+            "Clipboard data is not a PNG/JPEG/WebP/GIF image.",
+            "Данные из буфера обмена не являются PNG/JPEG/WebP/GIF изображением.",
+        )
+        .to_string()
     })?;
-    fs::create_dir_all(dir).map_err(|e| format!("Не удалось создать папку для скриншотов: {e}"))?;
+    fs::create_dir_all(dir).map_err(|e| {
+        format!(
+            "{}: {e}",
+            crate::i18n::tr(
+                "Failed to create screenshots directory",
+                "Не удалось создать папку для скриншотов",
+            )
+        )
+    })?;
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
@@ -377,8 +416,15 @@ pub fn save_clipboard_image_bytes(bytes: &[u8], dir: &Path) -> Result<ImageAttac
     let ext = extension_for_mime(mime);
     let filename = format!("clipboard-{ts}-{seq}.{ext}");
     let out_path = dir.join(&filename);
-    fs::write(&out_path, bytes)
-        .map_err(|e| format!("Не удалось сохранить изображение из буфера: {e}"))?;
+    fs::write(&out_path, bytes).map_err(|e| {
+        format!(
+            "{}: {e}",
+            crate::i18n::tr(
+                "Failed to save clipboard image",
+                "Не удалось сохранить изображение из буфера",
+            )
+        )
+    })?;
     load_image_attachment(&out_path)
 }
 
@@ -493,10 +539,20 @@ fn convert_foreign_image_to_png(
     clip_dir: &Path,
 ) -> Option<Result<ImageAttachment, String>> {
     if bytes.is_empty() {
-        return Some(Err("В буфере обмена пустое изображение.".into()));
+        return Some(Err(crate::i18n::tr(
+            "Clipboard image is empty.",
+            "В буфере обмена пустое изображение.",
+        )
+        .into()));
     }
     if let Err(e) = fs::create_dir_all(clip_dir) {
-        return Some(Err(format!("Не удалось создать папку для скриншотов: {e}")));
+        return Some(Err(format!(
+            "{}: {e}",
+            crate::i18n::tr(
+                "Failed to create screenshots directory",
+                "Не удалось создать папку для скриншотов",
+            )
+        )));
     }
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -513,7 +569,11 @@ fn convert_foreign_image_to_png(
     let out_png = clip_dir.join(format!("clipboard-{ts}-{seq}.png"));
     if let Err(e) = fs::write(&in_path, bytes) {
         return Some(Err(format!(
-            "Не удалось сохранить временное изображение: {e}"
+            "{}: {e}",
+            crate::i18n::tr(
+                "Failed to save temporary image",
+                "Не удалось сохранить временное изображение",
+            )
         )));
     }
 
@@ -583,10 +643,11 @@ fn save_or_convert_clipboard_image(
         if let Some(res) = convert_foreign_image_to_png(bytes, clip_dir) {
             return res;
         }
-        return Err(
-            "Буфер содержит BMP/TIFF-изображение, но для конвертации в PNG нужен ffmpeg, magick/convert или python3 с Pillow."
-                .to_string(),
-        );
+        return Err(crate::i18n::tr(
+            "Clipboard contains a BMP/TIFF image, but converting it to PNG requires ffmpeg, magick/convert, or python3 with Pillow.",
+            "Буфер содержит BMP/TIFF-изображение, но для конвертации в PNG нужен ffmpeg, magick/convert или python3 с Pillow.",
+        )
+        .to_string());
     }
     save_clipboard_image_bytes(bytes, clip_dir)
 }
@@ -657,10 +718,11 @@ pub fn paste_image_from_clipboard() -> Result<ImageAttachment, String> {
     if let Some(res) = try_paste_image_from_clipboard() {
         return res;
     }
-    Err(
-        "В буфере обмена нет изображения (скопируй скриншот, перетащи файл в терминал или введи /image <путь>)."
-            .to_string(),
+    Err(crate::i18n::tr(
+        "No image in clipboard (copy a screenshot, drag a file into the terminal, or run /image <path>).",
+        "В буфере обмена нет изображения (скопируй скриншот, перетащи файл в терминал или введи /image <путь>).",
     )
+    .to_string())
 }
 
 fn describe_clipboard_types() -> Option<String> {
@@ -686,7 +748,7 @@ fn describe_clipboard_types() -> Option<String> {
                     .map(str::to_string)
                     .collect();
                 return Some(if types.is_empty() {
-                    "пусто".to_string()
+                    crate::i18n::tr("empty", "пусто").to_string()
                 } else {
                     types.join(", ")
                 });
@@ -738,14 +800,17 @@ pub fn read_clipboard_any() -> Result<ClipboardContent, String> {
         return Err(err);
     }
     if let Some(types_desc) = describe_clipboard_types() {
-        return Err(format!(
-            "Буфер обмена не содержит картинки или текста (типы: {types_desc}). В терминалах, перехватывающих Ctrl+V (VS Code), используй Alt+V или /paste."
-        ));
+        return Err(crate::i18n::tr(
+            "Clipboard does not contain an image or text (types: {types}). In terminals that intercept Ctrl+V (VS Code), use Alt+V or /paste.",
+            "Буфер обмена не содержит картинки или текста (типы: {types}). В терминалах, перехватывающих Ctrl+V (VS Code), используй Alt+V или /paste.",
+        )
+        .replace("{types}", &types_desc));
     }
-    Err(
-        "Буфер обмена пуст или утилита буфера (wl-paste / xclip) недоступна. В терминалах, перехватывающих Ctrl+V (VS Code), используй Alt+V или /paste."
-            .into(),
+    Err(crate::i18n::tr(
+        "Clipboard is empty or clipboard utility (wl-paste / xclip) is unavailable. In terminals that intercept Ctrl+V (VS Code), use Alt+V or /paste.",
+        "Буфер обмена пуст или утилита буфера (wl-paste / xclip) недоступна. В терминалах, перехватывающих Ctrl+V (VS Code), используй Alt+V или /paste.",
     )
+    .into())
 }
 
 fn pipe_to_cmd(bin: &str, args: &[&str], payload: &[u8]) -> bool {
@@ -771,7 +836,7 @@ fn pipe_to_cmd(bin: &str, args: &[&str], payload: &[u8]) -> bool {
 /// Copies `text` to the OS clipboard via `wl-copy` / `xclip` / `xsel` / `pbcopy` and emits OSC 52 when attached to a TTY.
 pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
     if text.is_empty() {
-        return Err("Нет текста для копирования.".into());
+        return Err(crate::i18n::tr("No text to copy.", "Нет текста для копирования.").into());
     }
     let bytes = text.as_bytes();
     let mut copied = false;
@@ -800,7 +865,11 @@ pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
     if copied {
         Ok(())
     } else {
-        Err("Не удалось скопировать в системный буфер (установи wl-copy или xclip).".into())
+        Err(crate::i18n::tr(
+            "Failed to copy to system clipboard (install wl-copy or xclip).",
+            "Не удалось скопировать в системный буфер (установи wl-copy или xclip).",
+        )
+        .into())
     }
 }
 

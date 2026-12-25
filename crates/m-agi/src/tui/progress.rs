@@ -1,5 +1,6 @@
 //! Live chat plan-step tracker (`0/N steps`), human-readable action summarizer, and subagent swarm state.
 
+use crate::i18n::{active_lang, tr, UiLang};
 use crate::{ActivityEvent, ActivityKind, PlanStep, PlanStepStatus, SubagentStatus, SubagentTrace};
 
 const MAX_PLAN_STEPS: usize = 10;
@@ -210,38 +211,77 @@ pub fn finish_auto_plan(steps: &mut [PlanStep]) {
 /// Converts a normalized tool/skill activity into a concise human-readable live status sentence.
 pub fn summarize_activity(act: &ActivityEvent) -> String {
     let t = act.target.trim();
+    let ru = matches!(active_lang(), UiLang::Ru);
     match act.kind {
         ActivityKind::Search => {
             if t.is_empty() || t == "search_text" || t == "grep_search" {
-                "Exploring codebase files for matching patterns...".into()
+                tr(
+                    "Exploring codebase files for matching patterns...",
+                    "Поиск совпадений по файлам проекта...",
+                )
+                .into()
+            } else if ru {
+                format!("Поиск файлов с \"{t}\"...")
             } else {
                 format!("Exploring files containing \"{t}\"...")
             }
         }
         ActivityKind::Read => {
             if t.is_empty() {
-                "Reading workspace files...".into()
+                tr("Reading workspace files...", "Чтение файлов проекта...").into()
+            } else if ru {
+                format!("Чтение {t}...")
             } else {
                 format!("Reading {t}...")
             }
         }
         ActivityKind::Write => {
             if t.is_empty() {
-                "Applying edits to project files...".into()
+                tr(
+                    "Applying edits to project files...",
+                    "Применение правок к файлам проекта...",
+                )
+                .into()
+            } else if ru {
+                format!("Редактирование {t}...")
             } else {
                 format!("Editing {t}...")
             }
         }
         ActivityKind::Exec => {
             if t.is_empty() {
-                "Running verification command...".into()
+                tr(
+                    "Running verification command...",
+                    "Выполнение команды проверки...",
+                )
+                .into()
+            } else if ru {
+                format!("Запуск `{t}`...")
             } else {
                 format!("Running `{t}`...")
             }
         }
-        ActivityKind::Skill => format!("Activating workflow skill `{t}`..."),
-        ActivityKind::Subagent => format!("Delegating task slice to agent [{t}]..."),
-        ActivityKind::Tool => format!("Executing `{t}`..."),
+        ActivityKind::Skill => {
+            if ru {
+                format!("Активация скилла `{t}`...")
+            } else {
+                format!("Activating workflow skill `{t}`...")
+            }
+        }
+        ActivityKind::Subagent => {
+            if ru {
+                format!("Делегирование части задачи агенту [{t}]...")
+            } else {
+                format!("Delegating task slice to agent [{t}]...")
+            }
+        }
+        ActivityKind::Tool => {
+            if ru {
+                format!("Выполнение `{t}`...")
+            } else {
+                format!("Executing `{t}`...")
+            }
+        }
     }
 }
 
@@ -271,7 +311,13 @@ pub fn summarize_subagent_brief(raw_brief: &str, fallback_role: &str) -> String 
         };
     }
     if fallback_role.trim().is_empty() {
-        "Analyzing assigned codebase slice...".into()
+        tr(
+            "Analyzing assigned codebase slice...",
+            "Анализ назначенного фрагмента кода...",
+        )
+        .into()
+    } else if matches!(active_lang(), UiLang::Ru) {
+        format!("Работа над {fallback_role}...")
     } else {
         format!("Working on {fallback_role}...")
     }

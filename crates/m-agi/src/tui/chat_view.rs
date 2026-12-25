@@ -81,12 +81,13 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
             x_col += w + 1;
 
             if chip.expanded {
+                let collapse_hint = crate::i18n::tr("click: collapse", "клик: свернуть");
                 match &chip.payload {
                     ChipPayload::Image(att) => {
                         drawer_lines.push((
                             Line::styled(
                                 format!(
-                                    "  ▾ {} -> {} ({}, {}) [клик: свернуть]",
+                                    "  ▾ {} -> {} ({}, {}) [{collapse_hint}]",
                                     chip.token,
                                     att.path,
                                     att.mime_type,
@@ -102,10 +103,11 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
                         line_count,
                         byte_len,
                     } => {
+                        let lines_lbl = crate::i18n::tr("lines", "строк");
                         drawer_lines.push((
                             Line::styled(
                                 format!(
-                                    "  ▾ {} ({line_count} строк · {}) [клик: свернуть]",
+                                    "  ▾ {} ({line_count} {lines_lbl} · {}) [{collapse_hint}]",
                                     chip.token,
                                     format_byte_size(*byte_len)
                                 ),
@@ -120,20 +122,22 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
                             ));
                         }
                         if *line_count > 8 {
-                            drawer_lines.push((
-                                Line::styled(
-                                    format!("    │ … ещё {} строк …", line_count - 8),
-                                    Style::default().fg(steel),
-                                ),
-                                None,
-                            ));
+                            let rem = line_count - 8;
+                            let more_txt = if crate::i18n::active_lang() == crate::i18n::UiLang::En
+                            {
+                                format!("    │ … {rem} more lines …")
+                            } else {
+                                format!("    │ … ещё {rem} строк …")
+                            };
+                            drawer_lines
+                                .push((Line::styled(more_txt, Style::default().fg(steel)), None));
                         }
                     }
                 }
             }
         }
         pill_spans.push(Span::styled(
-            " (клик / Ctrl+E: развернуть)",
+            crate::i18n::tr(" (click / Ctrl+E: expand)", " (клик / Ctrl+E: развернуть)"),
             Style::default().fg(steel),
         ));
     }
@@ -288,10 +292,11 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
         } else if !action.is_empty() {
             action
         } else {
-            "ожидание ответа модели...".to_string()
+            crate::i18n::tr("waiting for model response...", "ожидание ответа модели...")
+                .to_string()
         };
         let hint_txt = if model.show_thinking {
-            format!("  [{think_key}: скрыть]")
+            format!("  [{think_key}: {}]", crate::i18n::tr("hide", "скрыть"))
         } else {
             format!("  [{think_key}: thinking]")
         };
@@ -316,9 +321,32 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
             if !model.live_thinking_full.trim().is_empty() {
                 append_thinking_block(&mut logical, &model.live_thinking_full, &think_key, 18);
             } else {
+                let notice = if model
+                    .effective_chat_provider()
+                    .is_some_and(|p| p.id == "agy")
+                    && model.live_thinking_tokens == 0
+                {
+                    crate::i18n::tr(
+                        "  │ (agy CLI hides raw thought text — thinking_tokens count appears on completion)",
+                        "  │ (agy CLI скрывает текст размышлений — счётчик thinking_tokens появится после ответа)",
+                    )
+                    .to_string()
+                } else if model.live_thinking_tokens > 0 {
+                    format!(
+                        "  │ ({} {} thinking tok)",
+                        crate::i18n::tr("hidden by provider:", "скрыто провайдером:"),
+                        model.live_thinking_tokens
+                    )
+                } else {
+                    crate::i18n::tr(
+                        "  │ (waiting for thinking tokens from model...)",
+                        "  │ (ожидание thinking-токенов от модели...)",
+                    )
+                    .to_string()
+                };
                 logical.push(TaggedLine {
                     line: Line::from(Span::styled(
-                        "  │ (ожидание thinking-токенов от модели...)",
+                        notice,
                         Style::default()
                             .fg(steel)
                             .add_modifier(Modifier::DIM | Modifier::ITALIC),
@@ -564,40 +592,61 @@ pub fn draw_chat(frame: &mut Frame, area: Rect, model: &UiModel) {
     }
     tel_spans.extend([
         Span::styled(
-            format!("Скрыто:{}", model.masked_count),
+            format!(
+                "{}:{}",
+                crate::i18n::tr("Masked", "Скрыто"),
+                model.masked_count
+            ),
             Style::default().fg(gold),
         ),
-        Span::styled(" · ", Style::default().fg(steel)),
+        Span::styled(" ", Style::default().fg(steel)),
         Span::styled(
-            format!("Кэш:{frozen_tok} tok"),
+            format!("{}:{frozen_tok} tok", crate::i18n::tr("Cache", "Кэш")),
             Style::default().fg(neon_green),
         ),
-        Span::styled(" · ", Style::default().fg(steel)),
+        Span::styled(" ", Style::default().fg(steel)),
         Span::styled(
-            format!("Сжато:{}", model.compacted_count),
+            format!(
+                "{}:{}",
+                crate::i18n::tr("Compact", "Сжато"),
+                model.compacted_count
+            ),
             Style::default().fg(cyan),
         ),
         Span::styled(" | ", Style::default().fg(steel)),
         Span::styled(
-            format!("Tokens: {}", model.context_tokens),
+            format!(
+                "{}: {}",
+                crate::i18n::tr("Tokens", "Токены"),
+                model.context_tokens
+            ),
             Style::default().fg(amber).add_modifier(Modifier::BOLD),
         ),
         Span::styled(" | ", Style::default().fg(steel)),
         Span::styled(
-            format!("Auto-compact: {compact_at} tok ({pct} %)"),
+            format!(
+                "{}: {compact_at} tok ({pct} %)",
+                crate::i18n::tr("Auto-compact", "Автосжатие")
+            ),
             Style::default().fg(steel),
         ),
     ]);
     if sel_range.is_some() {
         tel_spans.push(Span::styled(" | ", Style::default().fg(steel)));
         tel_spans.push(Span::styled(
-            " ВЫДЕЛЕНО [y:КОПИРОВАТЬ · Esc:СБРОС] ",
+            crate::i18n::tr(
+                " SELECTED [Ctrl+C:COPY · Esc:CLEAR] ",
+                " ВЫДЕЛЕНО [Ctrl+C:КОПИРОВАТЬ · Esc:СБРОС] ",
+            ),
             theme::badge(cyan),
         ));
     } else {
         tel_spans.push(Span::styled(" | ", Style::default().fg(steel)));
         tel_spans.push(Span::styled(
-            format!("Model: {active_pid} · {active_mdl}"),
+            format!(
+                "{}: {active_pid} · {active_mdl}",
+                crate::i18n::tr("Model", "Модель")
+            ),
             Style::default().fg(neon_green).add_modifier(Modifier::BOLD),
         ));
     }
@@ -734,27 +783,57 @@ fn streaming_contextual_tip(model: &UiModel) -> String {
         .binding_for(ChatAction::CancelStream)
         .display();
 
-    let tips = [
-        "Tip: use ! to exec bash scripts in workspace (напр. !git status)".to_string(),
-        "Tip: /model меняет модель только этой сессии (базовая — F3 -> 4:MODELS)".to_string(),
-        format!(
-            "Tip: {think} показывает или скрывает рассуждения (thinking) модели в реальном времени"
-        ),
-        format!("Tip: [{new_sess}] новая · [{close_sess}] закрыть"),
-        format!(
-            "Tip: {sess_range} — переключение сессий, {prev_sess} / {next_sess} — соседняя сессия, клик мышью по #N"
-        ),
-        "Tip: цвет сессии — голубой: идёт ответ, зелёный: shell, жёлтый: нужен ваш ответ, красный: ошибка"
-            .to_string(),
-        format!("Tip: {nl} перенос строки · {clr} очистить весь ввод"),
-        format!("Tip: {wl} / {wr} прыжок курсором по словам · F3 -> 3:SHORTCUTS настройка кнопок"),
-        format!(
-            "Tip: {paste} вставляет скриншот как [IMAGE_1] и большой код как [PASTE_1] ({chips} развернуть)"
-        ),
-        "Tip: use /themes для выбора из 8 тем или /magi <задача> для консенсуса 3 судей".to_string(),
-        "Tip: зажми ЛКМ + колесо мыши для выделения и копирования больших ответов".to_string(),
-        format!("Tip: {cancel} останавливает активный стрим модели или !-скрипт"),
-    ];
+    let tips = if crate::i18n::active_lang() == crate::i18n::UiLang::En {
+        [
+            "Tip: use ! to exec bash scripts in workspace (e.g. !git status)".to_string(),
+            "Tip: /model changes the model for this session only (default — F3 -> 4:MODELS)"
+                .to_string(),
+            format!("Tip: {think} shows or hides model reasoning (thinking) in real time"),
+            format!("Tip: [{new_sess}] new · [{close_sess}] close"),
+            format!(
+                "Tip: {sess_range} — switch sessions, {prev_sess} / {next_sess} — adjacent session, click #N"
+            ),
+            "Tip: session color — cyan: streaming, green: shell, yellow: needs reply, red: error"
+                .to_string(),
+            format!("Tip: {nl} newline · {clr} clear input"),
+            format!(
+                "Tip: {wl} / {wr} jump cursor by word · F3 -> 3:SHORTCUTS customize keys"
+            ),
+            format!(
+                "Tip: {paste} pastes screenshot as [IMAGE_1] and large text as [PASTE_1] ({chips} expand)"
+            ),
+            "Tip: use /themes to pick from 8 themes or /magi <task> for 3-node consensus"
+                .to_string(),
+            "Tip: hold LMB + mouse wheel to select and copy long responses".to_string(),
+            format!("Tip: {cancel} stops active model stream or !-script"),
+        ]
+    } else {
+        [
+            "Tip: use ! to exec bash scripts in workspace (напр. !git status)".to_string(),
+            "Tip: /model меняет модель только этой сессии (базовая — F3 -> 4:MODELS)".to_string(),
+            format!(
+                "Tip: {think} показывает или скрывает рассуждения (thinking) модели в реальном времени"
+            ),
+            format!("Tip: [{new_sess}] новая · [{close_sess}] закрыть"),
+            format!(
+                "Tip: {sess_range} — переключение сессий, {prev_sess} / {next_sess} — соседняя сессия, клик мышью по #N"
+            ),
+            "Tip: цвет сессии — голубой: идёт ответ, зелёный: shell, жёлтый: нужен ваш ответ, красный: ошибка"
+                .to_string(),
+            format!("Tip: {nl} перенос строки · {clr} очистить весь ввод"),
+            format!(
+                "Tip: {wl} / {wr} прыжок курсором по словам · F3 -> 3:SHORTCUTS настройка кнопок"
+            ),
+            format!(
+                "Tip: {paste} вставляет скриншот как [IMAGE_1] и большой код как [PASTE_1] ({chips} развернуть)"
+            ),
+            "Tip: use /themes для выбора из 8 тем или /magi <задача> для консенсуса 3 судей"
+                .to_string(),
+            "Tip: зажми ЛКМ + колесо мыши для выделения и копирования больших ответов"
+                .to_string(),
+            format!("Tip: {cancel} останавливает активный стрим модели или !-скрипт"),
+        ]
+    };
     let idx = (model.chat_log.len() + (model.stream_elapsed_tenths / 70) as usize) % tips.len();
     tips[idx].clone()
 }
@@ -775,8 +854,9 @@ fn chip_badge_label(chip: &InlineChip) -> String {
             byte_len,
             ..
         } => {
+            let lines_unit = crate::i18n::tr("ln.", "стр.");
             format!(
-                " [{arrow} {inner} · {line_count} стр. · {}] ",
+                " [{arrow} {inner} · {line_count} {lines_unit} · {}] ",
                 format_byte_size(*byte_len)
             )
         }
@@ -800,19 +880,20 @@ fn append_message_with_chips(
     }
     for chip in chips.iter().filter(|c| body.contains(&c.token)) {
         let arrow = if chip.expanded { "▾" } else { "▸" };
+        let click_lbl = crate::i18n::tr("click", "клик");
         match &chip.payload {
             ChipPayload::Image(att) => {
                 let action = if chip.expanded {
-                    "свернуть"
+                    crate::i18n::tr("collapse", "свернуть")
                 } else {
-                    "развернуть"
+                    crate::i18n::tr("expand", "развернуть")
                 };
                 out.push(TaggedLine {
                     line: Line::from(vec![
                         Span::raw("  "),
                         Span::styled(
                             format!(
-                                " {arrow} {} · {} · {} (клик: {action}) ",
+                                " {arrow} {} · {} · {} ({click_lbl}: {action}) ",
                                 chip.token,
                                 att.filename,
                                 format_byte_size(att.byte_len)
@@ -825,7 +906,7 @@ fn append_message_with_chips(
                 if chip.expanded {
                     out.push(TaggedLine {
                         line: Line::styled(
-                            format!("    │ Файл   : {}", att.path),
+                            format!("    │ {}   : {}", crate::i18n::tr("File", "Файл"), att.path),
                             Style::default().fg(pal.neon_green),
                         ),
                         chip_token: None,
@@ -833,7 +914,8 @@ fn append_message_with_chips(
                     out.push(TaggedLine {
                         line: Line::styled(
                             format!(
-                                "    │ Формат : {} ({})",
+                                "    │ {} : {} ({})",
+                                crate::i18n::tr("Format", "Формат"),
                                 att.mime_type,
                                 format_byte_size(att.byte_len)
                             ),
@@ -849,16 +931,17 @@ fn append_message_with_chips(
                 byte_len,
             } => {
                 let action = if chip.expanded {
-                    "свернуть"
+                    crate::i18n::tr("collapse", "свернуть")
                 } else {
-                    "развернуть"
+                    crate::i18n::tr("expand", "развернуть")
                 };
+                let lines_lbl = crate::i18n::tr("lines", "строк");
                 out.push(TaggedLine {
                     line: Line::from(vec![
                         Span::raw("  "),
                         Span::styled(
                             format!(
-                                " {arrow} {} · {line_count} строк · {} (клик: {action}) ",
+                                " {arrow} {} · {line_count} {lines_lbl} · {} ({click_lbl}: {action}) ",
                                 chip.token,
                                 format_byte_size(*byte_len)
                             ),
@@ -1006,7 +1089,10 @@ fn append_thinking_block(out: &mut Vec<TaggedLine>, raw: &str, think_key: &str, 
     }
     out.push(TaggedLine {
         line: Line::from(Span::styled(
-            format!("  💭 THINKING [{think_key} скрыть]"),
+            format!(
+                "  💭 THINKING [{think_key} {}]",
+                crate::i18n::tr("hide", "скрыть")
+            ),
             Style::default()
                 .fg(pal.purple)
                 .add_modifier(Modifier::DIM | Modifier::ITALIC),
@@ -1018,11 +1104,13 @@ fn append_thinking_block(out: &mut Vec<TaggedLine>, raw: &str, think_key: &str, 
         .add_modifier(Modifier::DIM | Modifier::ITALIC);
     let skip = lines.len().saturating_sub(max_lines);
     if skip > 0 {
+        let trunc_msg = if crate::i18n::active_lang() == crate::i18n::UiLang::En {
+            format!("  │ … (showing last {max_lines} lines)")
+        } else {
+            format!("  │ … (показаны последние {max_lines} строк)")
+        };
         out.push(TaggedLine {
-            line: Line::from(Span::styled(
-                format!("  │ … (показаны последние {max_lines} строк)"),
-                body_style,
-            )),
+            line: Line::from(Span::styled(trunc_msg, body_style)),
             chip_token: None,
         });
     }
