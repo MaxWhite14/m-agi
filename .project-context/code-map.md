@@ -1,4 +1,4 @@
-# Code map — built against 2354ade16766c1b122f889aeda1a77ceff7ec567
+# Code map — built against 4e0d2c622e01c0feb798cd689eda2a3f1f252ea4
 
 ## Module boundaries
 - `crates/m-agi/` — native Rust Knowledge-First model aggregator, 3-tier SQLite FTS5 context compressor, parallel 3-node MAGI Council, and 60 FPS `ratatui` TUI (`Cargo.toml:1`)
@@ -18,7 +18,8 @@
 - `crates/m-agi/src/updater.rs:1` — pre-launch and on-demand `git fetch`/`pull --ff-only` + `cargo build --release` self-updater with stale-safe lockfile and atomic re-exec
 - `crates/m-agi/src/lib.rs:1` — canonical IR (`IrTurn`, `MessageRole`, `CanonicalToolCall`), `ProviderCategory`, `StreamEvent`, `MagiNodeRole`, `NodeDecision` and `CouncilEvent`
 - `crates/m-agi/src/config.rs:42` — `AppConfig`: 16 presets across Subscription CLIs, API keys and Local endpoints + `providers.toml` persistence without secret leakage
-- `crates/m-agi/src/loadout_bridge.rs:95` — `LoadoutBridge`: JSON bridge to `kit/loadout.py` + single-pack-skill toggle isolation and `risk_threshold()`
+- `crates/m-agi/src/i18n.rs:1` — global `en`/`ru` UI language switch (`tr(en, ru)`, `M_AGI_LANG`, `UiLang`)
+- `crates/m-agi/src/loadout_bridge.rs:95` — `LoadoutBridge`: JSON bridge to `kit/loadout.py`, nearest-preset `cycle_context_value`, `set_context_value`, `export_worker_routing()` (`.agent-workflow/routing.json` + `LOADOUT.md`) and `risk_threshold()`
 - `crates/m-agi/src/memory.rs:85` — `MemoryStore`: `rusqlite` FTS5 recall index (`WAL` + `busy_timeout`), `redact_secrets()` and `escape_fts5_query()`
 - `crates/m-agi/src/knowledge.rs:45` — `build_knowledge_prefix()`: deterministic cache-stable Tier-2 KV knowledge prefix from `.agent-workflow/`, `.project-context/` and active skills
 - `crates/m-agi/src/context.rs:60` — `ContextEngine`: Tier-1 Zero-LLM Observation Masking, Tier-3 5-slot Anchored Incremental Compaction, `call_<id8>` bi-map and cross-model `thinking`/`signature` sanitization
@@ -27,13 +28,13 @@
 - `crates/m-agi/src/provider/cli_sub.rs:20` — `stream_cli()`: `claude` `stream-json`, `codex --json` and `zcode` subprocess driver (`kill_on_drop`, `M_AGI_SUBPROCESS=1`)
 - `crates/m-agi/src/provider/acp.rs:25` — `stream_acp()`: Agent Client Protocol JSON-RPC 2.0 `stdio` driver (`opencode acp`, `hermes`, `gemini --acp`)
 - `crates/m-agi/src/provider/http_api.rs:30` — `stream_http()`: OpenAI/OpenRouter/vLLM/Ollama/Triton, Anthropic Messages (`cache_control`) and Gemini SSE drivers (`Policy::none()` redirect guard)
-- `crates/m-agi/src/tools.rs:25` — `ToolExecutor`: workspace-bounded file/search/shell tools and `verify_diff.py` gate
+- `crates/m-agi/src/tools.rs:25` — `ToolExecutor`: workspace-bounded `read_file`/`write_file`/`edit_file`/`.gitignore`-aware `search_text`/`run_shell` tools and `verify_diff.py` gate
 - `crates/m-agi/src/media.rs:1` — image attachment validation, clipboard read/write (`wl-paste`/`xclip`/`OSC 52`), Drag&Drop URI parsing, and base64 encoding
 - `crates/m-agi/src/council.rs:50` — `score_task_risk()` (5-factor `0-100%` scorer), `strip_evolved_context()` sterile judge filter, `is_strict_unanimous_accept()` and `run_council()` parallel 3-node orchestrator
 - `crates/m-agi/src/evolve_gates.rs:1` — immutable constitutional path denylist, lesson/skill vetting (`vet_skill.py`), dirty-safe git sandbox (`verify_diff.py` + `secret_scan.py`) and conflict-checked atomic rollback
 - `crates/m-agi/src/evolve.rs:1` — `run_evolution_loop()` recursive `GEN #1..#N` engine, sterile `3/3 ACCEPT` court, auto-promotion vs `PendingApproval` code patches, and generation switch/rollback/edit/delete lifecycle
 - `crates/m-agi/src/tui/mod.rs:1` — `draw_ui()`, `render_snapshot()` (`TestBackend`), `TerminalGuard` panic/Drop restoration and 60 FPS `run_tui()` event loop
-- `crates/m-agi/src/tui/controller.rs:1` — keyboard/slash-command controller (`/model`, `/magi`, `/evolve`, `/settings`, `/shortcuts`, `/harness`, `/guide`, `/compact`, `/recall`, `/quit`, 3-level `MODELS` drill-down and `/` autocomplete)
+- `crates/m-agi/src/tui/controller/mod.rs:1` — modular TUI controller (`mod.rs`, `sessions.rs`, `chat.rs`, `settings.rs`, `models.rs`): keyboard/mouse/slash dispatch, multi-session persistence & relays, `CtxValueModal`, `PendingShellConfirm` and 3-level `MODELS` picker
 - `crates/m-agi/src/tui/evolve_ctrl.rs:1` — `5:EVOLVE` master ON/OFF toggle, `/evolve` subcommands and generation switch/rollback/edit/fork/delete handlers
 - `crates/m-agi/src/tui/evolve_view.rs:1` — `F5 5:EVOLVE` evolved-fix manager (`Accepted`/`Reversed`/`Awaiting` folders, green/red/gray 1–5 word rows, Why/Skills/Before→After card, `YES/NO` apply/reverse modals with `DONE` animation)
 - `crates/m-agi/src/tui/forge_view.rs:1` — `F3 3:SETTINGS` (`1:CORE` groups/packs/rules/builds, `2:CTX` theme/limits/timeout, `3:SHORTCUTS` <=3-key recorder, `4:MODELS` via `models_view.rs` orchestration-role list + model picker, `5:MAP` Merkle file index & structure restructuring audit) and `F6 6:EXP.HARNESS` (`1:CORE`, `2:TARGET` `PATH` + `TARGET CLI`, `3:SHOW` summary & `APPLY TO PROJECT`)

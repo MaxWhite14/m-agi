@@ -461,6 +461,11 @@ async fn run_cli() -> Result<u8, String> {
         let bridge = LoadoutBridge::new(kit_root, args.target.clone());
         let (code, output) =
             bridge.install_direct(adapter, &args.packs, args.dry_run, args.json)?;
+        if code == 0 && !args.dry_run {
+            let (cfg_install, _) = AppConfig::load_default_with_origin()
+                .unwrap_or_else(|_| (AppConfig::default_with_presets(), false));
+            let _ = m_agi::loadout_bridge::export_worker_routing(&args.target, &cfg_install);
+        }
         if !output.is_empty() {
             println!("{output}");
         }
@@ -510,6 +515,7 @@ async fn run_cli() -> Result<u8, String> {
 
     if args.apply {
         let report = bridge.apply(&bridge_state)?;
+        let _ = m_agi::loadout_bridge::export_worker_routing(&args.target, &cfg);
         if args.json {
             println!(
                 "{}",

@@ -257,6 +257,7 @@ pub fn clear_live_turn_progress(model: &mut UiModel) {
 
 /// Aborts the currently running chat stream or `!` shell command (`Esc`), preserving recorded output.
 pub fn cancel_active_stream(model: &mut UiModel, rt: &mut RuntimeState) {
+    model.shell_confirm_modal = None;
     if model.shell_running {
         if let Some(ab) = rt.chat_abort.take() {
             ab.abort();
@@ -450,7 +451,7 @@ fn upsert_activity(list: &mut Vec<ActivityEvent>, act: ActivityEvent, max_len: u
 fn tool_kind_for_name(name: &str) -> ActivityKind {
     match name {
         "read_file" => ActivityKind::Read,
-        "write_file" => ActivityKind::Write,
+        "write_file" | "edit_file" => ActivityKind::Write,
         "search_text" => ActivityKind::Search,
         "run_shell" => ActivityKind::Exec,
         _ => ActivityKind::Tool,
@@ -600,6 +601,46 @@ fn send_tool_finished_event(
             });
         }
     }
+}
+
+/// Executes a user-approved `run_shell` tool call in a blocking task and emits `ToolFinished`.
+pub fn spawn_confirmed_shell_tool(
+    ws: PathBuf,
+    bg: mpsc::Sender<RuntimeBgEvent>,
+    confirm: state::PendingShellConfirm,
+) {
+    tokio::spawn(async move {
+        let args = serde_json::json!({ "command": confirm.command }).to_string();
+        let result = tokio::task::spawn_blocking(move || {
+            ToolExecutor::new(ws, true).execute("run_shell", &args)
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("tool join error: {e}")));
+        let _ = bg
+            .send(RuntimeBgEvent::ToolFinished {
+                session_uid: confirm.session_uid,
+                turn_seq: confirm.turn_seq,
+                canonical_id: confirm.canonical_id,
+                name: "run_shell".to_string(),
+                result,
+            })
+            .await;
+    });
+}
+
+/// Rejects a pending `run_shell` tool call and emits an error `ToolFinished` event.
+pub fn reject_confirmed_shell_tool(
+    bg: &mpsc::Sender<RuntimeBgEvent>,
+    confirm: state::PendingShellConfirm,
+) {
+    send_tool_finished_event(
+        bg,
+        confirm.session_uid,
+        confirm.turn_seq,
+        confirm.canonical_id,
+        "run_shell".to_string(),
+        Err("shell command rejected by user".to_string()),
+    );
 }
 
 fn parse_ask_session_args(arguments_json: &str) -> Result<(usize, String), String> {
@@ -919,6 +960,51 @@ fn handle_active_chat_stream(
                 send_tool_finished_event(&bg, suid, tseq, canon, tname, result);
                 return;
             }
+            if tname == "run_shell" {
+                let command = serde_json::from_str::<serde_json::Value>(&args)
+                    .ok()
+                    .and_then(|v| {
+                        v.get("command")
+                            .and_then(|c| c.as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_default();
+                if command.trim().is_empty() {
+                    send_tool_finished_event(
+                        &bg,
+                        suid,
+                        tseq,
+                        canon,
+                        tname,
+                        Err("run_shell requires non-empty `command`".to_string()),
+                    );
+                    return;
+                }
+                if model.shell_confirm_modal.is_some() {
+                    send_tool_finished_event(
+                        &bg,
+                        suid,
+                        tseq,
+                        canon,
+                        tname,
+                        Err("another shell command confirmation is already open".to_string()),
+                    );
+                    return;
+                }
+                model.shell_confirm_modal = Some(state::PendingShellConfirm {
+                    session_uid: suid,
+                    turn_seq: tseq,
+                    canonical_id: canon,
+                    command,
+                    choice_yes: false,
+                });
+                model.status_msg = crate::i18n::tr(
+                    "ALLOW SHELL COMMAND? [y:YES · n:NO]",
+                    "РАЗРЕШИТЬ SHELL-КОМАНДУ? [y:ДА · n:НЕТ]",
+                )
+                .into();
+                return;
+            }
             tokio::spawn(async move {
                 let n = tname.clone();
                 let result = tokio::task::spawn_blocking(move || {
@@ -1194,8 +1280,8 @@ pub fn handle_bg_event(
             if is_error {
                 let _ = memory.record_failure_signal(&format!("tool:{name}"), &content);
                 evolve_ctrl::refresh_evolve_state(model, memory);
-            } else if name == "write_file" {
-                let _ = memory.record_edit_signal("edit:write_file", &content);
+            } else if matches!(name.as_str(), "write_file" | "edit_file") {
+                let _ = memory.record_edit_signal(&format!("edit:{name}"), &content);
                 evolve_ctrl::refresh_evolve_state(model, memory);
             }
             let (kind, target) = rt
@@ -1547,6 +1633,9 @@ pub fn draw_ui(frame: &mut Frame, model: &UiModel) {
     if let Some(ref picker) = model.resume_picker {
         draw_resume_picker_modal(frame, area, picker);
     }
+    if let Some(ref confirm) = model.shell_confirm_modal {
+        draw_shell_confirm_modal(frame, area, confirm);
+    }
     if let Some(choice_yes) = model.exit_confirm {
         draw_exit_confirm_modal(frame, area, choice_yes);
     }
@@ -1687,6 +1776,69 @@ fn draw_resume_picker_modal(frame: &mut Frame, area: Rect, picker: &state::Resum
         ),
         pal.cyan,
     ));
+    frame.render_widget(modal, popup);
+}
+
+fn draw_shell_confirm_modal(frame: &mut Frame, area: Rect, confirm: &state::PendingShellConfirm) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(6).clamp(44, 76).min(area.width);
+    let h = 9u16.min(area.height.saturating_sub(2));
+    if w < 4 || h < 4 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + area.width.saturating_sub(w) / 2,
+        area.y + area.height.saturating_sub(h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let inner_w = w.saturating_sub(2) as usize;
+    let yes_style = if confirm.choice_yes {
+        theme::badge(pal.crimson)
+    } else {
+        theme::fg(pal.steel)
+    };
+    let no_style = if !confirm.choice_yes {
+        theme::badge(pal.neon_green)
+    } else {
+        theme::fg(pal.steel)
+    };
+    let lines = vec![
+        Line::styled(
+            crate::i18n::tr(
+                "Model requested shell execution:",
+                "Модель запросила выполнение команды:",
+            ),
+            theme::fg(pal.steel),
+        ),
+        Line::styled(
+            format!(
+                "$ {}",
+                truncate_chars(&collapse_ws(&confirm.command), inner_w.saturating_sub(2))
+            ),
+            theme::bold(pal.cyan),
+        ),
+        Line::raw(""),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(" [ yes (y) ] ", yes_style),
+            Span::raw("   "),
+            Span::styled(" [ no (n) ] ", no_style),
+        ]),
+        Line::styled(
+            truncate_chars(
+                crate::i18n::tr(
+                    "[y] Allow · [n / Esc] Deny · [←/→ + Enter]",
+                    "[y] Разрешить · [n / Esc] Отклонить · [←/→ + Enter]",
+                ),
+                inner_w,
+            ),
+            theme::fg(pal.steel),
+        ),
+    ];
+    let modal = Paragraph::new(lines).block(theme::thick_block(" ALLOW SHELL COMMAND? ", pal.gold));
     frame.render_widget(modal, popup);
 }
 

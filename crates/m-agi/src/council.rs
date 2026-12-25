@@ -55,46 +55,82 @@ const FACTORS: [(&str, &str, &str, u8, u8); 5] = [
     (
         "irreversibility/schema",
         "необратимость/схема",
-        "migration|drop |delete|backfill|rm -|overwrite|rewrite|миграц|удал|перепис|очист|снес",
+        "migration|migrations|drop table|drop database|drop column|delete|backfill|rm -|overwrite|rewrite|миграц*|удал*|перепис*|очист*|снес*",
         22,
         30,
     ),
     (
         "security/access",
         "безопасность/доступ",
-        "auth|rbac|secret|token|api_key|crypto|sandbox|permission|subprocess|авториз|секрет|токен|подписк|безопасн|прав",
+        "auth|rbac|secret|secrets|token|tokens|api_key|crypto|sandbox|permission|permissions|subprocess|авториз*|секрет*|токен*|подписк*|безопасн*|права доступа|правами доступа|уровень прав",
         18,
         25,
     ),
     (
         "blast radius",
         "радиус поражения",
-        "all modules|across|architecture|refactor|breaking|adapters|workspace|архитектур|рефактор|всех|иерархи|модул",
+        "all modules|across|architecture|refactor|refactoring|breaking|adapters|workspace|архитектур*|рефактор*|всех модул*|всех сервис*|всех файл*|всех таблиц*|иерархи*|модул*",
         15,
         20,
     ),
     (
         "concurrency/state",
         "конкурентность/состояние",
-        "async|tokio|mutex|lock|race|parallel|stream|sqlite|cache|асинхрон|конкурент|поток|параллел|кэш",
+        "async|tokio|mutex|lock|race|parallel|stream|streaming|sqlite|cache|асинхрон*|конкурент*|поток*|параллел*|кэш*",
         10,
         15,
     ),
     (
         "architectural fork",
         "архитектурная развилка",
-        "consensus|tradeoff|compare|design|magi|консенсус|выбрать|сравн|спроектир",
+        "consensus|tradeoff|compare|design|magi|консенсус*|выбрать|сравн*|спроектир*",
         10,
         10,
     ),
 ];
+
+fn matches_risk_keyword(lower: &str, pattern: &str) -> bool {
+    let (needle, is_prefix) = match pattern.strip_suffix('*') {
+        Some(stem) => (stem, true),
+        None => (pattern, false),
+    };
+    if needle.is_empty() {
+        return false;
+    }
+    let needs_leading = needle.chars().next().is_some_and(char::is_alphanumeric);
+    let needs_trailing = !is_prefix && needle.chars().last().is_some_and(char::is_alphanumeric);
+    let mut offset = 0;
+    while let Some(rel) = lower[offset..].find(needle) {
+        let start = offset + rel;
+        let end = start + needle.len();
+        let prev_ok = !needs_leading
+            || lower[..start]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric());
+        let next_ok = !needs_trailing
+            || lower[end..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphanumeric());
+        if prev_ok && next_ok {
+            return true;
+        }
+        let step = lower[start..].chars().next().map_or(1, char::len_utf8);
+        offset = start + step;
+    }
+    false
+}
 
 /// Scores task risk on a 0-100% scale across 5 engineering risk dimensions.
 pub fn score_task_risk(prompt: &str, threshold_pct: u8) -> RiskAssessment {
     let lower = prompt.to_lowercase();
     let (mut s, mut reasons) = ([0u8; 5], Vec::new());
     for (i, (label_en, label_ru, kws, one, multi)) in FACTORS.iter().enumerate() {
-        let hits = kws.split('|').filter(|kw| lower.contains(kw)).count();
+        let hits = kws
+            .split('|')
+            .filter(|kw| matches_risk_keyword(&lower, kw))
+            .count();
         if hits > 0 {
             s[i] = if hits == 1 { *one } else { *multi };
             reasons.push(crate::i18n::tr(label_en, label_ru));
@@ -381,6 +417,20 @@ mod tests {
         assert!(a3 == 3 && s3.starts_with("M-AGI VERDICT: 3/3 ACCEPTED"));
         assert!(a2 == 2 && s2.starts_with("M-AGI VERDICT: 2/3 ACCEPTED (WITH CONDITIONS)"));
         assert!(a1 == 1 && s1.starts_with("M-AGI VERDICT: REJECTED / DEADLOCK (<=1/3)"));
+    }
+
+    #[test]
+    fn benign_russian_phrases_do_not_trigger_false_positive_risk() {
+        let benign = score_task_risk("правильно ли работает во всех тестах", 60);
+        assert_eq!(benign.breakdown.security_trust, 0);
+        assert!(benign.breakdown.blast_radius <= 5);
+
+        let risky = score_task_risk("измени права доступа и удали все таблицы в миграции", 60);
+        assert!(
+            risky.score_pct >= 40,
+            "expected >= 40, got {}",
+            risky.score_pct
+        );
     }
 
     #[test]

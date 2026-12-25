@@ -548,6 +548,28 @@ pub struct ResumePickerState {
     pub cursor: usize,
 }
 
+/// Interactive custom numeric editor and preset picker for `2:CTX` / `2:TARGET` knobs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CtxValueModal {
+    pub key: String,
+    pub label: String,
+    pub unit: String,
+    pub choices: Vec<usize>,
+    pub cursor: usize,
+    pub input: String,
+    pub for_exp_harness: bool,
+}
+
+/// Interactive confirmation prompt when an API/local model invokes `run_shell`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingShellConfirm {
+    pub session_uid: u64,
+    pub turn_seq: u64,
+    pub canonical_id: String,
+    pub command: String,
+    pub choice_yes: bool,
+}
+
 /// Snapshot/metadata for one chat session tab (parked state is populated while inactive).
 #[derive(Debug, Clone)]
 pub struct SessionSlot {
@@ -757,6 +779,8 @@ pub struct UiModel {
     pub exit_confirm: Option<bool>,
     pub show_preview: Option<ApplyReport>,
     pub apply_modal: Option<ApplyModalState>,
+    pub ctx_value_modal: Option<CtxValueModal>,
+    pub shell_confirm_modal: Option<PendingShellConfirm>,
     pub models_cursor: usize,
     pub models_nav: ModelsNav,
     pub models_search: Option<String>,
@@ -902,6 +926,8 @@ impl UiModel {
             exit_confirm: None,
             show_preview: None,
             apply_modal: None,
+            ctx_value_modal: None,
+            shell_confirm_modal: None,
             models_cursor: 0,
             models_nav: ModelsNav::Folders,
             models_search: None,

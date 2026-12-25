@@ -5792,3 +5792,452 @@ fn ctrl_c_copies_selection_ctrl_d_opens_exit_and_agy_thinking_tokens_render() {
         "expected '104 thinking tok' and '391' in 1:CHAT snapshot:\n{chat_snap}"
     );
 }
+
+#[test]
+fn ctx_enter_opens_value_modal_for_custom_number_and_presets() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::state::SettingsTab;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+
+    struct Cleanup {
+        ws: std::path::PathBuf,
+        prev_cfg: Option<std::ffi::OsString>,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+            match self.prev_cfg.take() {
+                Some(v) => std::env::set_var("M_AGI_CONFIG", v),
+                None => std::env::remove_var("M_AGI_CONFIG"),
+            }
+            let _ = fs::remove_dir_all(&self.ws);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_ctx_modal_custom_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let prev_cfg = std::env::var_os("M_AGI_CONFIG");
+    std::env::set_var("M_AGI_CONFIG", ws.join("providers.toml"));
+    let _cleanup = Cleanup {
+        ws: ws.clone(),
+        prev_cfg,
+    };
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-ctx-modal", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = "en".into();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Settings, cfg, providers, state);
+    ui.settings_tab = SettingsTab::Ctx;
+
+    let idx = ui
+        .bridge_state
+        .context_defs
+        .iter()
+        .position(|d| d.key == "m_agi_idle_timeout_secs")
+        .expect("m_agi_idle_timeout_secs context_def");
+    let def = ui.bridge_state.context_defs[idx].clone();
+    assert!(def.choices.len() >= 3);
+    ui.settings_cursor = 2 + idx;
+
+    let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert!(ui.ctx_value_modal.is_some());
+
+    let snap = render_snapshot(&ui, 120, 32).expect("render ctx value modal");
+    assert!(
+        snap.contains(&format!("CTX // {}", def.label)),
+        "missing ctx modal title in:\n{snap}"
+    );
+    assert!(
+        snap.contains("Digits:Custom | ↑/↓:Preset | Enter:Save | Esc:Cancel"),
+        "missing ctx modal controls hint in:\n{snap}"
+    );
+    assert!(
+        !snap.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+        "unexpected Cyrillic in English ctx modal:\n{snap}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Delete),
+    ));
+    for ch in ['4', '5', '0'] {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char(ch)),
+        ));
+    }
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert!(ui.ctx_value_modal.is_none());
+    assert_eq!(ui.bridge_state.loadout.context[&def.key], 450);
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Right),
+    ));
+    assert_eq!(ui.bridge_state.loadout.context[&def.key], 600);
+    assert_ne!(ui.bridge_state.loadout.context[&def.key], def.choices[1]);
+}
+
+#[tokio::test]
+async fn run_shell_tool_opens_confirm_modal_and_rejects_or_executes() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::theme::NEON_GREEN;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use m_agi::StreamEvent;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    struct Cleanup {
+        ws: std::path::PathBuf,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.ws);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_shell_confirm_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup { ws: ws.clone() };
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-shell-confirm", build_knowledge_prefix(&ws));
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 5,
+        chat_abort: None,
+        accum: TurnAccum {
+            chat_log_idx: Some(0),
+            ..Default::default()
+        },
+    };
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.active_provider = "openai".into();
+    cfg.language = "en".into();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+    ui.chat_log
+        .push(("openai".into(), String::new(), NEON_GREEN));
+    ui.streaming = true;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+
+        handle_bg_event(
+            &mut ui,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            RuntimeBgEvent::ChatStream(
+                5,
+                StreamEvent::ToolCall(CanonicalToolCall {
+                    canonical_id: "c1".into(),
+                    vendor_id: Some("v1".into()),
+                    name: "run_shell".into(),
+                    arguments_json: r#"{"command":"echo confirm_ok_42"}"#.into(),
+                }),
+            ),
+        );
+        {
+            let confirm = ui
+                .shell_confirm_modal
+                .as_ref()
+                .expect("shell confirm modal opened");
+            assert_eq!(confirm.command, "echo confirm_ok_42");
+            assert!(!confirm.choice_yes);
+        }
+
+        let snap = render_snapshot(&ui, 120, 32).expect("render shell confirm modal");
+        for needle in [
+            "ALLOW SHELL COMMAND?",
+            "echo confirm_ok_42",
+            "[ yes (y) ]",
+            "[ no (n) ]",
+        ] {
+            assert!(snap.contains(needle), "missing {needle:?} in:\n{snap}");
+        }
+
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
+        ));
+        assert!(ui.shell_confirm_modal.is_none());
+    }
+
+    let rejected_ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+        .await
+        .expect("timed out waiting for rejected ToolFinished")
+        .expect("bg channel closed");
+    match rejected_ev {
+        RuntimeBgEvent::ToolFinished {
+            name,
+            result: Err(msg),
+            ..
+        } => {
+            assert_eq!(name, "run_shell");
+            assert!(
+                msg.contains("rejected"),
+                "expected rejection message, got: {msg}"
+            );
+        }
+        _ => panic!("expected rejected ToolFinished event"),
+    }
+
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(
+            5,
+            StreamEvent::ToolCall(CanonicalToolCall {
+                canonical_id: "c2".into(),
+                vendor_id: Some("v2".into()),
+                name: "run_shell".into(),
+                arguments_json: r#"{"command":"echo confirm_ok_42"}"#.into(),
+            }),
+        ),
+    );
+    assert!(ui.shell_confirm_modal.is_some());
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+    ));
+    assert!(ui.shell_confirm_modal.is_none());
+
+    let executed_ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+        .await
+        .expect("timed out waiting for executed ToolFinished")
+        .expect("bg channel closed");
+    match executed_ev {
+        RuntimeBgEvent::ToolFinished {
+            name,
+            result: Ok(out),
+            ..
+        } => {
+            assert_eq!(name, "run_shell");
+            assert!(
+                out.contains("confirm_ok_42"),
+                "expected command output in: {out}"
+            );
+        }
+        _ => panic!("expected executed ToolFinished event"),
+    }
+}
+
+#[test]
+fn apply_exports_worker_routing_without_triggering_conflict_on_reapply() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+
+    struct Cleanup {
+        ws: std::path::PathBuf,
+        prev_cfg: Option<std::ffi::OsString>,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+            match self.prev_cfg.take() {
+                Some(v) => std::env::set_var("M_AGI_CONFIG", v),
+                None => std::env::remove_var("M_AGI_CONFIG"),
+            }
+            let _ = fs::remove_dir_all(&self.ws);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_apply_routing_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let prev_cfg = std::env::var_os("M_AGI_CONFIG");
+    std::env::set_var("M_AGI_CONFIG", ws.join("providers.toml"));
+    let _cleanup = Cleanup {
+        ws: ws.clone(),
+        prev_cfg,
+    };
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-apply-routing", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.set_role_spec(OrchestrationRole::Developer, "codex@o3");
+    cfg.set_role_spec(OrchestrationRole::Scout, "gemini@gemini-2.5-flash");
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::F(3)),
+    ));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('a')),
+    ));
+    assert!(ui.apply_modal.is_some());
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert!(ui.apply_modal.is_none());
+
+    let routing_path = ws.join(".agent-workflow/routing.json");
+    assert!(routing_path.is_file(), "routing.json must exist");
+    let routing_raw = fs::read_to_string(&routing_path).expect("read routing.json");
+    let routing_json: serde_json::Value =
+        serde_json::from_str(&routing_raw).expect("parse routing.json");
+    assert_eq!(routing_json["roles"]["developer"]["resolved"], "codex@o3");
+    assert_eq!(
+        routing_json["roles"]["scout"]["resolved"],
+        "gemini@gemini-2.5-flash"
+    );
+
+    let loadout_md_path = ws.join(".agent-workflow/LOADOUT.md");
+    let loadout_md = fs::read_to_string(&loadout_md_path).expect("read LOADOUT.md");
+    assert!(
+        loadout_md.contains("## Model & Role Routing"),
+        "missing routing header in LOADOUT.md:\n{loadout_md}"
+    );
+    assert!(
+        loadout_md.contains("codex@o3"),
+        "missing codex@o3 in LOADOUT.md:\n{loadout_md}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('a')),
+    ));
+    let modal = ui.apply_modal.as_ref().expect("second apply modal open");
+    assert!(
+        modal.conflicts.is_empty(),
+        "expected no conflicts on reapply, got: {:?}",
+        modal.conflicts
+    );
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert!(ui.apply_modal.is_none());
+}

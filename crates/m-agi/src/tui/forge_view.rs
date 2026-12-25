@@ -13,7 +13,8 @@ use crate::loadout_bridge::{BridgeState, ContextDef, SkillEntry};
 
 use super::shortcuts::{ChatAction, ShortcutMap, ShortcutRecorder};
 use super::state::{
-    ApplyModalState, CoreFolder, ExpHarnessTab, NavFocus, PathPickerState, SettingsTab, UiModel,
+    ApplyModalState, CoreFolder, CtxValueModal, ExpHarnessTab, NavFocus, PathPickerState,
+    SettingsTab, UiModel,
 };
 use super::theme::{self, AMBER, CRIMSON, CYAN, GOLD, NEON_GREEN, PURPLE, STEEL};
 
@@ -283,6 +284,9 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
     if let Some(anim) = &model.apply_modal {
         draw_apply_modal(frame, area, anim);
     }
+    if let Some(ref m) = model.ctx_value_modal {
+        draw_ctx_value_modal(frame, area, m);
+    }
 }
 
 /// Draws `F6 6:EXP.HARNESS` for exporting a harness to an external project (`1:CORE`, `2:TARGET`, `3:SHOW`).
@@ -353,6 +357,9 @@ pub fn draw_exp_harness(frame: &mut Frame, area: Rect, model: &UiModel) {
     }
     if let Some(anim) = &model.apply_modal {
         draw_apply_modal(frame, area, anim);
+    }
+    if let Some(ref m) = model.ctx_value_modal {
+        draw_ctx_value_modal(frame, area, m);
     }
 }
 
@@ -812,8 +819,8 @@ fn build_settings_ctx_pane(model: &UiModel) -> ForgePane {
             c,
             val,
             tr(
-                "[← / → / Space / Enter] Change parameter  [a] Apply to project",
-                "[← / → / Space / Enter] Изменить параметр  [a] Применить к проекту",
+                "[← / →] Step  [Enter] Edit / Presets",
+                "[← / →] Шаг  [Enter] Ввод / Пресеты",
             ),
         )
     } else {
@@ -1332,8 +1339,8 @@ fn build_exp_target_pane(model: &UiModel) -> ForgePane {
             c,
             val,
             tr(
-                "[← / → / Space / Enter] Change context parameter",
-                "[← / → / Space / Enter] Изменить параметр контекста",
+                "[← / →] Step  [Enter] Edit / Presets",
+                "[← / →] Шаг  [Enter] Ввод / Пресеты",
             ),
         )
     } else {
@@ -1794,6 +1801,64 @@ fn draw_apply_modal(frame: &mut Frame, area: Rect, anim: &ApplyModalState) {
     frame.render_widget(
         Paragraph::new(text)
             .block(theme::thick_block(hdr, border))
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
+}
+
+fn draw_ctx_value_modal(frame: &mut Frame, area: Rect, modal: &CtxValueModal) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(8).clamp(36, 68).min(area.width);
+    let desired_h = (modal.choices.len() as u16 + 7).clamp(9, 16);
+    let h = desired_h.min(area.height);
+    let popup = Rect::new(
+        area.x + area.width.saturating_sub(w) / 2,
+        area.y + area.height.saturating_sub(h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let input_row = if modal.unit.is_empty() {
+        format!("> {}", modal.input)
+    } else {
+        format!("> {} {}", modal.input, modal.unit)
+    };
+    let mut lines = vec![bld(modal.label.clone(), CYAN), bld(input_row, AMBER)];
+
+    let max_rows = (h.saturating_sub(5) as usize).max(1);
+    let cur = modal.cursor.min(modal.choices.len().saturating_sub(1));
+    let start = cur.saturating_sub(max_rows.saturating_sub(1));
+    for (idx, &val) in modal.choices.iter().enumerate().skip(start).take(max_rows) {
+        let label = if modal.key == "m_agi_idle_timeout_secs" && val == 0 {
+            "0 sec (unlimited)".to_string()
+        } else {
+            fmt_unit(val, &modal.unit)
+        };
+        if idx == cur {
+            lines.push(Line::styled(
+                format!("▸ {label}"),
+                theme::bold(theme::remap_color(NEON_GREEN)),
+            ));
+        } else {
+            lines.push(ln(format!("  {label}"), CYAN));
+        }
+    }
+
+    lines.push(ln(
+        tr(
+            "Digits:Custom | ↑/↓:Preset | Enter:Save | Esc:Cancel",
+            "Цифры:Своё | ↑/↓:Пресет | Enter:Сохранить | Esc:Отмена",
+        ),
+        GOLD,
+    ));
+
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(theme::thick_block(
+                format!(" CTX // {} ", modal.label),
+                pal.amber,
+            ))
             .wrap(Wrap { trim: false }),
         popup,
     );

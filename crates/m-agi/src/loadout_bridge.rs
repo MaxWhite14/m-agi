@@ -423,11 +423,36 @@ impl BridgeState {
             .get(ctx_key)
             .copied()
             .unwrap_or(def.default);
-        let idx = def.choices.iter().position(|&v| v == cur).unwrap_or(0) as isize;
+        let idx = if let Some(exact) = def.choices.iter().position(|&v| v == cur) {
+            exact as isize
+        } else {
+            let has_positive = def.choices.iter().any(|&v| v > 0);
+            let nearest = def
+                .choices
+                .iter()
+                .enumerate()
+                // Skip trailing `0` sentinel (unlimited) when `cur > 0` and positive presets exist.
+                .filter(|&(i, &v)| {
+                    !(cur > 0 && has_positive && v == 0 && i + 1 == def.choices.len())
+                })
+                .min_by_key(|&(_, &v)| (v as i128 - cur as i128).abs())
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            nearest as isize
+        };
         let next = (idx + delta).clamp(0, (def.choices.len() - 1) as isize) as usize;
         self.loadout
             .context
             .insert(ctx_key.to_string(), def.choices[next]);
+    }
+
+    /// Directly assigns a context budget knob when `ctx_key` exists in `context_defs`.
+    pub fn set_context_value(&mut self, ctx_key: &str, value: usize) -> bool {
+        if !self.context_defs.iter().any(|c| c.key == ctx_key) {
+            return false;
+        }
+        self.loadout.context.insert(ctx_key.to_string(), value);
+        true
     }
 
     /// Returns the active M-AGI auto-consensus risk threshold percentage (`10..=100`).
@@ -550,6 +575,142 @@ impl BridgeState {
     }
 }
 
+fn render_routing_markdown_section(cfg: &crate::config::AppConfig) -> String {
+    let mut out =
+        String::from("## Model & Role Routing\n| Role | Provider Spec | Mode |\n|---|---|---|\n");
+    for role in crate::config::OrchestrationRole::ALL {
+        let spec = cfg.role_spec(role);
+        let mode = if cfg.role_is_inherited(role) {
+            "inherited"
+        } else {
+            "configured"
+        };
+        out.push_str(&format!("| {} | `{}` | {} |\n", role.label(), spec, mode));
+    }
+    out
+}
+
+fn upsert_routing_section(existing: &str, section: &str) -> String {
+    let heading = "## Model & Role Routing";
+    let mut start = None;
+    let mut offset = 0usize;
+    for line in existing.split_inclusive('\n') {
+        if line.trim_end_matches(['\r', '\n']) == heading {
+            start = Some(offset);
+            break;
+        }
+        offset += line.len();
+    }
+    let trimmed_section = section.trim_end_matches('\n');
+    if let Some(sec_start) = start {
+        let after_heading = existing[sec_start..]
+            .find('\n')
+            .map(|rel| sec_start + rel + 1)
+            .unwrap_or(existing.len());
+        let mut sec_end = existing.len();
+        let mut cursor = after_heading;
+        for line in existing[after_heading..].split_inclusive('\n') {
+            if line.starts_with("## ") {
+                sec_end = cursor;
+                break;
+            }
+            cursor += line.len();
+        }
+        let prefix = &existing[..sec_start];
+        let suffix = &existing[sec_end..];
+        if suffix.is_empty() {
+            format!("{prefix}{trimmed_section}\n")
+        } else {
+            format!("{prefix}{trimmed_section}\n\n{suffix}")
+        }
+    } else {
+        let trimmed_existing = existing.trim_end_matches(['\r', '\n']);
+        if trimmed_existing.is_empty() {
+            format!("{trimmed_section}\n")
+        } else {
+            format!("{trimmed_existing}\n\n{trimmed_section}\n")
+        }
+    }
+}
+
+/// Writes `.agent-workflow/routing.json` and updates `.agent-workflow/LOADOUT.md` if present.
+pub fn export_worker_routing(
+    target_dir: &Path,
+    cfg: &crate::config::AppConfig,
+) -> Result<PathBuf, String> {
+    let workflow_dir = target_dir.join(".agent-workflow");
+    std::fs::create_dir_all(&workflow_dir)
+        .map_err(|e| format!("failed to create {}: {e}", workflow_dir.display()))?;
+
+    let role_entry = |override_val: &str, role: crate::config::OrchestrationRole| {
+        serde_json::json!({
+            "override": override_val.trim(),
+            "resolved": cfg.role_spec(role),
+        })
+    };
+    let routing_json = serde_json::json!({
+        "schema_version": 1,
+        "head": cfg.active_provider,
+        "roles": {
+            "orchestrator": role_entry(&cfg.roles.orchestrator, crate::config::OrchestrationRole::Orchestrator),
+            "scout": role_entry(&cfg.roles.scout, crate::config::OrchestrationRole::Scout),
+            "developer": role_entry(&cfg.roles.developer, crate::config::OrchestrationRole::Developer),
+            "checker": role_entry(&cfg.roles.checker, crate::config::OrchestrationRole::Checker),
+            "reviewer": role_entry(&cfg.roles.reviewer, crate::config::OrchestrationRole::Reviewer),
+        },
+        "council": {
+            "melchior": cfg.council.melchior,
+            "balthasar": cfg.council.balthasar,
+            "casper": cfg.council.casper,
+        },
+    });
+    let json_text = serde_json::to_string_pretty(&routing_json)
+        .map_err(|e| format!("failed to serialize routing.json: {e}"))?;
+    let routing_path = workflow_dir.join("routing.json");
+    std::fs::write(&routing_path, format!("{json_text}\n"))
+        .map_err(|e| format!("failed to write {}: {e}", routing_path.display()))?;
+
+    let loadout_md_path = workflow_dir.join("LOADOUT.md");
+    if loadout_md_path.is_file() {
+        let existing = std::fs::read_to_string(&loadout_md_path)
+            .map_err(|e| format!("failed to read {}: {e}", loadout_md_path.display()))?;
+        let section = render_routing_markdown_section(cfg);
+        let updated = upsert_routing_section(&existing, &section);
+        std::fs::write(&loadout_md_path, &updated)
+            .map_err(|e| format!("failed to write {}: {e}", loadout_md_path.display()))?;
+        sync_manifest_hash(
+            &workflow_dir,
+            ".agent-workflow/LOADOUT.md",
+            updated.as_bytes(),
+        );
+    }
+    Ok(routing_path)
+}
+
+fn sync_manifest_hash(workflow_dir: &Path, rel_key: &str, bytes: &[u8]) {
+    let manifest_path = workflow_dir.join("kit.json");
+    let Ok(raw) = std::fs::read_to_string(&manifest_path) else {
+        return;
+    };
+    let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
+    let Some(files) = doc
+        .get_mut("files")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    if !files.contains_key(rel_key) {
+        return;
+    }
+    let digest = crate::updater::sha256_hex(bytes);
+    files.insert(rel_key.to_string(), serde_json::Value::String(digest));
+    if let Ok(text) = serde_json::to_string_pretty(&doc) {
+        let _ = std::fs::write(&manifest_path, format!("{text}\n"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,5 +790,143 @@ mod tests {
         assert_eq!(parsed["adapter"], "codex");
         assert_eq!(parsed["dry_run"], true);
         assert_eq!(parsed["packs"], serde_json::json!(["ml"]));
+    }
+
+    fn test_bridge_state_with_context_defs() -> BridgeState {
+        BridgeState {
+            target: ".".into(),
+            adapters: vec!["antigravity".into()],
+            loadout: Loadout {
+                schema_version: 1,
+                adapter: "antigravity".into(),
+                preset: "custom".into(),
+                packs: Vec::new(),
+                disabled_skills: Vec::new(),
+                rules: BTreeMap::new(),
+                context: BTreeMap::from([
+                    ("m_agi_risk_threshold".into(), 60),
+                    ("m_agi_idle_timeout_secs".into(), 1800),
+                ]),
+                custom_skills: Vec::new(),
+                custom_rules: Vec::new(),
+            },
+            working_context: String::new(),
+            budget: Budget {
+                enabled_core: 0,
+                total_core: 0,
+                enabled_pack_skills: 0,
+                total_pack_skills: 0,
+                custom_skills: 0,
+                catalog_tokens: 0,
+                policy_tokens: 0,
+                working_context_tokens: 0,
+                working_context_lines: 0,
+                total_startup_tokens: 0,
+                soft_ceiling: 1,
+                fill_ratio: 0.0,
+                status: "ok".into(),
+            },
+            core_groups: Vec::new(),
+            packs: BTreeMap::new(),
+            rule_defs: Vec::new(),
+            context_defs: vec![
+                ContextDef {
+                    key: "m_agi_risk_threshold".into(),
+                    label: "M-AGI Risk Threshold".into(),
+                    default: 60,
+                    choices: vec![30, 40, 50, 60, 70, 80, 90],
+                    unit: "%".into(),
+                    description: String::new(),
+                },
+                ContextDef {
+                    key: "m_agi_idle_timeout_secs".into(),
+                    label: "M-AGI Idle Timeout".into(),
+                    default: 1800,
+                    choices: vec![180, 300, 600, 1200, 1800, 3600, 0],
+                    unit: "sec".into(),
+                    description: String::new(),
+                },
+            ],
+            presets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cycle_context_value_steps_from_nearest_for_custom_values() {
+        let mut state = test_bridge_state_with_context_defs();
+        assert!(!state.set_context_value("unknown_ctx_key", 42));
+        assert!(state.set_context_value("m_agi_risk_threshold", 74));
+        state.cycle_context_value("m_agi_risk_threshold", 1);
+        assert_eq!(state.loadout.context["m_agi_risk_threshold"], 80);
+
+        assert!(state.set_context_value("m_agi_risk_threshold", 74));
+        state.cycle_context_value("m_agi_risk_threshold", -1);
+        assert_eq!(state.loadout.context["m_agi_risk_threshold"], 60);
+
+        // Smaller than 180 and closer to trailing `0` sentinel: must skip trailing `0`.
+        assert!(state.set_context_value("m_agi_idle_timeout_secs", 50));
+        state.cycle_context_value("m_agi_idle_timeout_secs", 1);
+        assert_eq!(state.loadout.context["m_agi_idle_timeout_secs"], 300);
+
+        assert!(state.set_context_value("m_agi_idle_timeout_secs", 50));
+        state.cycle_context_value("m_agi_idle_timeout_secs", -1);
+        assert_eq!(state.loadout.context["m_agi_idle_timeout_secs"], 180);
+
+        // Above 3600: nearest positive is 3600 (idx 5), +1 steps into trailing `0` sentinel.
+        assert!(state.set_context_value("m_agi_idle_timeout_secs", 5000));
+        state.cycle_context_value("m_agi_idle_timeout_secs", -1);
+        assert_eq!(state.loadout.context["m_agi_idle_timeout_secs"], 1800);
+
+        assert!(state.set_context_value("m_agi_idle_timeout_secs", 5000));
+        state.cycle_context_value("m_agi_idle_timeout_secs", 1);
+        assert_eq!(state.loadout.context["m_agi_idle_timeout_secs"], 0);
+    }
+
+    #[test]
+    fn export_worker_routing_writes_routing_json_and_updates_loadout_md() {
+        let mut cfg = crate::config::AppConfig::default_with_presets();
+        cfg.set_role_spec(crate::config::OrchestrationRole::Head, "claude@sonnet");
+        cfg.set_role_spec(crate::config::OrchestrationRole::Developer, "codex@gpt-4.1");
+        cfg.set_role_spec(crate::config::OrchestrationRole::Scout, "");
+        cfg.set_role_spec(crate::config::OrchestrationRole::Melchior, "openai@gpt-4.1");
+
+        let tmp = std::env::temp_dir().join(format!("m_agi_export_routing_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("mkdir");
+
+        let routing_path = export_worker_routing(&tmp, &cfg).expect("export routing");
+        assert_eq!(routing_path, tmp.join(".agent-workflow/routing.json"));
+        let raw_json = std::fs::read_to_string(&routing_path).expect("read routing.json");
+        let parsed: serde_json::Value = serde_json::from_str(&raw_json).expect("valid json");
+        assert_eq!(parsed["schema_version"], 1);
+        assert_eq!(parsed["head"], "claude@sonnet");
+        assert_eq!(parsed["roles"]["developer"]["override"], "codex@gpt-4.1");
+        assert_eq!(parsed["roles"]["developer"]["resolved"], "codex@gpt-4.1");
+        assert_eq!(parsed["roles"]["scout"]["override"], "");
+        assert_eq!(parsed["roles"]["scout"]["resolved"], "claude@sonnet");
+        assert_eq!(parsed["council"]["melchior"], "openai@gpt-4.1");
+
+        let loadout_md = tmp.join(".agent-workflow/LOADOUT.md");
+        std::fs::write(
+            &loadout_md,
+            "# Active workflow loadout\n\n- Adapter: `codex`\n\n## Project custom rules\n- Keep clean\n",
+        )
+        .expect("seed LOADOUT.md");
+
+        export_worker_routing(&tmp, &cfg).expect("first LOADOUT.md update");
+        let first = std::fs::read_to_string(&loadout_md).expect("read LOADOUT.md after 1st export");
+        assert!(first.contains("## Model & Role Routing"));
+        assert!(first.contains("## Project custom rules\n- Keep clean"));
+        for role in crate::config::OrchestrationRole::ALL {
+            assert!(first.contains(role.label()));
+            assert!(first.contains(&cfg.role_spec(role)));
+        }
+
+        export_worker_routing(&tmp, &cfg).expect("second LOADOUT.md update");
+        let second =
+            std::fs::read_to_string(&loadout_md).expect("read LOADOUT.md after 2nd export");
+        assert_eq!(first, second);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
