@@ -114,6 +114,7 @@ pub fn switch_screen(
     model.api_key_input = None;
     model.base_url_input = None;
     model.ctx_value_modal = None;
+    model.catalog_search = None;
     model.pending_keys.clear();
     model.models_assign_session = false;
     if target == ActiveScreen::Evolve {
@@ -185,6 +186,36 @@ pub fn handle_key_event(
         }
         return false;
     }
+    if let Some(choice_yes) = model.workflow_install_prompt {
+        match key.code {
+            KeyCode::Char('y' | 'Y' | 'д' | 'Д') => {
+                model.workflow_install_prompt = None;
+                settings::apply_current_project_settings(model, rt, memory);
+            }
+            KeyCode::Char('n' | 'N' | 'т' | 'Т') | KeyCode::Esc => {
+                model.workflow_install_prompt = None;
+                model.status_msg = "WORKFLOW INSTALL SKIPPED (F3 -> [a] to install later)".into();
+            }
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Tab
+            | KeyCode::BackTab
+            | KeyCode::Char('h' | 'l') => {
+                model.workflow_install_prompt = Some(!choice_yes);
+            }
+            KeyCode::Enter => {
+                model.workflow_install_prompt = None;
+                if choice_yes {
+                    settings::apply_current_project_settings(model, rt, memory);
+                } else {
+                    model.status_msg =
+                        "WORKFLOW INSTALL SKIPPED (F3 -> [a] to install later)".into();
+                }
+            }
+            _ => {}
+        }
+        return false;
+    }
     if model.shell_confirm_modal.is_some() {
         chat::handle_shell_confirm_modal_key(model, rt, key);
         return false;
@@ -196,7 +227,9 @@ pub fn handle_key_event(
                 || model.theme_picker.is_some()
                 || model.resume_picker.is_some()
                 || model.shell_confirm_modal.is_some()
-                || model.ctx_value_modal.is_some();
+                || model.ctx_value_modal.is_some()
+                || model.skill_builder.is_some()
+                || model.workflow_install_prompt.is_some();
             if model.screen == ActiveScreen::Chat && !in_chat_modals {
                 chat::copy_selection_or_last_reply(model);
                 model.chat_sel_anchor = None;
@@ -227,6 +260,10 @@ pub fn handle_key_event(
         settings::handle_ctx_value_modal_key(model, key);
         return false;
     }
+    if model.skill_builder.is_some() {
+        settings::handle_skill_builder_modal_key(model, rt, key);
+        return false;
+    }
     if model.screen == ActiveScreen::Settings && model.shortcut_recorder.is_some() {
         settings::handle_shortcut_recorder_key(model, key);
         return false;
@@ -234,6 +271,7 @@ pub fn handle_key_event(
     let in_non_chat_modal = (model.screen == ActiveScreen::Settings
         && (model.api_key_input.is_some()
             || model.base_url_input.is_some()
+            || (model.settings_tab == SettingsTab::Catalog && model.catalog_search.is_some())
             || (model.settings_tab == SettingsTab::Models
                 && model.models_assign_role.is_some()
                 && (model.models_search.is_some() || model.custom_model_input.is_some()))))
@@ -326,7 +364,7 @@ pub fn handle_key_event(
                 step_sub_tab(model, bridge, 1);
                 return false;
             }
-            KeyCode::Char(c @ '1'..='5') if model.screen == ActiveScreen::Settings => {
+            KeyCode::Char(c @ '1'..='6') if model.screen == ActiveScreen::Settings => {
                 select_settings_tab(model, SettingsTab::all()[(c as usize) - ('1' as usize)]);
                 model.nav_focus = NavFocus::Content;
                 return false;
@@ -370,6 +408,7 @@ fn select_settings_tab(model: &mut UiModel, tab: SettingsTab) {
     model.settings_tab = tab;
     model.settings_cursor = 0;
     model.settings_drilled = None;
+    model.catalog_search = None;
     model.models_assign_role = None;
     model.models_assign_session = false;
     model.models_search = None;

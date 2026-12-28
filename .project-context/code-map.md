@@ -1,4 +1,4 @@
-# Code map — built against 88d43fb46b7dab6831280d859b903e9ec19d7353
+# Code map — built against aa5df2bb5057852d67a8a3b4b70a0fa6247338ad
 
 ## Module boundaries
 - `crates/m-agi/` — native Rust Knowledge-First model aggregator, 3-tier SQLite FTS5 context compressor, parallel 3-node MAGI Council, and 60 FPS `ratatui` TUI (`Cargo.toml:1`)
@@ -15,6 +15,7 @@
 ## Rust M-AGI runtime (`crates/m-agi`)
 - `crates/m-agi/src/main.rs:1` — CLI parser (`chat`, `settings`, `models`, `map`, `update`, `forge`, `magi`, `providers`, `--apply`, `--list-presets`, `--snapshot`), pre-launch auto-update and async runtime entry — launched by `bin/m-agi:1`
 - `crates/m-agi/src/code_index.rs:1` — Cursor-style incremental Merkle-tree file/symbol indexer (14 languages + SQLite FTS5), project structure analyzer (`New`/`Existing` proposals) and `.project-context/code-map.md` generator
+- `crates/m-agi/src/skill_hub.rs:1` — star-ranked Skills/MCP/ACP catalog cache (`catalog/registry.json`), `vet_skill.py` install gate, personal skills library (`~/.config/m-agi/skills/`) and LLM Skill Builder draft generator
 - `crates/m-agi/src/updater.rs:1` — pre-launch and on-demand `git fetch`/`pull --ff-only` + `cargo build --release` self-updater with stale-safe lockfile and atomic re-exec
 - `crates/m-agi/src/lib.rs:1` — canonical IR (`IrTurn`, `MessageRole`, `CanonicalToolCall`), `ProviderCategory`, `StreamEvent`, `MagiNodeRole`, `NodeDecision` and `CouncilEvent`
 - `crates/m-agi/src/config.rs:42` — `AppConfig`: 16 presets across Subscription CLIs, API keys and Local endpoints + `providers.toml` persistence without secret leakage
@@ -56,6 +57,7 @@
 - `shared/SKILL_ROUTING.md:1` — automatic skill selection policy (37 core skills incl. `m-agi`)
 - `scripts/sync_kit.py:424` — `sync()`: regenerate 5 adapters under `adapters/`, `docs/INSTALL.md` and local Codex copies
 - `scripts/validate_kit.py:492` — `main()`: kit structure, frontmatter, roles, packs, hooks, links and OpenCode checks — run by `.agent-workflow/checks.json:8`
+- `scripts/update_catalog.py:1` — daily GitHub Actions aggregator building star-ranked `catalog/registry.json` from ACP, MCP and GitHub Skills registries
 - `kit/install.py:278` — `plan()` and `apply()`: idempotent target-project installer with manifest hashing, domain packs and orphan pruning
 - `kit/loadout.py:673` — `export_bridge_state()` and `main()`: JSON CLI bridge (`state`, `preview`, `apply`) for native Rust `m-agi`
 - `adapters/opencode/run.py:184` — OpenCode launcher and 200k `--context-limit` v2 config generator

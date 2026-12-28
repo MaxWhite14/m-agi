@@ -14,7 +14,7 @@ use crate::provider::set_idle_timeout_secs;
 use super::super::shortcuts::{ChatAction, RecordStep, ShortcutRecorder};
 use super::super::state::{
     ActiveScreen, ApplyModalState, ApplySource, CoreFolder, CtxValueModal, ExpHarnessTab, NavFocus,
-    PathPickerState, ResumePickerState, SettingsTab, UiModel,
+    PathPickerState, ResumePickerState, SettingsTab, SkillBuilderModal, SkillBuilderStage, UiModel,
 };
 use super::super::theme::{CRIMSON, CYAN, GOLD, NEON_GREEN, STEEL};
 use super::super::RuntimeState;
@@ -41,6 +41,13 @@ pub(super) fn settings_item_count(model: &UiModel) -> usize {
                     .len()
                     .min(super::super::forge_view::MAP_MAX_VISIBLE_FILES)
         }),
+        SettingsTab::Catalog => match model.catalog_drilled {
+            None => crate::skill_hub::CatalogCategory::all().len(),
+            Some(cat) => {
+                let q = model.catalog_search.as_deref().unwrap_or("");
+                model.catalog.items_for(cat, q).len()
+            }
+        },
     }
 }
 
@@ -868,6 +875,59 @@ pub(super) fn handle_settings_key(
             return false;
         }
     }
+    if model.settings_tab == SettingsTab::Catalog && model.catalog_search.is_some() {
+        match key.code {
+            KeyCode::Esc => {
+                model.catalog_search = None;
+                model.settings_cursor = 0;
+            }
+            KeyCode::Enter => {
+                if let Some(cat) = model.catalog_drilled {
+                    let q = model.catalog_search.as_deref().unwrap_or("");
+                    if model.catalog.items_for(cat, q).is_empty() {
+                        model.catalog_search = None;
+                        model.settings_cursor = 0;
+                    } else {
+                        install_selected_catalog_item(model, rt, cat);
+                    }
+                } else {
+                    model.catalog_search = None;
+                    model.settings_cursor = 0;
+                }
+            }
+            KeyCode::Up => {
+                model.settings_cursor = model.settings_cursor.saturating_sub(1);
+            }
+            KeyCode::Down => {
+                let n = settings_item_count(model);
+                if n > 0 {
+                    model.settings_cursor = (model.settings_cursor + 1).min(n - 1);
+                }
+            }
+            KeyCode::Backspace => {
+                if let Some(ref mut q) = model.catalog_search {
+                    if q.is_empty() {
+                        model.catalog_search = None;
+                    } else {
+                        q.pop();
+                        model.settings_cursor = 0;
+                    }
+                }
+            }
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                if let Some(ref mut q) = model.catalog_search {
+                    q.push(c);
+                    model.settings_cursor = 0;
+                }
+            }
+            _ => {}
+        }
+        return false;
+    }
     match key.code {
         KeyCode::Char('q') => return true,
         KeyCode::Tab => {
@@ -879,25 +939,33 @@ pub(super) fn handle_settings_key(
                 + 1)
                 % all.len()];
             (model.settings_cursor, model.settings_drilled) = (0, None);
+            model.catalog_search = None;
             model.models_assign_role = None;
             model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
             model.api_key_input = None;
             model.base_url_input = None;
+            if model.settings_tab == SettingsTab::Catalog {
+                ensure_catalog_loaded(model, rt);
+            }
         }
-        KeyCode::Char(c @ '1'..='5') => {
+        KeyCode::Char(c @ '1'..='6') => {
             (
                 model.settings_tab,
                 model.settings_cursor,
                 model.settings_drilled,
             ) = (SettingsTab::all()[(c as usize) - ('1' as usize)], 0, None);
+            model.catalog_search = None;
             model.models_assign_role = None;
             model.models_assign_session = false;
             model.models_search = None;
             model.custom_model_input = None;
             model.api_key_input = None;
             model.base_url_input = None;
+            if model.settings_tab == SettingsTab::Catalog {
+                ensure_catalog_loaded(model, rt);
+            }
         }
         _ if model.settings_tab == SettingsTab::Models => {
             if model.models_assign_role.is_some() {
@@ -910,7 +978,11 @@ pub(super) fn handle_settings_key(
             }
         }
         KeyCode::Up => {
-            if model.settings_cursor == 0 && model.settings_drilled.is_none() {
+            let at_root = match model.settings_tab {
+                SettingsTab::Catalog => model.catalog_drilled.is_none(),
+                _ => model.settings_drilled.is_none(),
+            };
+            if model.settings_cursor == 0 && at_root {
                 model.nav_focus = NavFocus::SubTabs;
             } else {
                 model.settings_cursor = model.settings_cursor.saturating_sub(1);
@@ -931,6 +1003,286 @@ pub(super) fn handle_settings_key(
     false
 }
 
+fn ensure_catalog_loaded(model: &mut UiModel, rt: &RuntimeState) {
+    if model.catalog.skills.is_empty()
+        && model.catalog.mcp.is_empty()
+        && model.catalog.acp.is_empty()
+    {
+        model.catalog = crate::skill_hub::load_catalog_cached(&rt.kit_root);
+    }
+}
+
+fn install_selected_catalog_item(
+    model: &mut UiModel,
+    rt: &RuntimeState,
+    cat: crate::skill_hub::CatalogCategory,
+) {
+    let q = model.catalog_search.as_deref().unwrap_or("");
+    let items = model.catalog.items_for(cat, q);
+    let Some(item) = items.get(model.settings_cursor).cloned() else {
+        return;
+    };
+    match cat {
+        crate::skill_hub::CatalogCategory::Skills => {
+            super::super::spawn_catalog_skill_install(
+                rt.kit_root.clone(),
+                item.clone(),
+                rt.bg_tx.clone(),
+            );
+            model.status_msg = format!("INSTALLING & VETTING SKILL: {}...", item.name);
+        }
+        crate::skill_hub::CatalogCategory::Mcp => {
+            let snippet = crate::skill_hub::format_mcp_snippet(&item);
+            let _ = crate::media::copy_text_to_clipboard(&snippet);
+            model.chat_log.push((
+                "MCP".into(),
+                format!("{} ({})\n```json\n{snippet}\n```", item.name, item.url),
+                CYAN,
+            ));
+            model.status_msg = format!("MCP SNIPPET COPIED: {}", item.name);
+        }
+        crate::skill_hub::CatalogCategory::Acp => {
+            match crate::skill_hub::install_catalog_acp(&mut model.config, &item) {
+                Ok(id) => {
+                    save_cfg(&model.config);
+                    model.providers = crate::provider::discover_providers(&model.config);
+                    model.status_msg = format!("ACP AGENT ADDED TO 4:MODELS: {id}");
+                    model.chat_log.push((
+                        "ACP".into(),
+                        format!("Registered ACP agent `{id}` ({}) in 4:MODELS", item.name),
+                        NEON_GREEN,
+                    ));
+                }
+                Err(e) => {
+                    model.status_msg = format!("ACP INSTALL ERROR: {e}");
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn open_skill_builder_modal(
+    model: &mut UiModel,
+    rt: Option<&RuntimeState>,
+    initial_idea: Option<String>,
+) {
+    if let (Some(idea), Some(rt)) = (initial_idea.filter(|s| !s.trim().is_empty()), rt) {
+        model.skill_builder = Some(SkillBuilderModal {
+            idea: idea.clone(),
+            stage: SkillBuilderStage::Generating,
+            error: None,
+        });
+        start_skill_draft_generation(model, rt, idea);
+    } else {
+        model.skill_builder = Some(SkillBuilderModal {
+            idea: String::new(),
+            stage: SkillBuilderStage::InputIdea,
+            error: None,
+        });
+        model.status_msg =
+            "NEW SKILL // Describe what the skill should do, then press Enter".into();
+    }
+}
+
+fn start_skill_draft_generation(model: &mut UiModel, rt: &RuntimeState, idea: String) {
+    let Some(profile) = model
+        .effective_chat_provider()
+        .or_else(|| model.config.providers.first().cloned())
+    else {
+        let msg = crate::i18n::tr(
+            "No provider configured for skill generation.",
+            "Нет настроенного провайдера для генерации навыка.",
+        )
+        .to_string();
+        if let Some(sb) = model.skill_builder.as_mut() {
+            sb.stage = SkillBuilderStage::InputIdea;
+            sb.error = Some(msg.clone());
+        }
+        model.status_msg = format!("SKILL BUILDER ERROR: {msg}");
+        return;
+    };
+    let existing_groups: Vec<String> = model
+        .bridge_state
+        .core_groups
+        .iter()
+        .map(|g| g.id.clone())
+        .collect();
+    super::super::spawn_skill_draft_generation(
+        profile,
+        rt.kit_root.clone(),
+        idea,
+        existing_groups,
+        rt.bg_tx.clone(),
+    );
+    model.status_msg = "SKILL BUILDER: generating plan & SKILL.md...".into();
+}
+
+pub(super) fn handle_skill_builder_modal_key(
+    model: &mut UiModel,
+    rt: &RuntimeState,
+    key: KeyEvent,
+) {
+    let Some(mut sb) = model.skill_builder.take() else {
+        return;
+    };
+    match &mut sb.stage {
+        SkillBuilderStage::InputIdea => match key.code {
+            KeyCode::Esc => {
+                model.status_msg = "SKILL BUILDER CANCELLED".into();
+                return;
+            }
+            KeyCode::Backspace => {
+                sb.idea.pop();
+                sb.error = None;
+            }
+            KeyCode::Delete => {
+                sb.idea.clear();
+                sb.error = None;
+            }
+            KeyCode::Char('u' | 'U' | 'г' | 'Г')
+                if key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                sb.idea.clear();
+                sb.error = None;
+            }
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                sb.idea.push(c);
+                sb.error = None;
+            }
+            KeyCode::Enter => {
+                let trimmed = sb.idea.trim().to_string();
+                if trimmed.is_empty() {
+                    sb.error = Some(
+                        crate::i18n::tr(
+                            "Describe what the skill should do before generating.",
+                            "Опишите, что должен делать навык, перед генерацией.",
+                        )
+                        .to_string(),
+                    );
+                } else {
+                    sb.idea = trimmed.clone();
+                    sb.stage = SkillBuilderStage::Generating;
+                    sb.error = None;
+                    model.skill_builder = Some(sb);
+                    start_skill_draft_generation(model, rt, trimmed);
+                    return;
+                }
+            }
+            _ => {}
+        },
+        SkillBuilderStage::Generating => {
+            if key.code == KeyCode::Esc {
+                model.status_msg = "SKILL BUILDER CANCELLED".into();
+                return;
+            }
+        }
+        SkillBuilderStage::Review {
+            draft,
+            groups,
+            group_cursor,
+            editing_group,
+            custom_group_input,
+            error,
+        } => {
+            if *editing_group {
+                match key.code {
+                    KeyCode::Esc => {
+                        *editing_group = false;
+                    }
+                    KeyCode::Backspace => {
+                        custom_group_input.pop();
+                    }
+                    KeyCode::Char(c)
+                        if (c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+                            && !key
+                                .modifiers
+                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                    {
+                        if custom_group_input.len() < 18 {
+                            custom_group_input.push(c.to_ascii_uppercase());
+                        }
+                    }
+                    KeyCode::Enter => {
+                        let grp = crate::skill_hub::normalize_group_id(custom_group_input);
+                        if let Some(pos) = groups.iter().position(|g| g == &grp) {
+                            *group_cursor = pos;
+                        } else {
+                            groups.push(grp.clone());
+                            *group_cursor = groups.len() - 1;
+                        }
+                        draft.group = grp;
+                        *editing_group = false;
+                    }
+                    _ => {}
+                }
+            } else {
+                match key.code {
+                    KeyCode::Left | KeyCode::Char('h') => {
+                        if !groups.is_empty() {
+                            *group_cursor = if *group_cursor == 0 {
+                                groups.len() - 1
+                            } else {
+                                *group_cursor - 1
+                            };
+                            draft.group = groups[*group_cursor].clone();
+                        }
+                    }
+                    KeyCode::Right | KeyCode::Char('l') => {
+                        if !groups.is_empty() {
+                            *group_cursor = (*group_cursor + 1) % groups.len();
+                            draft.group = groups[*group_cursor].clone();
+                        }
+                    }
+                    KeyCode::Char('g' | 'G' | 'п' | 'П') => {
+                        *editing_group = true;
+                        *custom_group_input = draft.group.clone();
+                    }
+                    KeyCode::Esc | KeyCode::Char('n' | 'N' | 'т' | 'Т') => {
+                        model.status_msg = "SKILL BUILDER CANCELLED".into();
+                        return;
+                    }
+                    KeyCode::Enter | KeyCode::Char('y' | 'Y' | 'д' | 'Д') => {
+                        let md = crate::skill_hub::render_skill_markdown(draft);
+                        match crate::skill_hub::save_user_skill(
+                            &rt.kit_root,
+                            &draft.group,
+                            &draft.name,
+                            &md,
+                        ) {
+                            Ok(path) => {
+                                super::super::reload_project_loadout_states(model, rt);
+                                model.chat_log.push((
+                                    "SKILL".into(),
+                                    format!(
+                                        "Created {}/{} -> {}",
+                                        draft.group,
+                                        draft.name,
+                                        path.display()
+                                    ),
+                                    NEON_GREEN,
+                                ));
+                                model.status_msg =
+                                    format!("SKILL CREATED: {}/{}", draft.group, draft.name);
+                                return;
+                            }
+                            Err(e) => {
+                                *error = Some(e.clone());
+                                model.status_msg = format!("SKILL SAVE ERROR: {e}");
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    model.skill_builder = Some(sb);
+}
+
 pub(super) fn apply_settings_tab_action(
     model: &mut UiModel,
     memory: &Arc<MemoryStore>,
@@ -940,6 +1292,10 @@ pub(super) fn apply_settings_tab_action(
     let cur = model.settings_cursor;
     match model.settings_tab {
         SettingsTab::Core => {
+            if matches!(code, KeyCode::Char('n' | 'N' | 'т' | 'Т')) {
+                open_skill_builder_modal(model, Some(rt), None);
+                return;
+            }
             let cur_bridge = LoadoutBridge::new(rt.kit_root.clone(), rt.workspace.clone());
             handle_core_tab_key(
                 &mut model.bridge_state,
@@ -1073,6 +1429,40 @@ pub(super) fn apply_settings_tab_action(
             }
             _ => {}
         },
+        SettingsTab::Catalog => {
+            ensure_catalog_loaded(model, rt);
+            if matches!(code, KeyCode::Char('r' | 'к')) {
+                model.catalog_loading = true;
+                super::super::spawn_catalog_refresh(rt.kit_root.clone(), rt.bg_tx.clone());
+                model.status_msg = "CATALOG: refreshing from daily registry...".into();
+                return;
+            }
+            match model.catalog_drilled {
+                None => {
+                    if matches!(code, KeyCode::Enter | KeyCode::Right | KeyCode::Char(' ')) {
+                        let cats = crate::skill_hub::CatalogCategory::all();
+                        let cat = cats[cur.min(cats.len() - 1)];
+                        model.catalog_drilled = Some(cat);
+                        model.settings_cursor = 0;
+                    }
+                }
+                Some(cat) => match code {
+                    KeyCode::Esc | KeyCode::Left => {
+                        model.catalog_drilled = None;
+                        model.catalog_search = None;
+                        model.settings_cursor = cat as usize;
+                    }
+                    KeyCode::Char('/') => {
+                        model.catalog_search = Some(String::new());
+                        model.settings_cursor = 0;
+                    }
+                    KeyCode::Enter | KeyCode::Char('i' | 'ш') => {
+                        install_selected_catalog_item(model, rt, cat);
+                    }
+                    _ => {}
+                },
+            }
+        }
     }
 }
 

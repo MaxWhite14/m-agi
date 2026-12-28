@@ -1,5 +1,6 @@
 """Tests for kit/loadout.py: catalog, token budgets, presets, validation and apply."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -206,6 +207,80 @@ class LoadoutEngineTests(unittest.TestCase):
         self.assertEqual(forced_report["backups"], ["AGENTS.md.m-agi-bak"])
         self.assertEqual(agents.read_bytes(), kit_agents)
         self.assertEqual((self.target / "AGENTS.md.m-agi-bak").read_bytes(), b"# custom local edit\n")
+
+    def test_user_skills_dir_integration_and_apply_export(self):
+        with tempfile.TemporaryDirectory() as user_tmp:
+            user_root = Path(user_tmp)
+            pg_guard = user_root / "DATA" / "pg-guard" / "SKILL.md"
+            pg_guard.parent.mkdir(parents=True)
+            pg_guard.write_text(
+                "---\n"
+                "name: pg-guard\n"
+                "description: Guardrail checks for Postgres migrations and locks.\n"
+                "---\n\n"
+                "# pg-guard\n\n"
+                "## Procedure\n"
+                "1. Inspect DDL lock impact.\n",
+                encoding="utf-8",
+            )
+            sql_lock = user_root / "DB" / "sql-lock-check" / "SKILL.md"
+            sql_lock.parent.mkdir(parents=True)
+            sql_lock.write_text(
+                "---\n"
+                "name: sql-lock-check\n"
+                "description: Detects table-rewriting SQL statements.\n"
+                "---\n\n"
+                "# sql-lock-check\n\n"
+                "## Procedure\n"
+                "1. Scan migration SQL for ACCESS EXCLUSIVE locks.\n",
+                encoding="utf-8",
+            )
+            flat_custom = user_root / "quick-note" / "SKILL.md"
+            flat_custom.parent.mkdir(parents=True)
+            flat_custom.write_text(
+                "---\n"
+                "name: quick-note\n"
+                "description: Captures personal scratch notes.\n"
+                "---\n\n"
+                "## Procedure\n"
+                "1. Write concise summary.\n",
+                encoding="utf-8",
+            )
+
+            prev_env = os.environ.get("M_AGI_USER_SKILLS_DIR")
+            os.environ["M_AGI_USER_SKILLS_DIR"] = str(user_root)
+            try:
+                state = ld.export_bridge_state(self.target, adapter="codex", kit=KIT_ROOT)
+                groups_by_id = {g["id"]: g for g in state["core_groups"]}
+
+                self.assertIn("DATA", groups_by_id)
+                data_names = [s["name"] for s in groups_by_id["DATA"]["skills"]]
+                self.assertIn("pg-guard", data_names)
+
+                self.assertIn("DB", groups_by_id)
+                self.assertEqual(groups_by_id["DB"]["title"], "DB (Custom)")
+                self.assertEqual([s["name"] for s in groups_by_id["DB"]["skills"]], ["sql-lock-check"])
+
+                self.assertIn("CUSTOM", groups_by_id)
+                self.assertEqual([s["name"] for s in groups_by_id["CUSTOM"]["skills"]], ["quick-note"])
+
+                loadout = ld.default_loadout("codex", kit=KIT_ROOT)
+                first = ld.apply_loadout(self.target, loadout, kit=KIT_ROOT)
+                self.assertEqual(first["conflicts"], [])
+                self.assertTrue((self.target / ".agents/skills/pg-guard/SKILL.md").is_file())
+                self.assertTrue((self.target / ".agents/skills/sql-lock-check/SKILL.md").is_file())
+                self.assertTrue((self.target / ".agents/skills/quick-note/SKILL.md").is_file())
+
+                loadout["disabled_skills"] = ["sql-lock-check"]
+                second = ld.apply_loadout(self.target, loadout, kit=KIT_ROOT)
+                self.assertEqual(second["conflicts"], [])
+                self.assertTrue((self.target / ".agents/skills/pg-guard/SKILL.md").is_file())
+                self.assertFalse((self.target / ".agents/skills/sql-lock-check").exists())
+            finally:
+                if prev_env is None:
+                    os.environ.pop("M_AGI_USER_SKILLS_DIR", None)
+                else:
+                    os.environ["M_AGI_USER_SKILLS_DIR"] = prev_env
 
 
 if __name__ == "__main__":

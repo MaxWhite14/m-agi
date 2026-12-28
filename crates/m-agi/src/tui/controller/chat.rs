@@ -631,6 +631,42 @@ pub(super) fn handle_slash(
             )
             .into();
         }
+        s if s == "/catalog" || s.starts_with("/catalog ") => {
+            let query = s.strip_prefix("/catalog").unwrap_or("").trim();
+            model.screen = ActiveScreen::Settings;
+            model.settings_tab = SettingsTab::Catalog;
+            model.settings_cursor = 0;
+            model.settings_drilled = None;
+            model.models_assign_role = None;
+            model.models_assign_session = false;
+            model.models_search = None;
+            model.custom_model_input = None;
+            model.api_key_input = None;
+            model.base_url_input = None;
+            model.shortcut_recorder = None;
+            if model.catalog.skills.is_empty()
+                && model.catalog.mcp.is_empty()
+                && model.catalog.acp.is_empty()
+            {
+                model.catalog = crate::skill_hub::load_catalog_cached(&rt.kit_root);
+            }
+            if query.is_empty() {
+                model.catalog_drilled = None;
+                model.catalog_search = None;
+            } else {
+                model.catalog_drilled = Some(crate::skill_hub::CatalogCategory::Skills);
+                model.catalog_search = Some(query.to_string());
+            }
+            model.status_msg = "CATALOG // SKILLS · MCP · ACP (★ STARS)".into();
+        }
+        s if s == "/new-skill" || s.starts_with("/new-skill ") => {
+            let idea = s.strip_prefix("/new-skill").unwrap_or("").trim();
+            super::settings::open_skill_builder_modal(
+                model,
+                Some(rt),
+                (!idea.is_empty()).then(|| idea.to_string()),
+            );
+        }
         "/update" => {
             super::super::spawn_manual_update(rt.kit_root.clone(), rt.bg_tx.clone());
             model.status_msg = crate::i18n::tr(
@@ -1140,6 +1176,37 @@ pub fn handle_paste_event(model: &mut UiModel, pasted: &str) {
         }
         return;
     }
+    if let Some(sb) = model.skill_builder.as_mut() {
+        let clean = pasted.trim().replace(['\r', '\n'], " ");
+        match &mut sb.stage {
+            super::super::state::SkillBuilderStage::InputIdea => {
+                sb.idea.push_str(&clean);
+                sb.error = None;
+            }
+            super::super::state::SkillBuilderStage::Review {
+                editing_group: true,
+                custom_group_input,
+                ..
+            } => {
+                for c in clean.chars() {
+                    if (c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+                        && custom_group_input.len() < 18
+                    {
+                        custom_group_input.push(c.to_ascii_uppercase());
+                    }
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
+    if model.screen == ActiveScreen::Settings && model.settings_tab == SettingsTab::Catalog {
+        if let Some(q) = model.catalog_search.as_mut() {
+            q.push_str(pasted.trim());
+            model.settings_cursor = 0;
+        }
+        return;
+    }
     if model.screen == ActiveScreen::ExpHarness {
         if let Some(picker) = model.path_picker.as_mut() {
             picker.input.push_str(pasted.trim());
@@ -1248,6 +1315,8 @@ pub fn handle_mouse_event(model: &mut UiModel, mouse: MouseEvent) {
         || model.resume_picker.is_some()
         || model.ctx_value_modal.is_some()
         || model.shell_confirm_modal.is_some()
+        || model.skill_builder.is_some()
+        || model.workflow_install_prompt.is_some()
     {
         return;
     }

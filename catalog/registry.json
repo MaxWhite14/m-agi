@@ -1,0 +1,450 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-28T04:00:00Z",
+  "skills": [
+    {
+      "id": "obra-brainstorming",
+      "name": "brainstorming",
+      "stars": 45000,
+      "summary": "Explore requirements, constraints, and architecture options before writing implementation code.",
+      "url": "https://github.com/obra/superpowers/tree/main/skills/brainstorming",
+      "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/brainstorming/SKILL.md",
+      "group": "PLAN",
+      "tags": ["planning", "design", "superpowers"],
+      "install_hint": "Install to ~/.config/m-agi/skills/PLAN/brainstorming/SKILL.md"
+    },
+    {
+      "id": "obra-systematic-debugging",
+      "name": "systematic-debugging",
+      "stars": 45000,
+      "summary": "Root-cause investigation workflow that isolates failures before proposing any fix.",
+      "url": "https://github.com/obra/superpowers/tree/main/skills/systematic-debugging",
+      "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/systematic-debugging/SKILL.md",
+      "group": "QUALITY",
+      "tags": ["debugging", "root-cause", "superpowers"],
+      "install_hint": "Install to ~/.config/m-agi/skills/QUALITY/systematic-debugging/SKILL.md"
+    },
+    {
+      "id": "obra-test-driven-development",
+      "name": "test-driven-development",
+      "stars": 45000,
+      "summary": "Strict red-green-refactor workflow writing failing tests before minimal implementation.",
+      "url": "https://github.com/obra/superpowers/tree/main/skills/test-driven-development",
+      "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/test-driven-development/SKILL.md",
+      "group": "QUALITY",
+      "tags": ["tdd", "testing", "superpowers"],
+      "install_hint": "Install to ~/.config/m-agi/skills/QUALITY/test-driven-development/SKILL.md"
+    },
+    {
+      "id": "obra-writing-plans",
+      "name": "writing-plans",
+      "stars": 45000,
+      "summary": "Break multi-step tasks into verifiable implementation slices with concrete file targets.",
+      "url": "https://github.com/obra/superpowers/tree/main/skills/writing-plans",
+      "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/writing-plans/SKILL.md",
+      "group": "PLAN",
+      "tags": ["planning", "specs", "superpowers"],
+      "install_hint": "Install to ~/.config/m-agi/skills/PLAN/writing-plans/SKILL.md"
+    },
+    {
+      "id": "anthropics-docx",
+      "name": "docx",
+      "stars": 36000,
+      "summary": "Create, edit, and analyze Word documents with tracked changes and clean formatting.",
+      "url": "https://github.com/anthropics/skills/tree/main/skills/docx",
+      "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/docx/SKILL.md",
+      "group": "OFFICE",
+      "tags": ["docx", "documents", "anthropic"],
+      "install_hint": "Install to ~/.config/m-agi/skills/OFFICE/docx/SKILL.md"
+    },
+    {
+      "id": "anthropics-frontend-design",
+      "name": "frontend-design",
+      "stars": 36000,
+      "summary": "Design and build cohesive, responsive web interfaces with distinctive typography and layout.",
+      "url": "https://github.com/anthropics/skills/tree/main/skills/frontend-design",
+      "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/frontend-design/SKILL.md",
+      "group": "CODE",
+      "tags": ["frontend", "ui", "anthropic"],
+      "install_hint": "Install to ~/.config/m-agi/skills/CODE/frontend-design/SKILL.md"
+    },
+    {
+      "id": "anthropics-mcp-builder",
+      "name": "mcp-builder",
+      "stars": 36000,
+      "summary": "Guide for designing, implementing, and evaluating reliable Model Context Protocol servers.",
+      "url": "https://github.com/anthropics/skills/tree/main/skills/mcp-builder",
+      "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/mcp-builder/SKILL.md",
+      "group": "CODE",
+      "tags": ["mcp", "tools", "anthropic"],
+      "install_hint": "Install to ~/.config/m-agi/skills/CODE/mcp-builder/SKILL.md"
+    },
+    {
+      "id": "anthropics-pdf",
+      "name": "pdf",
+      "stars": 36000,
+      "summary": "Extract text, fill forms, and merge or split PDF documents reliably.",
+      "url": "https://github.com/anthropics/skills/tree/main/skills/pdf",
+      "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/pdf/SKILL.md",
+      "group": "OFFICE",
+      "tags": ["pdf", "documents", "anthropic"],
+      "install_hint": "Install to ~/.config/m-agi/skills/OFFICE/pdf/SKILL.md"
+    },
+    {
+      "id": "anthropics-pptx",
+      "name": "pptx",
+      "stars": 36000,
+      "summary": "Generate, inspect, and refine presentation slide decks with structured layouts.",
+      "url": "https://github.com/anthropics/skills/tree/main/skills/pptx",
+      "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/pptx/SKILL.md",
+      "group": "OFFICE",
+      "tags": ["pptx", "slides", "anthropic"],
+      "install_hint": "Install to ~/.config/m-agi/skills/OFFICE/pptx/SKILL.md"
+    },
+    {
+      "id": "anthropics-skill-creator",
+      "name": "skill-creator",
+      "stars": 36000,
+      "summary": "Author, benchmark, and refine reusable agent SKILL.md instructions with trigger evals.",
+      "url": "https://github.com/anthropics/skills/tree/main/skills/skill-creator",
+      "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/skill-creator/SKILL.md",
+      "group": "TEXT",
+      "tags": ["skills", "authoring", "anthropic"],
+      "install_hint": "Install to ~/.config/m-agi/skills/TEXT/skill-creator/SKILL.md"
+    },
+    {
+      "id": "anthropics-xlsx",
+      "name": "xlsx",
+      "stars": 36000,
+      "summary": "Build, audit, and transform spreadsheets with dynamic formulas and clean formatting.",
+      "url": "https://github.com/anthropics/skills/tree/main/skills/xlsx",
+      "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/xlsx/SKILL.md",
+      "group": "DATA",
+      "tags": ["xlsx", "spreadsheets", "anthropic"],
+      "install_hint": "Install to ~/.config/m-agi/skills/DATA/xlsx/SKILL.md"
+    },
+    {
+      "id": "vercel-react-best-practices",
+      "name": "react-best-practices",
+      "stars": 22000,
+      "summary": "Performance and rendering rules for React and Next.js applications from Vercel Engineering.",
+      "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/react-best-practices",
+      "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/react-best-practices/SKILL.md",
+      "group": "CODE",
+      "tags": ["react", "nextjs", "vercel"],
+      "install_hint": "Install to ~/.config/m-agi/skills/CODE/react-best-practices/SKILL.md"
+    },
+    {
+      "id": "vercel-web-design-guidelines",
+      "name": "web-design-guidelines",
+      "stars": 22000,
+      "summary": "Audit web interfaces for accessibility, focus states, layout polish, and UI consistency.",
+      "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design-guidelines",
+      "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/web-design-guidelines/SKILL.md",
+      "group": "CODE",
+      "tags": ["accessibility", "ui", "vercel"],
+      "install_hint": "Install to ~/.config/m-agi/skills/CODE/web-design-guidelines/SKILL.md"
+    },
+    {
+      "id": "trailofbits-audit-context-building",
+      "name": "audit-context-building",
+      "stars": 8500,
+      "summary": "Map trust boundaries, entry points, and invariants before conducting a security audit.",
+      "url": "https://github.com/trailofbits/skills/tree/main/plugins/audit-context-building/skills/audit-context-building",
+      "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/audit-context-building/skills/audit-context-building/SKILL.md",
+      "group": "QUALITY",
+      "tags": ["security", "audit", "trailofbits"],
+      "install_hint": "Install to ~/.config/m-agi/skills/QUALITY/audit-context-building/SKILL.md"
+    },
+    {
+      "id": "trailofbits-insecure-defaults",
+      "name": "insecure-defaults",
+      "stars": 8500,
+      "summary": "Detect fail-open configs, hardcoded secrets, and unsafe fallback defaults in code.",
+      "url": "https://github.com/trailofbits/skills/tree/main/plugins/insecure-defaults/skills/insecure-defaults",
+      "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/insecure-defaults/skills/insecure-defaults/SKILL.md",
+      "group": "QUALITY",
+      "tags": ["security", "defaults", "trailofbits"],
+      "install_hint": "Install to ~/.config/m-agi/skills/QUALITY/insecure-defaults/SKILL.md"
+    },
+    {
+      "id": "trailofbits-static-analysis",
+      "name": "static-analysis",
+      "stars": 8500,
+      "summary": "Run Semgrep, CodeQL, and static security scanners systematically with triaged findings.",
+      "url": "https://github.com/trailofbits/skills/tree/main/plugins/static-analysis/skills/static-analysis",
+      "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/static-analysis/skills/static-analysis/SKILL.md",
+      "group": "DEVOPS",
+      "tags": ["semgrep", "sast", "trailofbits"],
+      "install_hint": "Install to ~/.config/m-agi/skills/DEVOPS/static-analysis/SKILL.md"
+    }
+  ],
+  "mcp": [
+    {
+      "id": "mcp-fetch",
+      "name": "mcp-fetch",
+      "stars": 48000,
+      "summary": "Official reference MCP server for fetching and converting web pages to Markdown.",
+      "url": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
+      "command": "uvx",
+      "args": ["mcp-server-fetch"],
+      "tags": ["official", "fetch", "web"],
+      "install_hint": "uvx mcp-server-fetch"
+    },
+    {
+      "id": "mcp-filesystem",
+      "name": "mcp-filesystem",
+      "stars": 48000,
+      "summary": "Official reference MCP server for secure workspace filesystem operations.",
+      "url": "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "tags": ["official", "filesystem"],
+      "install_hint": "npx -y @modelcontextprotocol/server-filesystem ."
+    },
+    {
+      "id": "mcp-git",
+      "name": "mcp-git",
+      "stars": 48000,
+      "summary": "Official reference MCP server for inspecting, diffing, and searching Git repositories.",
+      "url": "https://github.com/modelcontextprotocol/servers/tree/main/src/git",
+      "command": "uvx",
+      "args": ["mcp-server-git"],
+      "tags": ["official", "git", "vcs"],
+      "install_hint": "uvx mcp-server-git"
+    },
+    {
+      "id": "mcp-memory",
+      "name": "mcp-memory",
+      "stars": 48000,
+      "summary": "Official reference MCP server providing persistent knowledge-graph memory across turns.",
+      "url": "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-memory"],
+      "tags": ["official", "memory", "knowledge-graph"],
+      "install_hint": "npx -y @modelcontextprotocol/server-memory"
+    },
+    {
+      "id": "mcp-sequential-thinking",
+      "name": "mcp-sequential-thinking",
+      "stars": 48000,
+      "summary": "Official reference MCP server for structured step-by-step problem decomposition.",
+      "url": "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+      "tags": ["official", "reasoning", "planning"],
+      "install_hint": "npx -y @modelcontextprotocol/server-sequential-thinking"
+    },
+    {
+      "id": "github-github-mcp-server",
+      "name": "github-mcp-server",
+      "stars": 26000,
+      "summary": "Official GitHub MCP server for repositories, issues, pull requests, and code search.",
+      "url": "https://github.com/github/github-mcp-server",
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"],
+      "tags": ["github", "official", "vcs"],
+      "install_hint": "docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server"
+    },
+    {
+      "id": "microsoft-playwright-mcp",
+      "name": "playwright-mcp",
+      "stars": 24000,
+      "summary": "Browser automation MCP server using Playwright accessibility snapshots.",
+      "url": "https://github.com/microsoft/playwright-mcp",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"],
+      "tags": ["playwright", "browser", "testing"],
+      "install_hint": "npx -y @playwright/mcp@latest"
+    },
+    {
+      "id": "upstash-context7",
+      "name": "context7",
+      "stars": 21000,
+      "summary": "Up-to-date, version-specific library documentation and code examples via MCP.",
+      "url": "https://github.com/upstash/context7",
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp"],
+      "tags": ["docs", "libraries", "context7"],
+      "install_hint": "npx -y @upstash/context7-mcp"
+    },
+    {
+      "id": "firecrawl-firecrawl-mcp-server",
+      "name": "firecrawl-mcp-server",
+      "stars": 14500,
+      "summary": "Web scraping, crawling, and structured extraction MCP server powered by Firecrawl.",
+      "url": "https://github.com/firecrawl/firecrawl-mcp-server",
+      "command": "npx",
+      "args": ["-y", "firecrawl-mcp"],
+      "tags": ["scraping", "web", "firecrawl"],
+      "install_hint": "npx -y firecrawl-mcp"
+    },
+    {
+      "id": "supabase-community-supabase-mcp",
+      "name": "supabase-mcp",
+      "stars": 11200,
+      "summary": "Manage Supabase projects, Postgres schemas, migrations, and SQL queries over MCP.",
+      "url": "https://github.com/supabase-community/supabase-mcp",
+      "command": "npx",
+      "args": ["-y", "@supabase/mcp-server-supabase@latest"],
+      "tags": ["supabase", "postgres", "database"],
+      "install_hint": "npx -y @supabase/mcp-server-supabase@latest"
+    },
+    {
+      "id": "makenotion-notion-mcp-server",
+      "name": "notion-mcp-server",
+      "stars": 9800,
+      "summary": "Official Notion MCP server to search, read, and update workspace pages and databases.",
+      "url": "https://github.com/makenotion/notion-mcp-server",
+      "command": "npx",
+      "args": ["-y", "@notionhq/notion-mcp-server"],
+      "tags": ["notion", "docs", "official"],
+      "install_hint": "npx -y @notionhq/notion-mcp-server"
+    },
+    {
+      "id": "crystaldba-postgres-mcp",
+      "name": "postgres-mcp",
+      "stars": 8600,
+      "summary": "PostgreSQL MCP server with index tuning, explain plans, and schema health checks.",
+      "url": "https://github.com/crystaldba/postgres-mcp",
+      "command": "uvx",
+      "args": ["postgres-mcp"],
+      "tags": ["postgres", "sql", "database"],
+      "install_hint": "uvx postgres-mcp"
+    },
+    {
+      "id": "cloudflare-mcp-server-cloudflare",
+      "name": "mcp-server-cloudflare",
+      "stars": 7900,
+      "summary": "Official Cloudflare MCP server for Workers, KV, D1, R2, and observability logs.",
+      "url": "https://github.com/cloudflare/mcp-server-cloudflare",
+      "command": "npx",
+      "args": ["-y", "@cloudflare/mcp-server-cloudflare"],
+      "tags": ["cloudflare", "workers", "cloud"],
+      "install_hint": "npx -y @cloudflare/mcp-server-cloudflare"
+    },
+    {
+      "id": "docker-mcp-servers",
+      "name": "docker-mcp-servers",
+      "stars": 7200,
+      "summary": "Curated Docker-isolated MCP servers and gateway runtime for secure tool execution.",
+      "url": "https://github.com/docker/mcp-servers",
+      "command": "docker",
+      "args": ["mcp", "gateway", "run"],
+      "tags": ["docker", "containers", "security"],
+      "install_hint": "docker mcp gateway run"
+    },
+    {
+      "id": "stripe-agent-toolkit",
+      "name": "stripe-agent-toolkit",
+      "stars": 6400,
+      "summary": "Official Stripe MCP server for managing customers, invoices, and payment intents.",
+      "url": "https://github.com/stripe/agent-toolkit",
+      "command": "npx",
+      "args": ["-y", "@stripe/mcp", "--tools=all"],
+      "tags": ["stripe", "payments", "official"],
+      "install_hint": "npx -y @stripe/mcp --tools=all"
+    },
+    {
+      "id": "getsentry-sentry-mcp",
+      "name": "sentry-mcp",
+      "stars": 5800,
+      "summary": "Official Sentry MCP server for inspecting errors, stack traces, and release health.",
+      "url": "https://github.com/getsentry/sentry-mcp",
+      "command": "npx",
+      "args": ["-y", "@sentry/mcp-server"],
+      "tags": ["sentry", "errors", "observability"],
+      "install_hint": "npx -y @sentry/mcp-server"
+    }
+  ],
+  "acp": [
+    {
+      "id": "gemini-cli",
+      "name": "Gemini CLI (ACP)",
+      "stars": 54000,
+      "summary": "Google Gemini CLI coding agent speaking Agent Client Protocol.",
+      "url": "https://github.com/google-gemini/gemini-cli",
+      "binary": "gemini",
+      "args": ["--acp"],
+      "tags": ["google", "gemini", "acp"],
+      "install_hint": "npm i -g @google/gemini-cli && gemini --acp"
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "stars": 49000,
+      "summary": "Open-source terminal coding agent with native Agent Client Protocol support.",
+      "url": "https://github.com/anomalyco/opencode",
+      "binary": "opencode",
+      "args": ["acp"],
+      "tags": ["opencode", "terminal", "acp"],
+      "install_hint": "npm i -g opencode-ai && opencode acp"
+    },
+    {
+      "id": "cline",
+      "name": "Cline (ACP)",
+      "stars": 44000,
+      "summary": "Autonomous coding agent CLI and editor bridge supporting ACP sessions.",
+      "url": "https://github.com/cline/cline",
+      "binary": "cline",
+      "args": ["--acp"],
+      "tags": ["cline", "coding-agent", "acp"],
+      "install_hint": "npm i -g cline && cline --acp"
+    },
+    {
+      "id": "goose",
+      "name": "Goose",
+      "stars": 28000,
+      "summary": "Extensible open-source developer agent by Block with native ACP mode.",
+      "url": "https://github.com/block/goose",
+      "binary": "goose",
+      "args": ["acp"],
+      "tags": ["goose", "block", "acp"],
+      "install_hint": "brew install block-goose-cli && goose acp"
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code",
+      "stars": 21000,
+      "summary": "Alibaba Qwen terminal coding agent supporting ACP tool and session streaming.",
+      "url": "https://github.com/QwenLM/qwen-code",
+      "binary": "qwen",
+      "args": ["--acp"],
+      "tags": ["qwen", "coding-agent", "acp"],
+      "install_hint": "npm i -g @qwen-code/qwen-code && qwen --acp"
+    },
+    {
+      "id": "hermes-agent",
+      "name": "Hermes Agent",
+      "stars": 12500,
+      "summary": "Nous Research autonomous software engineering agent speaking ACP.",
+      "url": "https://github.com/NousResearch/hermes-agent",
+      "binary": "hermes",
+      "args": ["acp"],
+      "tags": ["hermes", "nous", "acp"],
+      "install_hint": "pip install hermes-agent && hermes acp"
+    },
+    {
+      "id": "claude-code-acp",
+      "name": "Claude Code (ACP)",
+      "stars": 9200,
+      "summary": "ACP adapter exposing Anthropic Claude Code sessions to any ACP client.",
+      "url": "https://github.com/zed-industries/claude-code-acp",
+      "binary": "claude-code-acp",
+      "args": [],
+      "tags": ["anthropic", "claude", "acp"],
+      "install_hint": "npm i -g @zed-industries/claude-code-acp"
+    },
+    {
+      "id": "codex-acp",
+      "name": "Codex CLI (ACP)",
+      "stars": 7400,
+      "summary": "ACP adapter bridging OpenAI Codex CLI into standard ACP agent clients.",
+      "url": "https://github.com/zed-industries/codex-acp",
+      "binary": "codex-acp",
+      "args": [],
+      "tags": ["openai", "codex", "acp"],
+      "install_hint": "npm i -g @zed-industries/codex-acp"
+    }
+  ]
+}

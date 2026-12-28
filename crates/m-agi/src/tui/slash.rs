@@ -165,6 +165,18 @@ pub const SLASH_COMMANDS: &[(&str, &str, &str, bool)] = &[
         false,
     ),
     (
+        "/catalog",
+        "[query]",
+        "Browse Skills, MCP servers and ACP agents ranked by stars (F3 -> 6:CATALOG)",
+        false,
+    ),
+    (
+        "/new-skill",
+        "<idea>",
+        "Create a custom skill with AI plan, folder selector and security vet",
+        true,
+    ),
+    (
         "/update",
         "",
         "Check and install m-agi updates (git pull + cargo build)",
@@ -392,6 +404,22 @@ const SLASH_COMMANDS_I18N: &[(&str, &str, &str, &str, &str, bool)] = &[
         false,
     ),
     (
+        "/catalog",
+        "[query]",
+        "[запрос]",
+        "Browse Skills, MCP servers and ACP agents ranked by stars (F3 -> 6:CATALOG)",
+        "Браузер Skills, MCP-серверов и ACP-агентов по звёздам (F3 -> 6:CATALOG)",
+        false,
+    ),
+    (
+        "/new-skill",
+        "<idea>",
+        "<идея>",
+        "Create a custom skill with AI plan, folder selector and security vet",
+        "Конструктор своего скилла: план, выбор/новая папка и vet-проверка",
+        true,
+    ),
+    (
         "/update",
         "",
         "",
@@ -399,14 +427,7 @@ const SLASH_COMMANDS_I18N: &[(&str, &str, &str, &str, &str, bool)] = &[
         "Проверить и установить обновления m-agi (git pull + cargo build)",
         false,
     ),
-    (
-        "/quit",
-        "",
-        "",
-        "Exit the M-AGI terminal",
-        "Выйти из терминала M-AGI",
-        false,
-    ),
+    ("/quit", "", "", "Exit the M-AGI terminal", "Выйти из терминала M-AGI", false),
 ];
 
 /// Subcommand autocomplete table for `/evolve `: `(replacement, args_en, args_ru, desc_en, desc_ru, expects_arg)`.
@@ -736,7 +757,7 @@ mod tests {
         }
 
         let all = match_slash_suggestions("/", &[]);
-        assert_eq!(all.len(), 29);
+        assert_eq!(all.len(), 31);
         assert_eq!(all[0].display_cmd, "/model");
         assert_eq!(all[3].display_cmd, "/swarm");
         assert_eq!(all[4].display_cmd, "/evolve");
@@ -758,8 +779,28 @@ mod tests {
         assert_eq!(all[24].display_cmd, "/new");
         assert_eq!(all[25].display_cmd, "/close");
         assert_eq!(all[26].display_cmd, "/map");
-        assert_eq!(all[27].display_cmd, "/update");
-        assert_eq!(all[28].display_cmd, "/quit");
+        assert_eq!(all[27].display_cmd, "/catalog");
+        assert_eq!(all[28].display_cmd, "/new-skill");
+        assert_eq!(all[29].display_cmd, "/update");
+        assert_eq!(all[30].display_cmd, "/quit");
+
+        let cat = match_slash_suggestions("/cat", &[]);
+        assert_eq!(cat.len(), 1);
+        assert_eq!(cat[0].display_cmd, "/catalog");
+        assert_eq!(
+            apply_tab_autocomplete("/cat", 0, &[]),
+            Some("/catalog".into())
+        );
+
+        let new_cmds: Vec<_> = match_slash_suggestions("/new", &[])
+            .into_iter()
+            .map(|s| s.display_cmd)
+            .collect();
+        assert_eq!(new_cmds, vec!["/new", "/new-skill"]);
+        assert_eq!(
+            apply_tab_autocomplete("/new-", 0, &[]),
+            Some("/new-skill ".into())
+        );
 
         let au = match_slash_suggestions("/au", &[]);
         assert_eq!(au.len(), 1);

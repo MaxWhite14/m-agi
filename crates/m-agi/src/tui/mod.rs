@@ -185,6 +185,13 @@ pub enum RuntimeBgEvent {
     ModelsRefreshed(std::collections::BTreeMap<String, Vec<String>>),
     CodeIndexReady(Result<crate::code_index::IndexReport, String>),
     UpdateFinished(crate::updater::UpdateOutcome),
+    CatalogRefreshed(Result<crate::skill_hub::CatalogRegistry, String>),
+    CatalogSkillInstalled {
+        name: String,
+        group: String,
+        result: Result<PathBuf, String>,
+    },
+    SkillDraftReady(Result<crate::skill_hub::SkillDraft, String>),
 }
 
 /// Spawns a non-blocking background task that queries live provider model catalogs and notifies the TUI.
@@ -219,6 +226,73 @@ pub fn spawn_manual_update(kit_root: PathBuf, bg_tx: mpsc::Sender<RuntimeBgEvent
                 .await;
         let _ = bg_tx.send(RuntimeBgEvent::UpdateFinished(outcome)).await;
     });
+}
+
+/// Spawns a background task that fetches the remote Skill Hub catalog registry and notifies the TUI.
+pub fn spawn_catalog_refresh(kit_root: PathBuf, bg_tx: mpsc::Sender<RuntimeBgEvent>) {
+    tokio::spawn(async move {
+        let res = crate::skill_hub::refresh_catalog_remote(&kit_root).await;
+        let _ = bg_tx.send(RuntimeBgEvent::CatalogRefreshed(res)).await;
+    });
+}
+
+/// Spawns a background task that downloads, vets, and installs a catalog skill and notifies the TUI.
+pub fn spawn_catalog_skill_install(
+    kit_root: PathBuf,
+    item: crate::skill_hub::CatalogItemView,
+    bg_tx: mpsc::Sender<RuntimeBgEvent>,
+) {
+    tokio::spawn(async move {
+        let group = crate::skill_hub::normalize_group_id(&item.group);
+        let res = crate::skill_hub::install_catalog_skill(&kit_root, &item, None).await;
+        let _ = bg_tx
+            .send(RuntimeBgEvent::CatalogSkillInstalled {
+                name: item.name,
+                group,
+                result: res,
+            })
+            .await;
+    });
+}
+
+/// Spawns a background task that asks the LLM to draft a new skill and vets the generated markdown.
+pub fn spawn_skill_draft_generation(
+    profile: crate::config::ProviderProfile,
+    kit_root: PathBuf,
+    idea: String,
+    existing_groups: Vec<String>,
+    bg_tx: mpsc::Sender<RuntimeBgEvent>,
+) {
+    tokio::spawn(async move {
+        let res =
+            crate::skill_hub::generate_skill_draft(&profile, &kit_root, &idea, &existing_groups)
+                .await;
+        let _ = bg_tx.send(RuntimeBgEvent::SkillDraftReady(res)).await;
+    });
+}
+
+fn reload_single_bridge_state(
+    kit_root: &std::path::Path,
+    target: &std::path::Path,
+    state: &mut crate::loadout_bridge::BridgeState,
+) {
+    let bridge = LoadoutBridge::new(kit_root.to_path_buf(), target.to_path_buf());
+    if let Ok(mut fresh) = bridge.fetch_state(Some(&state.loadout.adapter), None) {
+        fresh.loadout = state.loadout.clone();
+        fresh.target = state.target.clone();
+        *state = fresh;
+    }
+}
+
+/// Refreshes `bridge_state` and `exp_state` from `kit/loadout.py` while keeping active loadout toggles.
+pub fn reload_project_loadout_states(model: &mut UiModel, rt: &RuntimeState) {
+    reload_single_bridge_state(&rt.kit_root, &rt.workspace, &mut model.bridge_state);
+    let exp_target = if model.target_path.trim().is_empty() {
+        rt.workspace.clone()
+    } else {
+        PathBuf::from(&model.target_path)
+    };
+    reload_single_bridge_state(&rt.kit_root, &exp_target, &mut model.exp_state);
 }
 
 const MAX_AUTO_TOOL_ROUNDS: u8 = 8;
@@ -1775,6 +1849,78 @@ pub fn handle_bg_event(
             model.status_msg = msg.clone();
             model.chat_log.push(("SYSTEM".into(), msg, color));
         }
+        RuntimeBgEvent::CatalogRefreshed(res) => {
+            model.catalog_loading = false;
+            match res {
+                Ok(reg) => {
+                    model.catalog = reg;
+                    model.status_msg = format!(
+                        "CATALOG UPDATED ({} skills · {} mcp · {} acp)",
+                        model.catalog.skills.len(),
+                        model.catalog.mcp.len(),
+                        model.catalog.acp.len()
+                    );
+                }
+                Err(e) => {
+                    model.status_msg = format!("CATALOG REFRESH FAILED (using cached): {e}");
+                }
+            }
+        }
+        RuntimeBgEvent::CatalogSkillInstalled {
+            name,
+            group,
+            result,
+        } => match result {
+            Ok(path) => {
+                reload_project_loadout_states(model, rt);
+                model.status_msg = format!("SKILL INSTALLED: {group}/{name}");
+                model.chat_log.push((
+                    "SKILL".into(),
+                    format!("Installed {group}/{name} -> {}", path.display()),
+                    NEON_GREEN,
+                ));
+            }
+            Err(e) => {
+                model.status_msg = format!("SKILL INSTALL ERROR: {e}");
+                model.chat_log.push(("SKILL".into(), e, CRIMSON));
+            }
+        },
+        RuntimeBgEvent::SkillDraftReady(res) => {
+            if let Some(ref mut sb) = model.skill_builder {
+                match res {
+                    Ok(draft) => {
+                        let mut groups: Vec<String> = model
+                            .bridge_state
+                            .core_groups
+                            .iter()
+                            .map(|g| g.id.clone())
+                            .collect();
+                        if !groups.iter().any(|g| g.eq_ignore_ascii_case(&draft.group)) {
+                            groups.push(draft.group.clone());
+                        }
+                        let group_cursor = groups
+                            .iter()
+                            .position(|g| g.eq_ignore_ascii_case(&draft.group))
+                            .unwrap_or(0);
+                        sb.stage = state::SkillBuilderStage::Review {
+                            draft: Box::new(draft),
+                            groups,
+                            group_cursor,
+                            editing_group: false,
+                            custom_group_input: String::new(),
+                            error: None,
+                        };
+                        sb.error = None;
+                        model.status_msg = "SKILL PLAN READY — REVIEW & CONFIRM".into();
+                    }
+                    Err(e) => {
+                        sb.stage = state::SkillBuilderStage::InputIdea;
+                        sb.error = Some(e.clone());
+                        model.status_msg = format!("SKILL BUILDER ERROR: {e}");
+                    }
+                }
+            }
+        }
         RuntimeBgEvent::CompactionFinished {
             session_uid,
             evict_up_to_id,
@@ -2109,6 +2255,12 @@ pub fn draw_ui(frame: &mut Frame, model: &UiModel) {
     if let Some(ref confirm) = model.shell_confirm_modal {
         draw_shell_confirm_modal(frame, area, confirm);
     }
+    if let Some(ref sb) = model.skill_builder {
+        forge_view::draw_skill_builder_modal(frame, area, sb);
+    }
+    if let Some(choice_yes) = model.workflow_install_prompt {
+        draw_workflow_install_modal(frame, area, choice_yes);
+    }
     if let Some(choice_yes) = model.exit_confirm {
         draw_exit_confirm_modal(frame, area, choice_yes);
     }
@@ -2315,6 +2467,67 @@ fn draw_shell_confirm_modal(frame: &mut Frame, area: Rect, confirm: &state::Pend
     frame.render_widget(modal, popup);
 }
 
+fn draw_workflow_install_modal(frame: &mut Frame, area: Rect, choice_yes: bool) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(8).clamp(44, 68).min(area.width);
+    let h = 9u16.min(area.height.saturating_sub(2));
+    if w < 4 || h < 4 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + area.width.saturating_sub(w) / 2,
+        area.y + area.height.saturating_sub(h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let yes_style = if choice_yes {
+        theme::badge(pal.neon_green)
+    } else {
+        theme::fg(pal.steel)
+    };
+    let no_style = if !choice_yes {
+        theme::badge(pal.gold)
+    } else {
+        theme::fg(pal.steel)
+    };
+    let lines = vec![
+        Line::styled(
+            crate::i18n::tr(
+                "No .agent-workflow/ found in this folder.",
+                "В этой папке не найден .agent-workflow/.",
+            ),
+            theme::bold(pal.cyan),
+        ),
+        Line::styled(
+            crate::i18n::tr(
+                "Install M-AGI workflow (skills, rules, hooks) now?",
+                "Установить воркфлоу M-AGI (скиллы, правила, хуки) сейчас?",
+            ),
+            theme::fg(pal.prose_fg),
+        ),
+        Line::raw(""),
+        Line::from(vec![
+            Span::raw("  "),
+            Span::styled(" [ yes (y) ] ", yes_style),
+            Span::raw("   "),
+            Span::styled(" [ no (n) ] ", no_style),
+        ]),
+        Line::styled(
+            crate::i18n::tr(
+                "[y / Enter] Install · [n / Esc] Skip · [←/→] Switch",
+                "[y / Enter] Установить · [n / Esc] Пропустить · [←/→] Выбор",
+            ),
+            theme::fg(pal.steel),
+        ),
+    ];
+    let modal = Paragraph::new(lines)
+        .block(theme::thick_block(" WORKFLOW NOT INSTALLED ", pal.cyan))
+        .wrap(ratatui::widgets::Wrap { trim: false });
+    frame.render_widget(modal, popup);
+}
+
 fn draw_exit_confirm_modal(frame: &mut Frame, area: Rect, choice_yes: bool) {
     let pal = theme::palette();
     let w = area.width.saturating_sub(8).clamp(32, 52).min(area.width);
@@ -2400,6 +2613,12 @@ pub async fn run_tui(
         chat_abort: None,
         accum: TurnAccum::default(),
     };
+    if model.catalog.skills.is_empty()
+        && model.catalog.mcp.is_empty()
+        && model.catalog.acp.is_empty()
+    {
+        model.catalog = crate::skill_hub::load_catalog_cached(&rt.kit_root);
+    }
     spawn_live_model_sync(model.config.clone(), bg_tx.clone());
     model.code_index_loading = true;
     spawn_code_index(rt.workspace.clone(), Arc::clone(&memory), bg_tx.clone());

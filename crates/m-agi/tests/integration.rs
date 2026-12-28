@@ -7126,3 +7126,556 @@ async fn recall_memory_tool_fetches_masked_observation_by_id_and_fts_query() {
         _ => panic!("expected Ok ToolFinished for query"),
     }
 }
+
+#[test]
+fn catalog_tab_renders_star_ranked_categories_filters_search_and_adds_acp() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::skill_hub::CatalogCategory;
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::state::SettingsTab;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    struct Cleanup {
+        ws: std::path::PathBuf,
+        prev_cfg: Option<std::ffi::OsString>,
+        prev_cache: Option<std::ffi::OsString>,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            match &self.prev_cfg {
+                Some(v) => std::env::set_var("M_AGI_CONFIG", v),
+                None => std::env::remove_var("M_AGI_CONFIG"),
+            }
+            match &self.prev_cache {
+                Some(v) => std::env::set_var("M_AGI_CACHE_DIR", v),
+                None => std::env::remove_var("M_AGI_CACHE_DIR"),
+            }
+            let _ = fs::remove_dir_all(&self.ws);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_catalog_tab_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup {
+        ws: ws.clone(),
+        prev_cfg: std::env::var_os("M_AGI_CONFIG"),
+        prev_cache: std::env::var_os("M_AGI_CACHE_DIR"),
+    };
+    std::env::set_var("M_AGI_CONFIG", ws.join("providers.toml"));
+    std::env::set_var("M_AGI_CACHE_DIR", ws.join("cache"));
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-catalog", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root: kit_root.clone(),
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+    ui.catalog = m_agi::skill_hub::load_catalog_cached(&kit_root);
+
+    let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
+    for ch in "/catalog".chars() {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char(ch)),
+        ));
+    }
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert_eq!(ui.screen, ActiveScreen::Settings);
+    assert_eq!(ui.settings_tab, SettingsTab::Catalog);
+
+    let snap = render_snapshot(&ui, 124, 32).expect("render 6:CATALOG");
+    for needle in ["6:CATALOG", "SKILLS", "MCP", "ACP"] {
+        assert!(
+            snap.contains(needle),
+            "missing {needle:?} in catalog snapshot:\n{snap}"
+        );
+    }
+    assert!(
+        !snap.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+        "unexpected Cyrillic in catalog EN snapshot:\n{snap}"
+    );
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Down),
+    ));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert_eq!(ui.catalog_drilled, Some(CatalogCategory::Mcp));
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('/')),
+    ));
+    for ch in "postgres".chars() {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char(ch)),
+        ));
+    }
+    assert_eq!(ui.catalog_search.as_deref(), Some("postgres"));
+    let filtered = ui.catalog.items_for(CatalogCategory::Mcp, "postgres");
+    assert!(
+        !filtered.is_empty(),
+        "expected non-empty MCP postgres matches"
+    );
+    for item in &filtered {
+        let hay = format!(
+            "{} {} {} {} {}",
+            item.id,
+            item.name,
+            item.summary,
+            item.tags.join(" "),
+            item.install_hint
+        )
+        .to_lowercase();
+        assert!(
+            hay.contains("postgres"),
+            "unexpected non-postgres item in filtered results: {:?}",
+            item.name
+        );
+    }
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Esc),
+    ));
+    assert!(ui.catalog_search.is_none());
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Esc),
+    ));
+    assert!(ui.catalog_drilled.is_none());
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Down),
+    ));
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert_eq!(ui.catalog_drilled, Some(CatalogCategory::Acp));
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert!(
+        ui.status_msg.contains("ACP AGENT ADDED TO 4:MODELS"),
+        "expected ACP added status, got: {:?}",
+        ui.status_msg
+    );
+}
+
+#[tokio::test]
+async fn skill_builder_creates_custom_skill_in_new_folder_and_exports_on_apply() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::state::SkillBuilderStage;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    }
+
+    struct Cleanup {
+        ws: std::path::PathBuf,
+        user_skills_dir: std::path::PathBuf,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.ws);
+            let _ = fs::remove_dir_all(&self.user_skills_dir);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let pid = std::process::id();
+    let ws = std::env::temp_dir().join(format!("m_agi_skill_builder_ws_{pid}"));
+    let user_skills_dir = std::env::temp_dir().join(format!("m_agi_skill_builder_user_{pid}"));
+    let _ = fs::remove_dir_all(&ws);
+    let _ = fs::remove_dir_all(&user_skills_dir);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    fs::create_dir_all(&user_skills_dir).expect("mkdir user_skills_dir");
+    let _cleanup = Cleanup {
+        ws: ws.clone(),
+        user_skills_dir: user_skills_dir.clone(),
+    };
+
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    let stub_script = concat!(
+        "cat >/dev/null; ",
+        r##"printf '%s\n' '{"name":"pg-lock-guard","description":"Prevent table locks in Postgres migrations.","group":"DB","plan":["Require CONCURRENTLY on indexes","Check lock_timeout"],"body":"# pg-lock-guard\n\nAlways create indexes CONCURRENTLY and set lock_timeout."}'"##,
+    );
+    cfg.providers
+        .push(make_sh_stub_profile(&cfg, "skill-gen-stub", stub_script));
+    cfg.active_provider = "skill-gen-stub".into();
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-skill-builder", build_knowledge_prefix(&ws));
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(32);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
+    for ch in "/new-skill guard postgres migrations".chars() {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char(ch)),
+        ));
+    }
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert!(ui.skill_builder.is_some());
+
+    for _ in 0..16 {
+        let ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+            .await
+            .expect("timed out waiting for SkillDraftReady")
+            .expect("bg channel closed");
+        handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+        if matches!(
+            ui.skill_builder.as_ref().map(|sb| &sb.stage),
+            Some(SkillBuilderStage::Review { .. })
+        ) {
+            break;
+        }
+    }
+    assert!(
+        matches!(
+            ui.skill_builder.as_ref().map(|sb| &sb.stage),
+            Some(SkillBuilderStage::Review { .. })
+        ),
+        "expected SkillBuilderStage::Review, got: {:?}",
+        ui.skill_builder
+    );
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+        let snap = render_snapshot(&ui, 124, 32).expect("render skill builder review");
+        for needle in [
+            "NEW SKILL // REVIEW & CONFIRM",
+            "pg-lock-guard",
+            "VET: PASS",
+            "DB",
+            "Require CONCURRENTLY on indexes",
+        ] {
+            assert!(
+                snap.contains(needle),
+                "missing {needle:?} in skill builder snapshot:\n{snap}"
+            );
+        }
+        assert!(
+            !snap.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+            "unexpected Cyrillic in skill builder EN snapshot:\n{snap}"
+        );
+    }
+
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('g')),
+    ));
+    for _ in 0..2 {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Backspace),
+        ));
+    }
+    for ch in "POSTGRES".chars() {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char(ch)),
+        ));
+    }
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Enter),
+    ));
+    assert!(
+        matches!(
+            ui.skill_builder.as_ref().map(|sb| &sb.stage),
+            Some(SkillBuilderStage::Review { draft, editing_group: false, .. }) if draft.group == "POSTGRES"
+        ),
+        "expected group changed to POSTGRES, got: {:?}",
+        ui.skill_builder
+    );
+
+    {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        struct UserSkillsEnvGuard(Option<std::ffi::OsString>);
+        impl Drop for UserSkillsEnvGuard {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(v) => std::env::set_var("M_AGI_USER_SKILLS_DIR", v),
+                    None => std::env::remove_var("M_AGI_USER_SKILLS_DIR"),
+                }
+            }
+        }
+        let _user_skills_guard = UserSkillsEnvGuard(std::env::var_os("M_AGI_USER_SKILLS_DIR"));
+        std::env::set_var("M_AGI_USER_SKILLS_DIR", &user_skills_dir);
+
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Enter),
+        ));
+        assert!(
+            ui.skill_builder.is_none(),
+            "expected skill_builder closed after Enter, got: {:?}",
+            ui.skill_builder
+        );
+        assert!(
+            user_skills_dir
+                .join("POSTGRES/pg-lock-guard/SKILL.md")
+                .is_file(),
+            "expected saved SKILL.md in user_skills_dir/POSTGRES/pg-lock-guard/SKILL.md"
+        );
+        assert!(
+            ui.bridge_state.core_groups.iter().any(|g| {
+                g.id == "POSTGRES" && g.skills.iter().any(|s| s.name == "pg-lock-guard")
+            }),
+            "expected POSTGRES/pg-lock-guard in ui.bridge_state.core_groups"
+        );
+
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::F(3)),
+        ));
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            key(KeyCode::Char('a')),
+        ));
+        assert!(
+            ws.join(".agents/skills/pg-lock-guard/SKILL.md").is_file(),
+            "expected exported SKILL.md at ws/.agents/skills/pg-lock-guard/SKILL.md"
+        );
+    }
+}
+
+#[test]
+fn workflow_install_prompt_installs_on_y_and_skips_on_n() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_wf_install_prompt_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup(ws.clone());
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-wf-prompt", build_knowledge_prefix(&ws));
+    let (bg_tx, _bg_rx) = mpsc::channel::<RuntimeBgEvent>(16);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+    ui.workflow_install_prompt = Some(true);
+
+    let snap = render_snapshot(&ui, 120, 30).expect("render workflow install modal");
+    for needle in ["WORKFLOW NOT INSTALLED", "[ yes (y) ]", "[ no (n) ]"] {
+        assert!(
+            snap.contains(needle),
+            "missing {needle:?} in workflow install modal:\n{snap}"
+        );
+    }
+    assert!(
+        !snap.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)),
+        "unexpected Cyrillic in workflow install modal EN snapshot:\n{snap}"
+    );
+
+    let key = |code: KeyCode| KeyEvent::new(code, KeyModifiers::NONE);
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('n')),
+    ));
+    assert!(ui.workflow_install_prompt.is_none());
+    assert!(
+        ui.status_msg.contains("SKIPPED"),
+        "expected SKIPPED in status_msg, got: {:?}",
+        ui.status_msg
+    );
+    assert!(!ws.join(".agent-workflow/kit.json").is_file());
+
+    ui.workflow_install_prompt = Some(true);
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        key(KeyCode::Char('y')),
+    ));
+    assert!(ui.workflow_install_prompt.is_none());
+    assert!(ui.apply_modal.is_some());
+    assert!(ws.join(".agent-workflow/kit.json").is_file());
+}

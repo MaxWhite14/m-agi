@@ -368,7 +368,7 @@ pub struct ApplyModalState {
     pub source: ApplySource,
 }
 
-/// Sub-tabs inside `F3 3:SETTINGS` (`1:CORE`, `2:CTX`, `3:SHORTCUTS`, `4:MODELS`, `5:MAP`) for the current project.
+/// Sub-tabs inside `F3 3:SETTINGS` (`1:CORE`, `2:CTX`, `3:SHORTCUTS`, `4:MODELS`, `5:MAP`, `6:CATALOG`) for the current project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     Core,
@@ -376,22 +376,31 @@ pub enum SettingsTab {
     Shortcuts,
     Models,
     Map,
+    Catalog,
 }
 
 impl SettingsTab {
-    /// Returns all five SETTINGS sub-tabs in display order.
-    pub const fn all() -> [Self; 5] {
+    /// Returns all six SETTINGS sub-tabs in display order.
+    pub const fn all() -> [Self; 6] {
         [
             Self::Core,
             Self::Ctx,
             Self::Shortcuts,
             Self::Models,
             Self::Map,
+            Self::Catalog,
         ]
     }
     /// Returns compact sub-tab label.
     pub const fn label(self) -> &'static str {
-        ["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS", "5:MAP"][self as usize]
+        [
+            "1:CORE",
+            "2:CTX",
+            "3:SHORTCUTS",
+            "4:MODELS",
+            "5:MAP",
+            "6:CATALOG",
+        ][self as usize]
     }
 }
 
@@ -578,6 +587,29 @@ pub struct PendingSwarmPlan {
     pub knowledge_prefix: String,
     pub slice_count: usize,
     pub wave_count: usize,
+}
+
+/// Lifecycle stage of the interactive Skill Builder modal (`[n]` in `1:CORE` or `/new-skill`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkillBuilderStage {
+    InputIdea,
+    Generating,
+    Review {
+        draft: Box<crate::skill_hub::SkillDraft>,
+        groups: Vec<String>,
+        group_cursor: usize,
+        editing_group: bool,
+        custom_group_input: String,
+        error: Option<String>,
+    },
+}
+
+/// Modal state for describing, reviewing, and creating a custom skill in `~/.config/m-agi/skills/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillBuilderModal {
+    pub idea: String,
+    pub stage: SkillBuilderStage,
+    pub error: Option<String>,
 }
 
 /// Snapshot/metadata for one chat session tab (parked state is populated while inactive).
@@ -772,6 +804,12 @@ pub struct UiModel {
     pub settings_role_cursor: usize,
     pub code_index: Option<crate::code_index::IndexReport>,
     pub code_index_loading: bool,
+    pub catalog: crate::skill_hub::CatalogRegistry,
+    pub catalog_drilled: Option<crate::skill_hub::CatalogCategory>,
+    pub catalog_search: Option<String>,
+    pub catalog_loading: bool,
+    pub skill_builder: Option<SkillBuilderModal>,
+    pub workflow_install_prompt: Option<bool>,
     pub models_assign_role: Option<OrchestrationRole>,
     pub active_session_model: Option<String>,
     pub models_assign_session: bool,
@@ -921,6 +959,12 @@ impl UiModel {
             settings_role_cursor: 0,
             code_index: None,
             code_index_loading: false,
+            catalog: crate::skill_hub::CatalogRegistry::default(),
+            catalog_drilled: None,
+            catalog_search: None,
+            catalog_loading: false,
+            skill_builder: None,
+            workflow_install_prompt: None,
             models_assign_role: None,
             active_session_model: None,
             models_assign_session: false,
@@ -1792,7 +1836,14 @@ mod tests {
         let tabs: Vec<&str> = SettingsTab::all().iter().map(|t| t.label()).collect();
         assert_eq!(
             tabs,
-            vec!["1:CORE", "2:CTX", "3:SHORTCUTS", "4:MODELS", "5:MAP"]
+            vec![
+                "1:CORE",
+                "2:CTX",
+                "3:SHORTCUTS",
+                "4:MODELS",
+                "5:MAP",
+                "6:CATALOG"
+            ]
         );
     }
 

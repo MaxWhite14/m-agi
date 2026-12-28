@@ -1,4 +1,4 @@
-//! Screens 3 & 6: `3:SETTINGS` (current project `1:CORE`, `2:CTX`, `3:SHORTCUTS` + key recorder, `4:MODELS`)
+//! Screens 3 & 6: `3:SETTINGS` (current project `1:CORE`, `2:CTX`, `3:SHORTCUTS` + key recorder, `4:MODELS`, `5:MAP`, `6:CATALOG`)
 //! and `6:EXP.HARNESS` (external harness exporter `1:CORE`, `2:TARGET`, `3:SHOW`, path picker, MAGI modal).
 
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -10,11 +10,12 @@ use ratatui::Frame;
 use crate::code_index::{ProjectKind, ProposalSeverity};
 use crate::i18n::{active_lang, tr, UiLang};
 use crate::loadout_bridge::{BridgeState, ContextDef, SkillEntry};
+use crate::skill_hub::CatalogCategory;
 
 use super::shortcuts::{ChatAction, ShortcutMap, ShortcutRecorder};
 use super::state::{
     ApplyModalState, CoreFolder, CtxValueModal, ExpHarnessTab, NavFocus, PathPickerState,
-    SettingsTab, UiModel,
+    SettingsTab, SkillBuilderModal, SkillBuilderStage, UiModel,
 };
 use super::theme::{self, AMBER, CRIMSON, CYAN, GOLD, NEON_GREEN, PURPLE, STEEL};
 
@@ -168,7 +169,7 @@ fn build_subtab_spans<T: Copy + Eq>(
     tabs
 }
 
-/// Draws `F3 3:SETTINGS` for the current project (`1:CORE`, `2:CTX`, `3:SHORTCUTS` + recorder, `4:MODELS`, `5:MAP`).
+/// Draws `F3 3:SETTINGS` for the current project (`1:CORE`, `2:CTX`, `3:SHORTCUTS` + recorder, `4:MODELS`, `5:MAP`, `6:CATALOG`).
 pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
     let pal = theme::palette();
     let rows = Layout::vertical([Constraint::Length(1), Constraint::Min(5)]).split(area);
@@ -265,6 +266,32 @@ pub fn draw_settings(frame: &mut Frame, area: Rect, model: &UiModel) {
                     left_title,
                     " STRUCTURE AUDIT & REPO MAP ",
                     build_settings_map_pane(model),
+                )
+            }
+            SettingsTab::Catalog => {
+                let left_title = if model.catalog_loading {
+                    tr(
+                        " 6:CATALOG // REFRESHING REGISTRY... ",
+                        " 6:CATALOG // ОБНОВЛЕНИЕ КАТАЛОГА... ",
+                    )
+                    .into()
+                } else if let Some(cat) = model.catalog_drilled {
+                    if let Some(ref q) = model.catalog_search {
+                        format!(" 6:CATALOG // {} (/{q}) ", cat.label())
+                    } else {
+                        format!(" 6:CATALOG // {} (★ STARS) ", cat.label())
+                    }
+                } else {
+                    tr(
+                        " 6:CATALOG // SKILLS · MCP · ACP ",
+                        " 6:CATALOG // SKILLS · MCP · ACP ",
+                    )
+                    .into()
+                };
+                (
+                    left_title,
+                    " CATALOG INSPECTOR ",
+                    build_settings_catalog_pane(model),
                 )
             }
         };
@@ -447,8 +474,8 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                 out.push(Line::raw(""));
                 out.push(ln(
                     tr(
-                        "[Space] Toggle group  [Enter/→] Skills  [1-3/Tab] Tabs",
-                        "[Space] Вкл/выкл группу  [Enter/→] Скиллы  [1-3/Tab] Вкладки",
+                        "[Space] Toggle group  [Enter/→] Skills  [n] New Skill  [1-6/Tab] Tabs",
+                        "[Space] Вкл/выкл группу  [Enter/→] Скиллы  [n] Новый скилл  [1-6/Tab] Вкладки",
                     ),
                     GOLD,
                 ));
@@ -479,8 +506,8 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                 out.push(Line::raw(""));
                 out.push(ln(
                     tr(
-                        "[Space] Toggle entire pack  [Enter/→] Select skills",
-                        "[Space] Вкл/выкл весь пак  [Enter/→] Выбрать скиллы",
+                        "[Space] Toggle entire pack  [Enter/→] Select skills  [n] New Skill",
+                        "[Space] Вкл/выкл весь пак  [Enter/→] Выбрать скиллы  [n] Новый скилл",
                     ),
                     GOLD,
                 ));
@@ -505,8 +532,8 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                 out.push(Line::raw(""));
                 out.push(ln(
                     tr(
-                        "[Enter/→] Open and toggle rules",
-                        "[Enter/→] Открыть и переключить правила",
+                        "[Enter/→] Open and toggle rules  [n] New Skill",
+                        "[Enter/→] Открыть и переключить правила  [n] Новый скилл",
                     ),
                     GOLD,
                 ));
@@ -550,8 +577,8 @@ fn build_core_pane_for(bs: &BridgeState, cur: usize, drilled: Option<CoreFolder>
                 out.push(Line::raw(""));
                 out.push(ln(
                     tr(
-                        "[Enter/→] Open preset builds list",
-                        "[Enter/→] Открыть список сборок",
+                        "[Enter/→] Open preset builds list  [n] New Skill",
+                        "[Enter/→] Открыть список сборок  [n] Новый скилл",
                     ),
                     GOLD,
                 ));
@@ -595,8 +622,8 @@ fn skill_pane(bs: &BridgeState, skills: &[SkillEntry], cur: usize) -> ForgePane 
             );
             out.push(ln(
                 tr(
-                    "[Space/Enter] Toggle skill  [←/Esc] Back to 1:CORE",
-                    "[Space/Enter] Вкл/выкл скилл  [←/Esc] Назад в 1:CORE",
+                    "[Space/Enter] Toggle skill  [n] New Skill  [←/Esc] Back to 1:CORE",
+                    "[Space/Enter] Вкл/выкл скилл  [n] Новый скилл  [←/Esc] Назад в 1:CORE",
                 ),
                 NEON_GREEN,
             ));
@@ -1859,6 +1886,399 @@ fn draw_ctx_value_modal(frame: &mut Frame, area: Rect, modal: &CtxValueModal) {
                 format!(" CTX // {} ", modal.label),
                 pal.amber,
             ))
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
+}
+
+fn truncate_catalog_row(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        text.to_string()
+    } else {
+        let head: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+        format!("{head}…")
+    }
+}
+
+fn build_settings_catalog_pane(model: &UiModel) -> ForgePane {
+    let Some(cat) = model.catalog_drilled else {
+        let cats = CatalogCategory::all();
+        let rows = cats
+            .iter()
+            .map(|&c| {
+                let count = model.catalog.count(c);
+                (
+                    format!("[DIR] {} ({count})", c.label()),
+                    if count > 0 { CYAN } else { STEEL },
+                )
+            })
+            .collect();
+
+        let updated = if model.catalog.updated_at.trim().is_empty() {
+            tr("bundled", "встроенный")
+        } else {
+            model.catalog.updated_at.as_str()
+        };
+        let sel_cat = cats[model.settings_cursor.min(cats.len() - 1)];
+        let desc = match sel_cat {
+            CatalogCategory::Skills => tr(
+                "Curated agent skills ranked by stars. Install to ~/.config/m-agi/skills/ with automatic vet_skill.py check.",
+                "Подборка скиллов агента по звёздам. Установка в ~/.config/m-agi/skills/ с автопроверкой vet_skill.py.",
+            ),
+            CatalogCategory::Mcp => tr(
+                "Model Context Protocol (MCP) servers ranked by stars. Inspect and copy ready-to-paste mcpServers JSON snippets.",
+                "Серверы Model Context Protocol (MCP) по звёздам. Просмотр и копирование готового JSON mcpServers.",
+            ),
+            CatalogCategory::Acp => tr(
+                "ACP stdio CLI agents ranked by stars. Register directly as providers in 4:MODELS.",
+                "CLI-агенты ACP stdio по звёздам. Прямое добавление в провайдеры 4:MODELS.",
+            ),
+        };
+        let mut detail = vec![
+            bld(format!("{} // CATALOG", sel_cat.label()), AMBER),
+            ln(
+                format!(
+                    "{}: {updated}  |  {}: {}",
+                    tr("Updated", "Обновлён"),
+                    tr("Entries", "Записей"),
+                    model.catalog.count(sel_cat)
+                ),
+                CYAN,
+            ),
+            Line::raw(""),
+            Line::raw(desc),
+            Line::raw(""),
+        ];
+        if model.catalog_loading {
+            detail.push(ln(
+                tr(
+                    "Refreshing catalog registry from GitHub...",
+                    "Обновление реестра каталога с GitHub...",
+                ),
+                GOLD,
+            ));
+            detail.push(Line::raw(""));
+        }
+        detail.push(ln(
+            tr(
+                "[Enter] Open · [r] Refresh daily registry",
+                "[Enter] Открыть · [r] Обновить ежедневный реестр",
+            ),
+            GOLD,
+        ));
+        return (rows, detail);
+    };
+
+    let q = model.catalog_search.as_deref().unwrap_or("");
+    let items = model.catalog.items_for(cat, q);
+    if items.is_empty() {
+        let rows = vec![(
+            tr("No matching entries", "Нет подходящих записей").to_string(),
+            STEEL,
+        )];
+        let detail = vec![
+            bld(
+                format!("{} // {}", cat.label(), tr("EMPTY", "ПУСТО")),
+                AMBER,
+            ),
+            Line::raw(tr(
+                "No entries match the current filter.",
+                "Нет записей, подходящих под текущий фильтр.",
+            )),
+            Line::raw(""),
+            ln(
+                tr(
+                    "[/] Search  [r] Refresh  [←/Esc] Back",
+                    "[/] Поиск  [r] Обновить  [←/Esc] Назад",
+                ),
+                GOLD,
+            ),
+        ];
+        return (rows, detail);
+    }
+
+    let rows = items
+        .iter()
+        .map(|it| {
+            let line = format!(
+                "★ {:>5}  {} — {}",
+                crate::skill_hub::format_stars(it.stars),
+                it.name,
+                it.summary
+            );
+            (truncate_catalog_row(&line, 56), CYAN)
+        })
+        .collect();
+
+    let detail = items
+        .get(model.settings_cursor.min(items.len() - 1))
+        .map(|it| {
+            let stars_badge = crate::skill_hub::format_stars(it.stars);
+            let mut out = vec![Line::from(vec![
+                Span::styled(it.name.clone(), theme::bold(theme::remap_color(AMBER))),
+                Span::styled(
+                    format!("  ★ {stars_badge}"),
+                    theme::bold(theme::remap_color(GOLD)),
+                ),
+            ])];
+            if cat == CatalogCategory::Skills && !it.group.trim().is_empty() {
+                out.push(ln(
+                    format!(
+                        "{}: {} / {}",
+                        tr("Category", "Категория"),
+                        cat.label(),
+                        it.group
+                    ),
+                    CYAN,
+                ));
+            } else {
+                out.push(ln(
+                    format!("{}: {}", tr("Category", "Категория"), cat.label()),
+                    CYAN,
+                ));
+            }
+            out.push(Line::raw(it.summary.clone()));
+            out.push(ln(format!("URL: {}", it.url), STEEL));
+            let tags_str = if it.tags.is_empty() {
+                "—".to_string()
+            } else {
+                it.tags.join(", ")
+            };
+            out.push(ln(format!("Tags: {tags_str}"), STEEL));
+            if !it.install_hint.trim().is_empty() {
+                out.push(ln(
+                    format!("{}: {}", tr("Hint", "Подсказка"), it.install_hint),
+                    GOLD,
+                ));
+            }
+            if cat == CatalogCategory::Mcp {
+                out.push(Line::raw(""));
+                out.push(bld("MCP JSON:", AMBER));
+                for json_line in crate::skill_hub::format_mcp_snippet(it).lines() {
+                    out.push(ln(json_line.to_string(), NEON_GREEN));
+                }
+            } else if cat == CatalogCategory::Acp && !it.binary.trim().is_empty() {
+                let args_str = if it.args.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", it.args.join(" "))
+                };
+                out.push(ln(format!("CLI: {}{args_str}", it.binary), NEON_GREEN));
+            }
+            out.push(Line::raw(""));
+            let action_hint = match cat {
+                CatalogCategory::Skills => tr(
+                    "[Enter] Install + Vet -> ~/.config/m-agi/skills/  [/] Search  [r] Refresh  [←/Esc] Back",
+                    "[Enter] Установить + Vet -> ~/.config/m-agi/skills/  [/] Поиск  [r] Обновить  [←/Esc] Назад",
+                ),
+                CatalogCategory::Mcp => tr(
+                    "[Enter] Copy JSON Snippet  [/] Search  [r] Refresh  [←/Esc] Back",
+                    "[Enter] Копировать JSON  [/] Поиск  [r] Обновить  [←/Esc] Назад",
+                ),
+                CatalogCategory::Acp => tr(
+                    "[Enter] Add ACP to 4:MODELS  [/] Search  [r] Refresh  [←/Esc] Back",
+                    "[Enter] Добавить ACP в 4:MODELS  [/] Поиск  [r] Обновить  [←/Esc] Назад",
+                ),
+            };
+            out.push(ln(action_hint, GOLD));
+            out
+        })
+        .unwrap_or_default();
+
+    (rows, detail)
+}
+
+/// Renders the centered interactive Skill Builder modal (`[n]` in `1:CORE` or `/new-skill`).
+pub fn draw_skill_builder_modal(frame: &mut Frame, area: Rect, modal: &SkillBuilderModal) {
+    let pal = theme::palette();
+    let w = area.width.saturating_sub(6).clamp(54, 92).min(area.width);
+    let h = 22u16.min(area.height.saturating_sub(2));
+    if w < 10 || h < 5 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + area.width.saturating_sub(w) / 2,
+        area.y + area.height.saturating_sub(h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+
+    let (title, border, lines) = match &modal.stage {
+        SkillBuilderStage::InputIdea => {
+            let mut out = vec![
+                ln(
+                    tr(
+                        "Describe the custom skill you want to create:",
+                        "Опишите идею своего скилла, который нужно создать:",
+                    ),
+                    CYAN,
+                ),
+                Line::raw(""),
+                Line::styled(format!("> {}│", modal.idea), theme::bold(pal.gold)),
+            ];
+            if let Some(ref err) = modal.error {
+                out.push(Line::raw(""));
+                out.push(ln(format!("!! {err}"), CRIMSON));
+            }
+            out.push(Line::raw(""));
+            out.push(ln(
+                tr(
+                    "[Enter] Generate Plan & SKILL.md · [Esc] Cancel",
+                    "[Enter] Сгенерировать план и SKILL.md · [Esc] Отмена",
+                ),
+                NEON_GREEN,
+            ));
+            (
+                tr(
+                    " NEW SKILL // DESCRIBE IDEA ",
+                    " NEW SKILL // ОПИШИТЕ ИДЕЮ ",
+                ),
+                pal.amber,
+                out,
+            )
+        }
+        SkillBuilderStage::Generating => {
+            let mut out = vec![
+                ln(
+                    format!("{}: {}", tr("Idea", "Идея"), modal.idea),
+                    CYAN,
+                ),
+                Line::raw(""),
+                ln(
+                    tr(
+                        "Generating skill plan, folder assignment and SKILL.md (with vet_skill.py check)...",
+                        "Генерация плана скилла, выбор папки и SKILL.md (с проверкой vet_skill.py)...",
+                    ),
+                    GOLD,
+                ),
+            ];
+            if let Some(ref err) = modal.error {
+                out.push(Line::raw(""));
+                out.push(ln(format!("!! {err}"), CRIMSON));
+            }
+            out.push(Line::raw(""));
+            out.push(ln(tr("[Esc] Cancel", "[Esc] Отмена"), STEEL));
+            (
+                tr(
+                    " NEW SKILL // GENERATING... ",
+                    " NEW SKILL // ГЕНЕРАЦИЯ... ",
+                ),
+                pal.purple,
+                out,
+            )
+        }
+        SkillBuilderStage::Review {
+            draft,
+            groups,
+            group_cursor,
+            editing_group,
+            custom_group_input,
+            error,
+        } => {
+            let vet_span = if draft.vet_ok {
+                Span::styled("VET: PASS", theme::bold(pal.neon_green))
+            } else {
+                Span::styled(
+                    format!("VET: BLOCKED ({})", draft.vet_note),
+                    theme::bold(pal.crimson),
+                )
+            };
+            let mut out = vec![Line::from(vec![
+                Span::styled(format!("Skill: {}  ", draft.name), theme::bold(pal.amber)),
+                vet_span,
+            ])];
+
+            if *editing_group {
+                out.push(Line::from(vec![
+                    Span::styled(
+                        format!(
+                            "{}: > {}│",
+                            tr("New Folder", "Новая папка"),
+                            custom_group_input
+                        ),
+                        theme::bold(pal.gold),
+                    ),
+                    Span::styled(
+                        format!(
+                            "  {}",
+                            tr(
+                                "[Enter] Confirm Folder · [Esc] Back",
+                                "[Enter] Подтвердить папку · [Esc] Назад"
+                            )
+                        ),
+                        theme::fg(pal.cyan),
+                    ),
+                ]));
+            } else {
+                let is_existing = groups.iter().any(|g| g.eq_ignore_ascii_case(&draft.group));
+                let folder_badge = if !is_existing {
+                    Span::styled(
+                        format!(" ({})", tr("new folder", "новая папка")),
+                        theme::fg(pal.cyan),
+                    )
+                } else {
+                    let pos = group_cursor.saturating_add(1).min(groups.len().max(1));
+                    Span::styled(
+                        format!(" ({pos}/{})", groups.len().max(1)),
+                        theme::fg(pal.steel),
+                    )
+                };
+                out.push(Line::from(vec![
+                    Span::styled(
+                        format!("{}: < {} >", tr("Folder", "Папка"), draft.group),
+                        theme::bold(pal.amber),
+                    ),
+                    folder_badge,
+                ]));
+            }
+
+            out.push(ln(
+                format!("{}: {}", tr("Description", "Описание"), draft.description),
+                CYAN,
+            ));
+            out.push(bld(tr("Plan:", "План:"), AMBER));
+            for (i, step) in draft.plan.iter().take(4).enumerate() {
+                out.push(ln(format!("  {}. {step}", i + 1), STEEL));
+            }
+            out.push(bld(tr("Preview:", "Предпросмотр:"), AMBER));
+            for preview_line in draft
+                .body
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .take(4)
+            {
+                out.push(ln(format!("  {preview_line}"), STEEL));
+            }
+            if let Some(err) = error.as_ref().or(modal.error.as_ref()) {
+                out.push(ln(format!("!! {err}"), CRIMSON));
+            }
+            out.push(ln(
+                tr(
+                    "[Enter / y] Create Skill · [←/→] Folder · [g] New Folder · [Esc / n] Cancel",
+                    "[Enter / y] Создать скилл · [←/→] Папка · [g] Новая папка · [Esc / n] Отмена",
+                ),
+                GOLD,
+            ));
+            (
+                tr(
+                    " NEW SKILL // REVIEW & CONFIRM ",
+                    " NEW SKILL // ПРОВЕРКА И СОХРАНЕНИЕ ",
+                ),
+                if draft.vet_ok {
+                    pal.neon_green
+                } else {
+                    pal.crimson
+                },
+                out,
+            )
+        }
+    };
+
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(theme::thick_block(title, border))
             .wrap(Wrap { trim: false }),
         popup,
     );

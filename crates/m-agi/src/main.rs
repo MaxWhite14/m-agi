@@ -443,6 +443,16 @@ fn print_update_outcome(outcome: &m_agi::updater::UpdateOutcome) -> u8 {
     }
 }
 
+fn should_prompt_workflow_install(target: &std::path::Path, kit_root: &std::path::Path) -> bool {
+    if let (Ok(t_canon), Ok(k_canon)) = (target.canonicalize(), kit_root.canonicalize()) {
+        if t_canon == k_canon {
+            return false;
+        }
+    }
+    !target.join(".agent-workflow/kit.json").is_file()
+        && !target.join(".agent-workflow/WORKFLOW.md").is_file()
+}
+
 async fn run_cli() -> Result<u8, String> {
     let args = parse_args()?;
     if args.help {
@@ -564,7 +574,7 @@ async fn run_cli() -> Result<u8, String> {
     }
 
     let kit_root = kit_root_from_exe_or_env();
-    let bridge = LoadoutBridge::new(kit_root, args.target.clone());
+    let bridge = LoadoutBridge::new(kit_root.clone(), args.target.clone());
     let bridge_state = bridge.fetch_state(args.adapter.as_deref(), args.preset.as_deref())?;
 
     if args.list_presets {
@@ -700,6 +710,7 @@ async fn run_cli() -> Result<u8, String> {
     }
 
     let mut ui_model = UiModel::new(screen, cfg, providers, bridge_state);
+    ui_model.catalog = m_agi::skill_hub::load_catalog_cached(&kit_root);
     if args.subcommand.as_deref() == Some("models") {
         ui_model.settings_tab = m_agi::tui::state::SettingsTab::Models;
     } else if args.subcommand.as_deref() == Some("map") {
@@ -763,6 +774,9 @@ async fn run_cli() -> Result<u8, String> {
                 Err(e) => return Err(e),
             }
         }
+    }
+    if screen == ActiveScreen::Chat && should_prompt_workflow_install(&args.target, &kit_root) {
+        ui_model.workflow_install_prompt = Some(true);
     }
     run_tui(ui_model, bridge, memory, ctx_engine).await?;
     Ok(0)

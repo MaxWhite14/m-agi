@@ -2,6 +2,7 @@
 """Headless loadout engine for target-project workflow configuration and TUI."""
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -166,7 +167,7 @@ def _parse_scalar(raw):
     return val.split(" #", 1)[0].strip()
 
 
-def parse_skill_file(path, branch):
+def parse_skill_file(path, branch, category=None):
     """Parse one SKILL.md into structured catalog metadata with token estimates."""
     path = Path(path)
     text = path.read_text(encoding="utf-8")
@@ -197,7 +198,8 @@ def parse_skill_file(path, branch):
                 if len(steps) >= 5:
                     break
 
-    category = CORE_CATEGORIES.get(name, "CORE") if branch == "core" else branch.upper()
+    if category is None:
+        category = CORE_CATEGORIES.get(name, "CORE") if branch == "core" else branch.upper()
     return {
         "name": name,
         "branch": branch,
@@ -209,6 +211,41 @@ def parse_skill_file(path, branch):
         "body_tokens": estimate_tokens(text),
         "path": str(path),
     }
+
+
+def user_skills_dir():
+    """Return the root directory containing personal user skills."""
+    override = os.environ.get("M_AGI_USER_SKILLS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".config" / "m-agi" / "skills"
+
+
+def _sanitize_user_group(raw_group):
+    """Sanitize a user skill folder name into an uppercase group identifier."""
+    cleaned = re.sub(r"[^A-Z0-9_-]", "", raw_group.upper())
+    return cleaned or "CUSTOM"
+
+
+def load_user_skills(root=None):
+    """Load personal skills from <root>/<GROUP>/<slug>/SKILL.md or <root>/<slug>/SKILL.md."""
+    root = Path(root) if root is not None else user_skills_dir()
+    if not root.is_dir():
+        return []
+    skills = []
+    for child in sorted(root.iterdir()):
+        if not child.is_dir():
+            continue
+        direct_skill = child / "SKILL.md"
+        if direct_skill.is_file():
+            skills.append(parse_skill_file(direct_skill, "user", category="CUSTOM"))
+            continue
+        group = _sanitize_user_group(child.name)
+        for sub in sorted(child.iterdir()):
+            skill_md = sub / "SKILL.md"
+            if sub.is_dir() and skill_md.is_file():
+                skills.append(parse_skill_file(skill_md, "user", category=group))
+    return skills
 
 
 def _pack_synergies(pack_name, profiles):
@@ -276,25 +313,51 @@ def load_catalog(kit=KIT):
             "profiles": profiles,
             "synergies": _pack_synergies(pack_name, profiles),
         }
+
+    for usk in load_user_skills():
+        if usk["name"] not in all_skills:
+            core.append(usk)
+            all_skills[usk["name"]] = usk
+
     return {"core": core, "packs": packs, "all_skills": all_skills}
 
 
 def core_groups_for_catalog(catalog):
-    """Return ordered CORE_GROUPS populated from catalog, appending OTHER for unmapped skills."""
+    """Return ordered CORE_GROUPS populated from catalog, appending custom user folders and OTHER."""
     core_skills = catalog.get("core", [])
     by_name = {sk["name"]: sk for sk in core_skills}
     assigned = set()
     groups = []
     for grp in CORE_GROUPS:
         skills = [by_name[name] for name in grp["skills"] if name in by_name]
+        skill_names = {sk["name"] for sk in skills}
+        for sk in core_skills:
+            if sk.get("branch") == "user" and sk.get("category") == grp["id"] and sk["name"] not in skill_names:
+                skills.append(sk)
+                skill_names.add(sk["name"])
         if skills:
-            assigned.update(sk["name"] for sk in skills)
+            assigned.update(skill_names)
             groups.append({
                 "id": grp["id"],
                 "title": grp["title"],
                 "description": grp["description"],
                 "skills": skills,
             })
+
+    custom_user_groups = {}
+    for sk in core_skills:
+        if sk["name"] not in assigned and sk.get("branch") == "user":
+            cat = sk.get("category") or "CUSTOM"
+            custom_user_groups.setdefault(cat, []).append(sk)
+            assigned.add(sk["name"])
+    for cat in sorted(custom_user_groups):
+        groups.append({
+            "id": cat,
+            "title": f"{cat} (Custom)",
+            "description": "Personal skills from ~/.config/m-agi/skills/",
+            "skills": custom_user_groups[cat],
+        })
+
     unmapped = [sk for sk in core_skills if sk["name"] not in assigned]
     if unmapped:
         groups.append({
@@ -628,6 +691,14 @@ def plan_files(target, loadout, kit=KIT, working_context_text=None):
             raise ValueError(f"invalid custom skill '{skill.get('name', '')}': {'; '.join(errs)}")
         reserved.add(skill["name"])
         custom_pairs.append((skill["name"], render_custom_skill_md(skill)))
+
+    disabled_set = set(normalized["disabled_skills"])
+    custom_names = {name for name, _ in custom_pairs}
+    for sk in catalog["core"]:
+        if sk.get("branch") == "user" and sk["name"] not in disabled_set and sk["name"] not in custom_names:
+            raw_md = Path(sk["path"]).read_text(encoding="utf-8")
+            custom_pairs.append((sk["name"], raw_md))
+            custom_names.add(sk["name"])
 
     wc_text = read_working_context(target) if working_context_text is None else working_context_text
     wc_lines = len(wc_text.splitlines()) if wc_text else 0
