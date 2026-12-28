@@ -148,6 +148,12 @@ impl Drop for TerminalGuard {
     }
 }
 
+/// Deferred user prompt stream waiting for background LLM compaction to finish.
+pub struct PendingSendAfterCompact {
+    pub profile: crate::config::ProviderProfile,
+    pub prior_plan: Vec<PlanStep>,
+}
+
 /// Background async events drained by the 60 FPS TUI loop (`turn_seq` isolates per-turn streams).
 pub enum RuntimeBgEvent {
     ChatStream(u64, StreamEvent),
@@ -166,6 +172,12 @@ pub enum RuntimeBgEvent {
     Shell {
         session_uid: u64,
         event: shell_exec::ShellBgEvent,
+    },
+    CompactionFinished {
+        session_uid: u64,
+        evict_up_to_id: u64,
+        summary: Result<String, String>,
+        then_send: Option<PendingSendAfterCompact>,
     },
     Council(CouncilEvent),
     Evolve(EvolveEvent),
@@ -227,6 +239,8 @@ pub struct TurnAccum {
     pub pending_tools_in_flight: usize,
     pub stream_done_waiting_tools: bool,
     pub auto_tool_rounds: u8,
+    pub native_session_id: Option<String>,
+    pub active_provider_key: Option<String>,
 }
 
 /// Runtime state preserved for an inactive chat session while another session is active.
@@ -463,7 +477,7 @@ fn tool_kind_for_name(name: &str) -> ActivityKind {
     match name {
         "read_file" => ActivityKind::Read,
         "write_file" | "edit_file" => ActivityKind::Write,
-        "search_text" => ActivityKind::Search,
+        "search_text" | "recall_memory" => ActivityKind::Search,
         "run_shell" => ActivityKind::Exec,
         "spawn_worker" => ActivityKind::Subagent,
         _ => ActivityKind::Tool,
@@ -729,6 +743,76 @@ fn insert_finished_thinking(
     }
 }
 
+fn sync_native_session_after_turn(
+    ctx: &mut ContextEngine,
+    prov_key: Option<&str>,
+    native_sid: Option<&str>,
+) {
+    if let (Some(key), Some(sid)) = (prov_key, native_sid) {
+        ctx.native_cli_session = Some((key.to_string(), sid.to_string()));
+        ctx.mark_native_synced_now();
+    } else if ctx
+        .native_cli_session
+        .as_ref()
+        .is_some_and(|(k, _)| Some(k.as_str()) == prov_key)
+    {
+        ctx.mark_native_synced_now();
+    }
+}
+
+fn apply_compaction_outcome(
+    ctx: &mut ContextEngine,
+    evict_up_to_id: u64,
+    summary: Result<String, String>,
+) -> (usize, &'static str) {
+    match summary {
+        Ok(text) => (
+            ctx.apply_llm_compaction(evict_up_to_id, &text),
+            crate::i18n::tr("LLM summary", "LLM-резюме"),
+        ),
+        Err(_) => (
+            ctx.compact_if_over_budget(4096),
+            crate::i18n::tr("heuristic fallback", "эвристический фолбэк"),
+        ),
+    }
+}
+
+fn execute_recall_memory_tool(memory: &MemoryStore, args_json: &str) -> Result<String, String> {
+    let val: serde_json::Value = serde_json::from_str(args_json)
+        .map_err(|e| format!("recall_memory invalid JSON args: {e}"))?;
+    if let Some(id) = val.get("recall_id").and_then(|v| v.as_i64()) {
+        return match memory.recall_get(id)? {
+            Some(text) => match text.char_indices().nth(8000) {
+                Some((idx, _)) => Ok(format!("{}\n...[truncated]", &text[..idx])),
+                None => Ok(text),
+            },
+            None => Ok(format!("recall_id {id} not found")),
+        };
+    }
+    let query = val
+        .get("query")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(q) = query {
+        let limit = val
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .map_or(5, |n| usize::try_from(n).unwrap_or(12))
+            .clamp(1, 12);
+        let hits = memory.recall_search(q, limit)?;
+        if hits.is_empty() {
+            return Ok("no matching observations".to_string());
+        }
+        let lines: Vec<String> = hits
+            .into_iter()
+            .map(|h| format!("[#{} | {}] {}", h.id, h.source_label, h.snippet))
+            .collect();
+        return Ok(lines.join("\n"));
+    }
+    Err("recall_memory requires `recall_id` or `query`".into())
+}
+
 fn finish_stream(
     model: &mut UiModel,
     memory: &MemoryStore,
@@ -758,7 +842,14 @@ fn finish_stream(
     );
     let finished_text = a.text.clone();
     let finished_uid = model.active_session_uid;
+    let native_sid = a.native_session_id.clone();
+    let prov_key = a.active_provider_key.clone().or_else(|| {
+        model
+            .effective_chat_provider()
+            .map(|p| ContextEngine::provider_session_key(&p))
+    });
     record_finished_turn(ctx, a);
+    sync_native_session_after_turn(ctx, prov_key.as_deref(), native_sid.as_deref());
     clear_live_turn_progress(model);
     model.streaming = false;
     model.status_msg = "RESPONSE COMPLETE".into();
@@ -974,6 +1065,11 @@ fn handle_active_chat_stream(
             model.live_thinking_tokens = model.live_thinking_tokens.max(n);
         }
         StreamEvent::Signature(s) => rt.accum.sig = Some(s),
+        StreamEvent::NativeSessionId(sid) => {
+            if !sid.trim().is_empty() {
+                rt.accum.native_session_id = Some(sid);
+            }
+        }
         StreamEvent::PlanSteps(steps) => {
             model.live_plan_steps = steps;
             model.plan_from_provider = true;
@@ -1052,6 +1148,11 @@ fn handle_active_chat_stream(
             if tname == "list_sessions" {
                 let summary = controller::format_open_sessions_summary(model, ctx);
                 send_tool_finished_event(&bg, suid, tseq, canon, tname, Ok(summary));
+                return;
+            }
+            if tname == "recall_memory" {
+                let res = execute_recall_memory_tool(memory, &args);
+                send_tool_finished_event(&bg, suid, tseq, canon, tname, res);
                 return;
             }
             if tname == "ask_session" {
@@ -1257,6 +1358,11 @@ fn handle_parked_chat_stream(
             prt.accum.thinking_tokens = prt.accum.thinking_tokens.max(n);
         }
         StreamEvent::Signature(s) => prt.accum.sig = Some(s),
+        StreamEvent::NativeSessionId(sid) => {
+            if !sid.trim().is_empty() {
+                prt.accum.native_session_id = Some(sid);
+            }
+        }
         StreamEvent::PlanSteps(steps) => {
             slot.live_plan_steps = steps;
             slot.plan_from_provider = true;
@@ -1311,7 +1417,14 @@ fn handle_parked_chat_stream(
                 a.thinking_tokens,
             );
             let prt_text_asks_question = a.text.trim().ends_with('?');
+            let (native_sid, prov_key) =
+                (a.native_session_id.clone(), a.active_provider_key.clone());
             record_finished_turn(&mut prt.ctx, a);
+            sync_native_session_after_turn(
+                &mut prt.ctx,
+                prov_key.as_deref(),
+                native_sid.as_deref(),
+            );
             clear_slot_live_progress(slot);
             slot.streaming = false;
             slot.attention = if prt_text_asks_question {
@@ -1661,6 +1774,62 @@ pub fn handle_bg_event(
             };
             model.status_msg = msg.clone();
             model.chat_log.push(("SYSTEM".into(), msg, color));
+        }
+        RuntimeBgEvent::CompactionFinished {
+            session_uid,
+            evict_up_to_id,
+            summary,
+            then_send,
+        } => {
+            if session_uid == model.active_session_uid {
+                let (evicted, note) = apply_compaction_outcome(ctx, evict_up_to_id, summary);
+                model.compacted_count += evicted;
+                model.context_tokens = ctx.knowledge.prefix_tokens
+                    + ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
+                model.chat_log.push((
+                    "CTX".into(),
+                    format!(
+                        "Compacted ({note}): T3={evicted}, tokens={}",
+                        model.context_tokens
+                    ),
+                    self::theme::CYAN,
+                ));
+                controller::persist_active_session(model, ctx, memory);
+                if let Some(pending) = then_send {
+                    controller::launch_prepared_chat_stream(
+                        model,
+                        memory,
+                        ctx,
+                        rt,
+                        pending.profile,
+                        pending.prior_plan,
+                    );
+                } else {
+                    rt.chat_abort = None;
+                    model.streaming = false;
+                    clear_live_turn_progress(model);
+                    model.status_msg =
+                        format!("COMPACTED ({evicted} turns · {} tok)", model.context_tokens);
+                }
+            } else if let (Some(slot), Some(prt)) = (
+                model.sessions.iter_mut().find(|s| s.uid == session_uid),
+                model.parked_runtimes.get_mut(&session_uid),
+            ) {
+                let (evicted, note) =
+                    apply_compaction_outcome(&mut prt.ctx, evict_up_to_id, summary);
+                slot.compacted_count += evicted;
+                slot.context_tokens = prt.ctx.knowledge.prefix_tokens
+                    + prt.ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
+                slot.chat_log.push((
+                    "CTX".into(),
+                    format!(
+                        "Compacted ({note}): T3={evicted}, tokens={}",
+                        slot.context_tokens
+                    ),
+                    self::theme::CYAN,
+                ));
+                slot.streaming = false;
+            }
         }
     }
 }

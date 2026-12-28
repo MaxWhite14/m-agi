@@ -56,6 +56,90 @@ fn push_thinking_tokens(ev: &mut Vec<StreamEvent>, usage: &Value) {
     }
 }
 
+/// Native CLI session continuation payload (reuses server-side CLI cache with delta turns only).
+#[derive(Debug, Clone, Copy)]
+pub struct NativeCliResume<'a> {
+    pub session_id: &'a str,
+    pub delta_turns: &'a [IrTurn],
+}
+
+/// Returns true when the CLI protocol supports resuming a native server-side session with delta turns.
+pub fn supports_native_cli_resume(proto: CliProtocol) -> bool {
+    matches!(
+        proto,
+        CliProtocol::AgyStreamJson | CliProtocol::ClaudeStreamJson | CliProtocol::CodexJson
+    )
+}
+
+fn substitute_prompt_args(base_args: &[String], prompt: &str) -> (Vec<String>, bool) {
+    let uses_prompt_arg = base_args.iter().any(|a| a.contains("{prompt}"));
+    let args = if uses_prompt_arg {
+        base_args
+            .iter()
+            .map(|a| a.replace("{prompt}", prompt))
+            .collect()
+    } else {
+        base_args.to_vec()
+    };
+    (args, uses_prompt_arg)
+}
+
+/// Builds CLI arguments for resuming an existing native session, returning `(args, uses_prompt_arg)`.
+pub fn build_native_resume_args(
+    proto: CliProtocol,
+    base_args: &[String],
+    native_sid: &str,
+    prompt: &str,
+) -> (Vec<String>, bool) {
+    let (sub_args, uses_prompt_arg) = substitute_prompt_args(base_args, prompt);
+    let args = match proto {
+        CliProtocol::AgyStreamJson => {
+            if base_args
+                .iter()
+                .any(|a| a == "--conversation" || a.starts_with("--conversation=") || a == "-r")
+            {
+                sub_args
+            } else {
+                let mut out = Vec::with_capacity(sub_args.len() + 2);
+                out.push("--conversation".to_string());
+                out.push(native_sid.to_string());
+                out.extend(sub_args);
+                out
+            }
+        }
+        CliProtocol::ClaudeStreamJson => {
+            if base_args
+                .iter()
+                .any(|a| a == "--resume" || a.starts_with("--resume=") || a == "-r")
+            {
+                sub_args
+            } else {
+                let mut out = Vec::with_capacity(sub_args.len() + 2);
+                out.push("--resume".to_string());
+                out.push(native_sid.to_string());
+                out.extend(sub_args);
+                out
+            }
+        }
+        CliProtocol::CodexJson => {
+            if base_args.first().map(String::as_str) == Some("exec")
+                && base_args.get(1).map(String::as_str) != Some("resume")
+            {
+                let mut out = Vec::with_capacity(sub_args.len() + 2);
+                out.push("exec".to_string());
+                out.push("resume".to_string());
+                out.push(native_sid.to_string());
+                out.extend(sub_args.into_iter().skip(1));
+                out
+            } else {
+                sub_args
+            }
+        }
+        CliProtocol::ZcodeStreamJson | CliProtocol::AcpStdio | CliProtocol::PlainCli => sub_args,
+    };
+    (args, uses_prompt_arg)
+}
+
 /// Formats a compact prompt for external CLI agents that already load workspace instructions.
 pub fn format_cli_prompt(
     system_prefix: &str,
@@ -255,6 +339,12 @@ pub fn parse_agy_stream_line(line: &str, saw_text_delta: &mut bool) -> Vec<Strea
         return Vec::new();
     };
     let mut ev = Vec::new();
+    if let Some(id) = first_non_empty(&val, &["conversation_id", "session_id"])
+        .or_else(|| first_non_empty(&val["result"], &["conversation_id", "session_id"]))
+        .or_else(|| first_non_empty(&val["step_update"], &["conversation_id", "session_id"]))
+    {
+        ev.push(StreamEvent::NativeSessionId(id.to_string()));
+    }
     match val["event"].as_str().unwrap_or("") {
         "step_update" => {
             let su = &val["step_update"];
@@ -414,6 +504,9 @@ pub fn parse_claude_stream_line(line: &str) -> Vec<StreamEvent> {
         return Vec::new();
     };
     let mut ev = Vec::new();
+    if let Some(id) = first_non_empty(&val, &["session_id"]) {
+        ev.push(StreamEvent::NativeSessionId(id.to_string()));
+    }
     match val["type"].as_str().unwrap_or("") {
         "assistant" => {
             if val["is_api_error_message"].as_bool() == Some(true) || val["error"].is_string() {
@@ -652,6 +745,9 @@ pub fn parse_codex_json_line(line: &str) -> Vec<StreamEvent> {
         return Vec::new();
     };
     let mut ev = Vec::new();
+    if let Some(id) = first_non_empty(&val, &["thread_id", "session_id"]) {
+        ev.push(StreamEvent::NativeSessionId(id.to_string()));
+    }
     match val["type"].as_str().unwrap_or("") {
         "item.started" | "item.updated" => {
             let item = &val["item"];
@@ -850,22 +946,147 @@ pub async fn stream_cli(
     turns: &[IrTurn],
     tx: mpsc::Sender<StreamEvent>,
 ) -> Result<(), String> {
-    stream_cli_with_idle(
+    stream_cli_with_session(profile, system_prefix, anchored_delta, turns, None, tx).await
+}
+
+/// Spawns a subscription CLI subprocess with optional native session continuation and transparent fallback.
+pub async fn stream_cli_with_session(
+    profile: &ProviderProfile,
+    system_prefix: &str,
+    anchored_delta: Option<&str>,
+    turns: &[IrTurn],
+    native_resume: Option<NativeCliResume<'_>>,
+    tx: mpsc::Sender<StreamEvent>,
+) -> Result<(), String> {
+    stream_cli_with_session_and_idle(
         profile,
         system_prefix,
         anchored_delta,
         turns,
+        native_resume,
         effective_idle_timeout(),
         tx,
     )
     .await
 }
 
+#[cfg(test)]
 async fn stream_cli_with_idle(
     profile: &ProviderProfile,
     system_prefix: &str,
     anchored_delta: Option<&str>,
     turns: &[IrTurn],
+    idle_timeout: Option<Duration>,
+    tx: mpsc::Sender<StreamEvent>,
+) -> Result<(), String> {
+    stream_cli_with_session_and_idle(
+        profile,
+        system_prefix,
+        anchored_delta,
+        turns,
+        None,
+        idle_timeout,
+        tx,
+    )
+    .await
+}
+
+async fn stream_cli_with_session_and_idle(
+    profile: &ProviderProfile,
+    system_prefix: &str,
+    anchored_delta: Option<&str>,
+    turns: &[IrTurn],
+    native_resume: Option<NativeCliResume<'_>>,
+    idle_timeout: Option<Duration>,
+    tx: mpsc::Sender<StreamEvent>,
+) -> Result<(), String> {
+    let proto = profile.cli_protocol.unwrap_or(CliProtocol::PlainCli);
+    if let Some(resume) = native_resume.filter(|r| {
+        !r.session_id.trim().is_empty()
+            && !r.delta_turns.is_empty()
+            && supports_native_cli_resume(proto)
+    }) {
+        let delta_prompt = format_cli_prompt("", None, resume.delta_turns);
+        let (resume_args, uses_prompt_arg) =
+            build_native_resume_args(proto, &profile.cli_args, resume.session_id, &delta_prompt);
+        let (attempt_tx, mut attempt_rx) = mpsc::channel(64);
+        let attempt_fut = run_cli_attempt(
+            profile,
+            &delta_prompt,
+            &resume_args,
+            uses_prompt_arg,
+            proto,
+            idle_timeout,
+            attempt_tx,
+        );
+        let forward_fut = async {
+            let mut saw_any_text = false;
+            let mut suppressed_early_error = false;
+            let mut receiver_closed = false;
+            while let Some(ev) = attempt_rx.recv().await {
+                match &ev {
+                    StreamEvent::TextDelta(_) | StreamEvent::ToolCall(_) => {
+                        saw_any_text = true;
+                    }
+                    StreamEvent::Error(_) if !saw_any_text => {
+                        suppressed_early_error = true;
+                        continue;
+                    }
+                    _ => {}
+                }
+                if suppressed_early_error {
+                    continue;
+                }
+                if tx.send(ev).await.is_err() {
+                    receiver_closed = true;
+                    break;
+                }
+            }
+            (saw_any_text, suppressed_early_error, receiver_closed)
+        };
+        let (attempt_res, (saw_any_text, suppressed_early_error, receiver_closed)) =
+            tokio::join!(attempt_fut, forward_fut);
+        if receiver_closed {
+            return Ok(());
+        }
+        if !saw_any_text && (attempt_res.is_err() || suppressed_early_error) {
+            let full_prompt = format_cli_prompt(system_prefix, anchored_delta, turns);
+            let (full_args, full_uses_prompt_arg) =
+                substitute_prompt_args(&profile.cli_args, &full_prompt);
+            return run_cli_attempt(
+                profile,
+                &full_prompt,
+                &full_args,
+                full_uses_prompt_arg,
+                proto,
+                idle_timeout,
+                tx,
+            )
+            .await;
+        }
+        return attempt_res;
+    }
+
+    let prompt = format_cli_prompt(system_prefix, anchored_delta, turns);
+    let (args, uses_prompt_arg) = substitute_prompt_args(&profile.cli_args, &prompt);
+    run_cli_attempt(
+        profile,
+        &prompt,
+        &args,
+        uses_prompt_arg,
+        proto,
+        idle_timeout,
+        tx,
+    )
+    .await
+}
+
+async fn run_cli_attempt(
+    profile: &ProviderProfile,
+    prompt: &str,
+    args: &[String],
+    uses_prompt_arg: bool,
+    proto: CliProtocol,
     idle_timeout: Option<Duration>,
     tx: mpsc::Sender<StreamEvent>,
 ) -> Result<(), String> {
@@ -879,20 +1100,8 @@ async fn stream_cli_with_idle(
         return Err("refusing recursive m-agi subprocess".into());
     }
     let exe = find_binary_in_path(bin).unwrap_or_else(|| PathBuf::from(bin));
-    let prompt = format_cli_prompt(system_prefix, anchored_delta, turns);
-    let uses_prompt_arg = profile.cli_args.iter().any(|a| a.contains("{prompt}"));
-    let args: Vec<String> = if uses_prompt_arg {
-        profile
-            .cli_args
-            .iter()
-            .map(|a| a.replace("{prompt}", &prompt))
-            .collect()
-    } else {
-        profile.cli_args.clone()
-    };
-    let proto = profile.cli_protocol.unwrap_or(CliProtocol::PlainCli);
     let mut cmd = Command::new(&exe);
-    cmd.args(&args)
+    cmd.args(args)
         .kill_on_drop(true)
         .env("M_AGI_SUBPROCESS", "1")
         .env_remove("CLAUDECODE")
@@ -1505,5 +1714,224 @@ mod tests {
             &mut saw,
         );
         assert_eq!(zero, [StreamEvent::TextDelta("a".into())]);
+    }
+
+    #[test]
+    fn parses_native_session_ids_from_agy_claude_and_codex_streams() {
+        let mut saw = false;
+        let agy_top = parse_agy_stream_line(
+            r#"{"event":"step_update","conversation_id":"agy_conv_1","step_update":{"step_type":"agent_response","text_delta":"hi"}}"#,
+            &mut saw,
+        );
+        assert_eq!(
+            agy_top,
+            [
+                StreamEvent::NativeSessionId("agy_conv_1".into()),
+                StreamEvent::TextDelta("hi".into()),
+            ]
+        );
+
+        let agy_step = parse_agy_stream_line(
+            r#"{"event":"step_update","step_update":{"session_id":"agy_step_2","step_type":"thought","thought_delta":"t"}}"#,
+            &mut saw,
+        );
+        assert_eq!(
+            agy_step,
+            [
+                StreamEvent::NativeSessionId("agy_step_2".into()),
+                StreamEvent::ThinkingDelta("t".into()),
+            ]
+        );
+
+        let agy_res = parse_agy_stream_line(
+            r#"{"event":"result","result":{"conversation_id":"agy_res_3","status":"SUCCESS","response":"hi"}}"#,
+            &mut saw,
+        );
+        assert_eq!(agy_res, [StreamEvent::NativeSessionId("agy_res_3".into())]);
+
+        let claude_init = parse_claude_stream_line(
+            r#"{"type":"system","subtype":"init","session_id":"claude_sess_9"}"#,
+        );
+        assert_eq!(
+            claude_init,
+            [StreamEvent::NativeSessionId("claude_sess_9".into())]
+        );
+
+        let codex_started =
+            parse_codex_json_line(r#"{"type":"thread.started","thread_id":"codex_thread_42"}"#);
+        assert_eq!(
+            codex_started,
+            [StreamEvent::NativeSessionId("codex_thread_42".into())]
+        );
+
+        let codex_empty = parse_codex_json_line(
+            r#"{"type":"thread.started","thread_id":"","session_id":"codex_sess_7"}"#,
+        );
+        assert_eq!(
+            codex_empty,
+            [StreamEvent::NativeSessionId("codex_sess_7".into())]
+        );
+    }
+
+    #[test]
+    fn build_native_resume_args_injects_flags_for_agy_claude_and_codex() {
+        assert!(supports_native_cli_resume(CliProtocol::AgyStreamJson));
+        assert!(supports_native_cli_resume(CliProtocol::ClaudeStreamJson));
+        assert!(supports_native_cli_resume(CliProtocol::CodexJson));
+        assert!(!supports_native_cli_resume(CliProtocol::ZcodeStreamJson));
+        assert!(!supports_native_cli_resume(CliProtocol::AcpStdio));
+        assert!(!supports_native_cli_resume(CliProtocol::PlainCli));
+
+        let agy_base = vec![
+            "--output-format".to_string(),
+            "stream-json".to_string(),
+            "-p={prompt}".to_string(),
+        ];
+        let (agy_args, agy_uses_arg) =
+            build_native_resume_args(CliProtocol::AgyStreamJson, &agy_base, "conv_1", "hello");
+        assert!(agy_uses_arg);
+        assert_eq!(
+            agy_args,
+            vec![
+                "--conversation",
+                "conv_1",
+                "--output-format",
+                "stream-json",
+                "-p=hello",
+            ]
+        );
+
+        let claude_base = vec![
+            "-p".to_string(),
+            "--verbose".to_string(),
+            "--output-format".to_string(),
+            "stream-json".to_string(),
+        ];
+        let (claude_args, claude_uses_arg) =
+            build_native_resume_args(CliProtocol::ClaudeStreamJson, &claude_base, "cl_1", "delta");
+        assert!(!claude_uses_arg);
+        assert_eq!(
+            claude_args,
+            vec![
+                "--resume",
+                "cl_1",
+                "-p",
+                "--verbose",
+                "--output-format",
+                "stream-json",
+            ]
+        );
+
+        let codex_base = vec![
+            "exec".to_string(),
+            "-m".to_string(),
+            "o3".to_string(),
+            "--json".to_string(),
+            "-".to_string(),
+        ];
+        let (codex_args, codex_uses_arg) =
+            build_native_resume_args(CliProtocol::CodexJson, &codex_base, "th_1", "delta");
+        assert!(!codex_uses_arg);
+        assert_eq!(
+            codex_args,
+            vec!["exec", "resume", "th_1", "-m", "o3", "--json", "-"]
+        );
+
+        let codex_already = vec![
+            "exec".to_string(),
+            "resume".to_string(),
+            "existing".to_string(),
+            "--json".to_string(),
+            "-".to_string(),
+        ];
+        let (codex_kept, _) =
+            build_native_resume_args(CliProtocol::CodexJson, &codex_already, "th_1", "delta");
+        assert_eq!(codex_kept, codex_already);
+    }
+
+    #[tokio::test]
+    async fn stream_cli_with_session_retries_full_prompt_when_native_resume_fails() {
+        struct TempScriptGuard(PathBuf);
+        impl Drop for TempScriptGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+
+        let unique = format!(
+            "m_agi_test_resume_fallback_{}_{}.sh",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let script_path = std::env::temp_dir().join(unique);
+        let script_body = concat!(
+            "#!/bin/sh\n",
+            "for arg in \"$@\"; do\n",
+            "  if [ \"$arg\" = \"--resume\" ]; then\n",
+            "    echo \"resume expired\" >&2\n",
+            "    exit 1\n",
+            "  fi\n",
+            "done\n",
+            "cat >/dev/null\n",
+            "printf '%s\\n' '{\"type\":\"assistant\",\"session_id\":\"cl_fresh\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"fallback ok\"}]}}'\n",
+            "printf '%s\\n' '{\"type\":\"result\",\"is_error\":false,\"session_id\":\"cl_fresh\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}'\n",
+        );
+        std::fs::write(&script_path, script_body).expect("write test script");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&script_path)
+                .expect("metadata")
+                .permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&script_path, perms).expect("chmod");
+        }
+        let _guard = TempScriptGuard(script_path.clone());
+
+        let mut p = AppConfig::default_with_presets()
+            .provider("claude")
+            .expect("claude")
+            .clone();
+        p.cli_binary = Some(script_path.to_string_lossy().into_owned());
+        p.cli_args = vec![
+            "-p".into(),
+            "--verbose".into(),
+            "--output-format".into(),
+            "stream-json".into(),
+        ];
+
+        let turns: Vec<IrTurn> = vec![
+            serde_json::from_str(
+                r#"{"id":1,"role":"user","content":"first","tool_calls":[],"approx_tokens":1}"#,
+            )
+            .expect("t1"),
+            serde_json::from_str(
+                r#"{"id":2,"role":"user","content":"second","tool_calls":[],"approx_tokens":1}"#,
+            )
+            .expect("t2"),
+        ];
+        let resume = NativeCliResume {
+            session_id: "stale_sid",
+            delta_turns: &turns[1..],
+        };
+        let (tx, mut rx) = mpsc::channel(16);
+        stream_cli_with_session(&p, "sys", None, &turns, Some(resume), tx)
+            .await
+            .expect("fallback should succeed");
+
+        let mut got = Vec::new();
+        while let Some(ev) = rx.recv().await {
+            got.push(ev);
+        }
+        assert!(
+            !got.iter().any(|e| matches!(e, StreamEvent::Error(_))),
+            "resume error must not leak to tx: {got:?}"
+        );
+        assert!(got.contains(&StreamEvent::NativeSessionId("cl_fresh".into())));
+        assert!(got.contains(&StreamEvent::TextDelta("fallback ok".into())));
+        assert_eq!(got.last(), Some(&StreamEvent::Done));
     }
 }

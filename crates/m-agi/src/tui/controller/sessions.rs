@@ -103,6 +103,8 @@ fn save_session_source(
         masked_count: src.masked_count,
         compacted_count: src.compacted_count,
         last_risk_pct: src.last_risk_pct,
+        native_cli_session: snap.native_cli_session,
+        native_synced_turn_id: snap.native_synced_turn_id,
     };
     let _ = memory.save_chat_session(active_provider, &persisted);
 }
@@ -206,6 +208,8 @@ pub fn restore_chat_session_into_active(
         turns: sess.turns,
         anchored: sess.anchored,
         next_turn_id: sess.next_turn_id,
+        native_cli_session: sess.native_cli_session,
+        native_synced_turn_id: sess.native_synced_turn_id,
     });
     ctx.session_id = sess.session_id.clone();
 

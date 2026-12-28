@@ -226,6 +226,7 @@ pub enum StreamEvent {
     ThinkingDelta(String),
     ThinkingTokens(usize),
     Signature(String),
+    NativeSessionId(String),
     ToolCall(CanonicalToolCall),
     Activity(ActivityEvent),
     PlanSteps(Vec<PlanStep>),

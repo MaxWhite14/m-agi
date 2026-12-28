@@ -6649,3 +6649,480 @@ fn swarm_plan_can_be_cancelled_with_esc() {
     assert!(ui.pending_swarm_plan.is_none());
     assert_eq!(ui.status_msg, "SWARM PLAN CANCELLED");
 }
+
+#[tokio::test]
+async fn native_cli_session_resumes_with_delta_prompt_and_resets_on_model_switch() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    }
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_native_cli_resume_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup(ws.clone());
+
+    let log_file = ws.join("cli_calls.log");
+    let mock_claude = ws.join("mock_claude.sh");
+    let script = format!(
+        "#!/bin/sh\n\
+         STDIN_BODY=$(cat)\n\
+         printf 'ARGS:%s\\nSTDIN:%s\\n---END---\\n' \"$*\" \"$STDIN_BODY\" >> \"{}\"\n\
+         printf '{{\"type\":\"system\",\"session_id\":\"sess-live-777\"}}\\n'\n\
+         printf '{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"NATIVE_OK\"}}]}}}}\\n'\n\
+         printf '{{\"type\":\"result\",\"session_id\":\"sess-live-777\",\"result\":\"NATIVE_OK\"}}\\n'\n",
+        log_file.display()
+    );
+    fs::write(&mock_claude, script).expect("write mock_claude.sh");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&mock_claude).expect("meta").permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&mock_claude, perms).expect("chmod");
+    }
+
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    let mut stub = cfg.provider("claude").expect("claude preset").clone();
+    stub.id = "claude-native-stub".into();
+    stub.label = "claude-native-stub".into();
+    stub.category = ProviderCategory::SubscriptionCli;
+    stub.cli_protocol = Some(CliProtocol::ClaudeStreamJson);
+    stub.cli_binary = Some(mock_claude.to_string_lossy().into_owned());
+    stub.cli_args = vec!["-p".into(), "--output-format".into(), "stream-json".into()];
+    stub.model = "claude-native-stub-model".into();
+    stub.available_models = vec![stub.model.clone()];
+    cfg.providers.push(stub);
+    cfg.active_provider = "claude-native-stub".into();
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-native-resume", build_knowledge_prefix(&ws));
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(64);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws.clone(),
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+
+    let submit_text = |text: &str,
+                       ui: &mut UiModel,
+                       bridge: &mut LoadoutBridge,
+                       mem: &Arc<MemoryStore>,
+                       ctx: &mut ContextEngine,
+                       rt: &mut RuntimeState| {
+        for ch in text.chars() {
+            assert!(!handle_key_event(
+                ui,
+                bridge,
+                mem,
+                ctx,
+                rt,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+            ));
+        }
+        assert!(!handle_key_event(
+            ui,
+            bridge,
+            mem,
+            ctx,
+            rt,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        ));
+    };
+
+    submit_text(
+        "FIRST_UNIQUE_PROMPT_111",
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+    );
+    assert!(ui.streaming, "turn 1 should start streaming");
+    for _ in 0..64 {
+        let ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+            .await
+            .expect("timed out waiting for turn 1 completion")
+            .expect("bg channel closed on turn 1");
+        handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+        if !ui.streaming {
+            break;
+        }
+    }
+    assert!(!ui.streaming, "turn 1 should finish streaming");
+    assert!(
+        ctx.native_cli_session
+            .as_ref()
+            .is_some_and(|(_, sid)| sid == "sess-live-777"),
+        "expected native_cli_session sess-live-777, got: {:?}",
+        ctx.native_cli_session
+    );
+
+    submit_text(
+        "SECOND_DELTA_PROMPT_222",
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+    );
+    assert!(ui.streaming, "turn 2 should start streaming");
+    for _ in 0..64 {
+        let ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+            .await
+            .expect("timed out waiting for turn 2 completion")
+            .expect("bg channel closed on turn 2");
+        handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+        if !ui.streaming {
+            break;
+        }
+    }
+    assert!(!ui.streaming, "turn 2 should finish streaming");
+
+    let log_raw = fs::read_to_string(&log_file).expect("read cli_calls.log");
+    let calls: Vec<&str> = log_raw
+        .split("---END---")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    assert_eq!(calls.len(), 2, "expected 2 CLI calls, got:\n{log_raw}");
+    assert!(
+        !calls[0].contains("--resume"),
+        "call 1 must not pass --resume:\n{}",
+        calls[0]
+    );
+    assert!(
+        calls[1].contains("--resume sess-live-777"),
+        "call 2 must pass --resume sess-live-777:\n{}",
+        calls[1]
+    );
+    assert!(
+        calls[1].contains("SECOND_DELTA_PROMPT_222"),
+        "call 2 must contain delta prompt:\n{}",
+        calls[1]
+    );
+    assert!(
+        !calls[1].contains("FIRST_UNIQUE_PROMPT_111"),
+        "call 2 must not resend turn 1 prompt:\n{}",
+        calls[1]
+    );
+
+    submit_text(
+        "/model openai",
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+    );
+    assert!(
+        ctx.native_cli_session.is_none(),
+        "switching model must clear native_cli_session, got: {:?}",
+        ctx.native_cli_session
+    );
+}
+
+#[tokio::test]
+async fn manual_compact_runs_llm_compaction_via_scout_and_clears_native_session() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use m_agi::tui::controller::handle_key_event;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    }
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_manual_compact_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup(ws.clone());
+
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    cfg.providers.push(make_sh_stub_profile(
+        &cfg,
+        "scout-compact-stub",
+        "cat >/dev/null; printf '## Goal & Constraints\\nРешили использовать SQLite\\n'",
+    ));
+    cfg.set_role_spec(OrchestrationRole::Scout, "scout-compact-stub");
+
+    let mut bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let mut ctx = ContextEngine::new("sess-manual-compact", build_knowledge_prefix(&ws));
+    ctx.verbatim_tail_tokens = 25;
+    ctx.push_turn(
+        MessageRole::User,
+        "Initial architectural goal for persistence and storage subsystem",
+        None,
+    );
+    ctx.push_turn(
+        MessageRole::Assistant,
+        "Evaluated options and benchmarked embedded SQLite WAL mode throughput",
+        None,
+    );
+    ctx.push_turn(
+        MessageRole::User,
+        "Proceed with SQLite FTS5 indexing for masked observation recall",
+        None,
+    );
+    ctx.push_turn(
+        MessageRole::Assistant,
+        "Implemented MemoryStore schema migrations and prepared FTS5 triggers",
+        None,
+    );
+    ctx.push_turn(
+        MessageRole::User,
+        "Now compact earlier discussion while preserving the final tail request",
+        None,
+    );
+
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(64);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 0,
+        chat_abort: None,
+        accum: TurnAccum::default(),
+    };
+    let providers = m_agi::provider::discover_providers(&cfg);
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+    let active_prof = ui.effective_chat_provider().expect("active provider");
+    ctx.record_native_session(&active_prof, "old-sess-99");
+    assert!(ctx.native_cli_session.is_some());
+
+    for ch in "/compact".chars() {
+        assert!(!handle_key_event(
+            &mut ui,
+            &mut bridge,
+            &mem,
+            &mut ctx,
+            &mut rt,
+            KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+        ));
+    }
+    assert!(!handle_key_event(
+        &mut ui,
+        &mut bridge,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    ));
+    assert!(ui.streaming, "/compact should start async LLM compaction");
+
+    for _ in 0..32 {
+        let ev = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+            .await
+            .expect("timed out waiting for CompactionFinished")
+            .expect("bg channel closed during compaction");
+        handle_bg_event(&mut ui, &mem, &mut ctx, &mut rt, ev);
+        if !ui.streaming {
+            break;
+        }
+    }
+    assert!(!ui.streaming, "compaction should finish streaming");
+    assert!(
+        ctx.anchored
+            .llm_summary
+            .contains("Решили использовать SQLite"),
+        "expected LLM summary in anchored.llm_summary, got: {:?}",
+        ctx.anchored.llm_summary
+    );
+    assert!(
+        ctx.native_cli_session.is_none(),
+        "expected native_cli_session cleared after compaction, got: {:?}",
+        ctx.native_cli_session
+    );
+    assert!(
+        ui.chat_log
+            .iter()
+            .any(|(tag, body, _)| tag == "CTX" && body.contains("Compacted")),
+        "expected CTX Compacted entry in chat_log: {:?}",
+        ui.chat_log
+    );
+}
+
+#[tokio::test]
+async fn recall_memory_tool_fetches_masked_observation_by_id_and_fts_query() {
+    use m_agi::tui::theme::NEON_GREEN;
+    use m_agi::tui::{handle_bg_event, RuntimeBgEvent, RuntimeState, TurnAccum};
+    use m_agi::StreamEvent;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    {
+        let _lang_guard = m_agi::i18n::TEST_LANG_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        m_agi::i18n::set_active_lang(m_agi::i18n::DEFAULT_LANG_ID);
+    }
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let kit_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root");
+    let ws = std::env::temp_dir().join(format!("m_agi_recall_tool_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&ws);
+    fs::create_dir_all(&ws).expect("mkdir ws");
+    let _cleanup = Cleanup(ws.clone());
+
+    let bridge = LoadoutBridge::new(kit_root.clone(), ws.clone());
+    let state = bridge.fetch_state(None, None).expect("fetch state");
+    let mem = Arc::new(MemoryStore::open_for_workspace(&ws).expect("open mem"));
+    let rid = mem
+        .store_observation(
+            "sess-rec",
+            "tool:search_text",
+            "UNIQUE_ARCHIVED_FACT_7741 in crates/m-agi/src/context.rs",
+        )
+        .expect("store");
+    let mut ctx = ContextEngine::new("sess-rec", build_knowledge_prefix(&ws));
+
+    let mut cfg = AppConfig::default_with_presets();
+    cfg.language = m_agi::i18n::DEFAULT_LANG_ID.into();
+    cfg.active_provider = "openai".into();
+    let providers = m_agi::provider::discover_providers(&cfg);
+
+    let (bg_tx, mut bg_rx) = mpsc::channel::<RuntimeBgEvent>(32);
+    let mut rt = RuntimeState {
+        bg_tx,
+        workspace: ws,
+        kit_root,
+        evolve_cancel: Arc::new(AtomicBool::new(false)),
+        turn_seq: 9,
+        chat_abort: None,
+        accum: TurnAccum {
+            chat_log_idx: Some(0),
+            ..Default::default()
+        },
+    };
+    let mut ui = UiModel::new(ActiveScreen::Chat, cfg, providers, state);
+    ui.chat_log
+        .push(("openai".into(), String::new(), NEON_GREEN));
+    ui.streaming = true;
+
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(
+            9,
+            StreamEvent::ToolCall(CanonicalToolCall {
+                canonical_id: "r1".into(),
+                vendor_id: Some("vr1".into()),
+                name: "recall_memory".into(),
+                arguments_json: format!(r#"{{"recall_id":{rid}}}"#),
+            }),
+        ),
+    );
+    let ev1 = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+        .await
+        .expect("timed out waiting for recall_id ToolFinished")
+        .expect("bg channel closed");
+    match ev1 {
+        RuntimeBgEvent::ToolFinished {
+            name,
+            result: Ok(out),
+            ..
+        } => {
+            assert_eq!(name, "recall_memory");
+            assert!(
+                out.contains("UNIQUE_ARCHIVED_FACT_7741"),
+                "expected archived fact in recall_id output: {out}"
+            );
+        }
+        _ => panic!("expected Ok ToolFinished for recall_id"),
+    }
+
+    handle_bg_event(
+        &mut ui,
+        &mem,
+        &mut ctx,
+        &mut rt,
+        RuntimeBgEvent::ChatStream(
+            9,
+            StreamEvent::ToolCall(CanonicalToolCall {
+                canonical_id: "r2".into(),
+                vendor_id: Some("vr2".into()),
+                name: "recall_memory".into(),
+                arguments_json: r#"{"query":"UNIQUE_ARCHIVED_FACT_7741","limit":3}"#.into(),
+            }),
+        ),
+    );
+    let ev2 = tokio::time::timeout(Duration::from_secs(5), bg_rx.recv())
+        .await
+        .expect("timed out waiting for query ToolFinished")
+        .expect("bg channel closed");
+    match ev2 {
+        RuntimeBgEvent::ToolFinished {
+            name,
+            result: Ok(out2),
+            ..
+        } => {
+            assert_eq!(name, "recall_memory");
+            assert!(
+                out2.contains("UNIQUE_ARCHIVED_FACT_7741"),
+                "expected archived fact in query output: {out2}"
+            );
+        }
+        _ => panic!("expected Ok ToolFinished for query"),
+    }
+}

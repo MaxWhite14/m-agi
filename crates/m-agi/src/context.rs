@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::ProviderProfile;
 use crate::knowledge::{estimate_tokens, KnowledgeSnapshot};
 use crate::memory::MemoryStore;
-use crate::{ImageAttachment, IrTurn, MessageRole};
+use crate::{ImageAttachment, IrTurn, MessageRole, StreamEvent};
 
 const MAX_SLOT_ITEMS: usize = 24;
 
@@ -15,6 +15,8 @@ const MAX_SLOT_ITEMS: usize = 24;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnchoredSlots {
     pub intent_and_constraints: String,
+    #[serde(default)]
+    pub llm_summary: String,
     pub modified_files_ledger: Vec<String>,
     pub verified_checks_and_decisions: Vec<String>,
     pub dead_ends: Vec<String>,
@@ -25,6 +27,7 @@ impl AnchoredSlots {
     /// Returns `true` when no anchored context has been recorded yet.
     pub fn is_empty(&self) -> bool {
         self.intent_and_constraints.is_empty()
+            && self.llm_summary.is_empty()
             && self.modified_files_ledger.is_empty()
             && self.verified_checks_and_decisions.is_empty()
             && self.dead_ends.is_empty()
@@ -37,6 +40,11 @@ impl AnchoredSlots {
         if !self.intent_and_constraints.is_empty() {
             out.push_str("\n### Intent & Constraints\n");
             out.push_str(&self.intent_and_constraints);
+        }
+        if !self.llm_summary.trim().is_empty() {
+            out.push_str("\n### Compacted Session Summary\n");
+            out.push_str(self.llm_summary.trim());
+            out.push('\n');
         }
         let secs = [
             ("Modified Files", &self.modified_files_ledger),
@@ -58,6 +66,19 @@ pub struct ContextSnapshot {
     pub turns: Vec<IrTurn>,
     pub anchored: AnchoredSlots,
     pub next_turn_id: u64,
+    #[serde(default)]
+    pub native_cli_session: Option<(String, String)>,
+    #[serde(default)]
+    pub native_synced_turn_id: u64,
+}
+
+/// Candidate middle-turn transcript prepared for iterative LLM compaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactionCandidate {
+    pub prior_summary: String,
+    pub evicted_transcript: String,
+    pub evict_up_to_id: u64,
+    pub evicted_count: usize,
 }
 
 /// Provider-ready prompt payload produced by [`ContextEngine::prepare_for_provider`].
@@ -77,6 +98,8 @@ pub struct ContextEngine {
     pub knowledge: KnowledgeSnapshot,
     pub turns: Vec<IrTurn>,
     pub anchored: AnchoredSlots,
+    pub native_cli_session: Option<(String, String)>,
+    pub native_synced_turn_id: u64,
     next_turn_id: u64,
     next_call_seq: u64,
     vendor_to_canonical: BTreeMap<(String, String), String>,
@@ -112,13 +135,45 @@ fn extract_anchors(turn: &IrTurn, slots: &mut AnchoredSlots) {
                 }
             }
         }
-        let (low, entry) = (line.to_ascii_lowercase(), line.chars().take(180).collect());
-        if low.contains("failed") || low.contains("error") || low.contains("panic") {
+        let (low, entry) = (line.to_lowercase(), line.chars().take(180).collect());
+        if low.contains("failed")
+            || low.contains("error")
+            || low.contains("panic")
+            || low.contains("ошибка")
+            || low.contains("сломал")
+            || low.contains("тупик")
+        {
             push_slot(&mut slots.dead_ends, entry);
-        } else if low.contains("passed") || low.contains("check") || low.contains("verified") {
+        } else if low.contains("passed")
+            || low.contains("check")
+            || low.contains("verified")
+            || low.contains("проверен")
+            || low.contains("решили")
+            || low.contains("выбрали")
+            || low.contains("договорились")
+        {
             push_slot(&mut slots.verified_checks_and_decisions, entry);
         }
     }
+}
+
+fn safe_tail_start(turns: &[IrTurn], tail_cap: usize) -> usize {
+    let (mut tail_tok, mut tail_start) = (0usize, turns.len());
+    for (idx, turn) in turns.iter().enumerate().rev() {
+        if tail_start < turns.len() && tail_tok + turn.approx_tokens > tail_cap {
+            break;
+        }
+        (tail_tok, tail_start) = (tail_tok + turn.approx_tokens, idx);
+    }
+    let mut crossed_tool = false;
+    while tail_start > 0 && turns[tail_start].role == MessageRole::Tool {
+        tail_start -= 1;
+        crossed_tool = true;
+    }
+    if crossed_tool && tail_start > 0 && turns[tail_start].role == MessageRole::Tool {
+        tail_start = 0;
+    }
+    tail_start
 }
 
 impl ContextEngine {
@@ -129,6 +184,8 @@ impl ContextEngine {
             knowledge,
             turns: Vec::new(),
             anchored: AnchoredSlots::default(),
+            native_cli_session: None,
+            native_synced_turn_id: 0,
             next_turn_id: 1,
             next_call_seq: 1,
             vendor_to_canonical: BTreeMap::new(),
@@ -145,6 +202,8 @@ impl ContextEngine {
             turns: self.turns.clone(),
             anchored: self.anchored.clone(),
             next_turn_id: self.next_turn_id,
+            native_cli_session: self.native_cli_session.clone(),
+            native_synced_turn_id: self.native_synced_turn_id,
         }
     }
 
@@ -154,8 +213,55 @@ impl ContextEngine {
         self.turns = snap.turns;
         self.anchored = snap.anchored;
         self.next_turn_id = snap.next_turn_id.max(max_id.saturating_add(1)).max(1);
+        self.native_cli_session = snap.native_cli_session;
+        self.native_synced_turn_id = snap.native_synced_turn_id;
         self.vendor_to_canonical.clear();
         self.canonical_to_vendor.clear();
+    }
+
+    /// Returns the provider+model key used to scope native CLI session resumption.
+    pub fn provider_session_key(profile: &ProviderProfile) -> String {
+        format!("{}@{}", profile.id, profile.model)
+    }
+
+    /// Records a native CLI session ID bound to `profile` and marks existing turns as synced.
+    pub fn record_native_session(&mut self, profile: &ProviderProfile, session_id: &str) {
+        let trimmed = session_id.trim();
+        if !trimmed.is_empty() {
+            self.native_cli_session =
+                Some((Self::provider_session_key(profile), trimmed.to_string()));
+            self.native_synced_turn_id = self.turns.last().map_or(0, |t| t.id);
+        }
+    }
+
+    /// Advances the native CLI sync watermark to the latest recorded turn ID.
+    pub fn mark_native_synced_now(&mut self) {
+        self.native_synced_turn_id = self.turns.last().map_or(0, |t| t.id);
+    }
+
+    /// Clears the bound native CLI session ID and sync watermark.
+    pub fn clear_native_session(&mut self) {
+        self.native_cli_session = None;
+        self.native_synced_turn_id = 0;
+    }
+
+    /// Returns `(session_id, unsynced_delta_turns)` if `profile` matches the active native session.
+    pub fn native_resume_for(&self, profile: &ProviderProfile) -> Option<(String, Vec<IrTurn>)> {
+        let (key, sid) = self.native_cli_session.as_ref()?;
+        if key != &Self::provider_session_key(profile) || sid.is_empty() {
+            return None;
+        }
+        let delta: Vec<IrTurn> = self
+            .turns
+            .iter()
+            .filter(|t| t.id > self.native_synced_turn_id)
+            .cloned()
+            .collect();
+        if delta.is_empty() {
+            None
+        } else {
+            Some((sid.clone(), delta))
+        }
     }
 
     /// Appends a plain text/reasoning turn and returns its assigned monotonic turn ID.
@@ -288,13 +394,7 @@ impl ContextEngine {
                 self.turns[i].content.chars().take(400).collect();
         }
         let tail_cap = self.verbatim_tail_tokens.min(context_window / 2).max(1);
-        let (mut tail_tok, mut tail_start) = (0usize, self.turns.len());
-        for (idx, turn) in self.turns.iter().enumerate().rev() {
-            if tail_start < self.turns.len() && tail_tok + turn.approx_tokens > tail_cap {
-                break;
-            }
-            (tail_tok, tail_start) = (tail_tok + turn.approx_tokens, idx);
-        }
+        let tail_start = safe_tail_start(&self.turns, tail_cap);
         let (mut kept, mut evicted) = (Vec::with_capacity(self.turns.len()), 0usize);
         for (idx, turn) in self.turns.drain(..).enumerate() {
             if Some(idx) == first_user || idx >= tail_start {
@@ -305,6 +405,111 @@ impl ContextEngine {
             }
         }
         self.turns = kept;
+        if evicted > 0 {
+            self.clear_native_session();
+        }
+        evicted
+    }
+
+    /// Collects middle turns eligible for iterative LLM compaction without mutating state.
+    pub fn build_compaction_candidate(
+        &self,
+        context_window: usize,
+        force: bool,
+    ) -> Option<CompactionCandidate> {
+        let anch_tok = if self.anchored.is_empty() {
+            0
+        } else {
+            estimate_tokens(&self.anchored.render_block())
+        };
+        let total = self.knowledge.prefix_tokens
+            + anch_tok
+            + self.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
+        let pct = usize::from(self.auto_compact_pct.clamp(20, 95));
+        let threshold_tok = (context_window * pct) / 100;
+        if (!force && total <= threshold_tok) || self.turns.len() <= 2 {
+            return None;
+        }
+        let first_user = self.turns.iter().position(|t| t.role == MessageRole::User);
+        let tail_cap = self.verbatim_tail_tokens.min(context_window / 2).max(1);
+        let mut tail_start = safe_tail_start(&self.turns, tail_cap);
+        let has_middle = |ts: usize| (0..ts).any(|idx| Some(idx) != first_user);
+        if force && !has_middle(tail_start) {
+            let half_start = safe_tail_start(&self.turns, (tail_cap / 2).max(1));
+            if has_middle(half_start) {
+                tail_start = half_start;
+            } else {
+                let mut fallback = self.turns.len().saturating_sub(4);
+                while fallback > 0 && self.turns[fallback].role == MessageRole::Tool {
+                    fallback -= 1;
+                }
+                tail_start = fallback;
+            }
+        }
+        let middle: Vec<&IrTurn> = self
+            .turns
+            .iter()
+            .enumerate()
+            .filter(|(idx, _)| Some(*idx) != first_user && *idx < tail_start)
+            .map(|(_, t)| t)
+            .collect();
+        if middle.is_empty() {
+            return None;
+        }
+        let evict_up_to_id = middle.iter().map(|t| t.id).max().unwrap_or(0);
+        let evicted_count = middle.len();
+        let mut evicted_transcript = String::new();
+        let mut chars_used = 0usize;
+        for t in middle {
+            let label = match t.role {
+                MessageRole::System => "SYSTEM",
+                MessageRole::User => "USER",
+                MessageRole::Assistant => "ASSISTANT",
+                MessageRole::Tool => "TOOL",
+            };
+            let entry = format!("{label}: {}\n", t.content.trim());
+            let remaining = 24_000usize.saturating_sub(chars_used);
+            if remaining == 0 {
+                break;
+            }
+            let take: String = entry.chars().take(remaining).collect();
+            chars_used += take.chars().count();
+            evicted_transcript.push_str(&take);
+        }
+        let prior_summary = if self.anchored.is_empty() {
+            String::new()
+        } else {
+            self.anchored.render_block()
+        };
+        Some(CompactionCandidate {
+            prior_summary,
+            evicted_transcript,
+            evict_up_to_id,
+            evicted_count,
+        })
+    }
+
+    /// Applies an LLM-generated compaction summary, evicting turns up to `evict_up_to_id`.
+    pub fn apply_llm_compaction(&mut self, evict_up_to_id: u64, summary: &str) -> usize {
+        let first_user = self.turns.iter().position(|t| t.role == MessageRole::User);
+        if let Some(i) = first_user.filter(|_| self.anchored.intent_and_constraints.is_empty()) {
+            self.anchored.intent_and_constraints =
+                self.turns[i].content.chars().take(400).collect();
+        }
+        let (mut kept, mut evicted) = (Vec::with_capacity(self.turns.len()), 0usize);
+        for (idx, turn) in self.turns.drain(..).enumerate() {
+            if Some(idx) == first_user || turn.id > evict_up_to_id {
+                kept.push(turn);
+            } else {
+                extract_anchors(&turn, &mut self.anchored);
+                evicted += 1;
+            }
+        }
+        self.turns = kept;
+        self.anchored.llm_summary = summary.trim().chars().take(4000).collect();
+        if evicted > 0 {
+            self.clear_native_session();
+        }
         evicted
     }
 
@@ -350,6 +555,73 @@ impl ContextEngine {
             compacted_turns,
         })
     }
+}
+
+const COMPACT_SYS: &str = "\
+You are a session compaction summarizer. Merge PRIOR SUMMARY (if non-empty) and \
+CONVERSATION SEGMENT TO COMPACT into a single concise structured summary in the SAME \
+language as the conversation. Use plain Markdown with these exact sections:\n\
+## Goal & Constraints\n\
+## Decisions That Stand\n\
+## Modified Files & Verified Fixes\n\
+## Dead Ends\n\
+## Open Work\n\n\
+Preserve exact file path:line references, commands, symbol names, and user constraints. \
+Keep the total summary <= 500 words with zero preamble or meta-commentary.";
+
+/// Iteratively summarizes a [`CompactionCandidate`] via the configured provider model.
+pub async fn summarize_compaction_with_llm(
+    profile: &ProviderProfile,
+    candidate: &CompactionCandidate,
+) -> Result<String, String> {
+    let mut prompt = String::new();
+    if !candidate.prior_summary.trim().is_empty() {
+        prompt.push_str("PRIOR SUMMARY:\n");
+        prompt.push_str(candidate.prior_summary.trim());
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str("CONVERSATION SEGMENT TO COMPACT:\n");
+    prompt.push_str(&candidate.evicted_transcript);
+
+    let user_turn = IrTurn {
+        id: 1,
+        role: MessageRole::User,
+        approx_tokens: estimate_tokens(&prompt),
+        content: prompt,
+        attachments: Vec::new(),
+        origin_model: None,
+        thinking: None,
+        opaque_signature: None,
+        tool_calls: Vec::new(),
+        tool_result: None,
+    };
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<StreamEvent>(64);
+    let turns = [user_turn];
+    let stream_fut =
+        crate::provider::stream_completion(profile, COMPACT_SYS, None, &turns, false, tx);
+    let recv_fut = async move {
+        let mut out = String::new();
+        let mut stream_err: Option<String> = None;
+        while let Some(ev) = rx.recv().await {
+            match ev {
+                StreamEvent::TextDelta(delta) => out.push_str(&delta),
+                StreamEvent::Error(err) => stream_err = Some(err),
+                _ => {}
+            }
+        }
+        (out, stream_err)
+    };
+    let (res, (out, stream_err)) = tokio::join!(stream_fut, recv_fut);
+    if let Some(err) = stream_err {
+        return Err(err);
+    }
+    res?;
+    let trimmed = out.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("compaction LLM returned empty summary".into());
+    }
+    Ok(trimmed)
 }
 
 #[cfg(test)]
@@ -576,5 +848,139 @@ mod tests {
             restored.vendor_tool_id_for("openai", "call_00000001"),
             "call_00000001"
         );
+    }
+
+    #[test]
+    fn compaction_never_splits_tool_call_and_tool_result_pair() {
+        let mut eng = ContextEngine::new("s-pair", snap(50));
+        eng.verbatim_tail_tokens = 25;
+        eng.push_turn(MessageRole::User, "Goal: preserve tool pairs", None);
+        eng.push_turn(MessageRole::Assistant, "padding ".repeat(60), None);
+        eng.push_raw_turn(IrTurn {
+            id: 0,
+            role: MessageRole::Assistant,
+            content: "calling read_file".into(),
+            attachments: Vec::new(),
+            origin_model: None,
+            thinking: None,
+            opaque_signature: None,
+            tool_calls: vec![CanonicalToolCall {
+                canonical_id: "call_00000001".into(),
+                vendor_id: None,
+                name: "read_file".into(),
+                arguments_json: "{}".into(),
+            }],
+            tool_result: None,
+            approx_tokens: 20,
+        });
+        eng.push_raw_turn(IrTurn {
+            id: 0,
+            role: MessageRole::Tool,
+            content: "file ok".into(),
+            attachments: Vec::new(),
+            origin_model: None,
+            thinking: None,
+            opaque_signature: None,
+            tool_calls: vec![],
+            tool_result: Some(CanonicalToolResult {
+                canonical_id: "call_00000001".into(),
+                name: "read_file".into(),
+                content: "file ok".into(),
+                is_error: false,
+                recall_id: None,
+            }),
+            approx_tokens: 15,
+        });
+        eng.push_turn(MessageRole::Assistant, "final ok", None);
+
+        let evicted = eng.compact_if_over_budget(150);
+        assert_eq!(evicted, 1);
+        assert_eq!(eng.turns[0].content, "Goal: preserve tool pairs");
+        assert_eq!(eng.turns[1].role, MessageRole::Assistant);
+        assert!(!eng.turns[1].tool_calls.is_empty());
+        assert_eq!(eng.turns[2].role, MessageRole::Tool);
+        assert_eq!(eng.turns[3].role, MessageRole::Assistant);
+    }
+
+    #[test]
+    fn apply_llm_compaction_updates_summary_and_clears_native_session() {
+        let cfg = AppConfig::default_with_presets();
+        let claude = cfg.provider("claude").expect("claude");
+        let mut eng = ContextEngine::new("s-llm-cmp", snap(10));
+        eng.verbatim_tail_tokens = 8;
+        let u1 = eng.push_turn(MessageRole::User, "Implement compaction", None);
+        let a1 = eng.push_turn(
+            MessageRole::Assistant,
+            "Edited crates/m-agi/src/context.rs:10\nРешили использовать SQLite",
+            None,
+        );
+        let a2 = eng.push_turn(
+            MessageRole::Assistant,
+            "Ошибка компиляции в старом коде",
+            None,
+        );
+        let _u2 = eng.push_turn(MessageRole::User, "Latest tail request", None);
+        eng.record_native_session(claude, "cli-sess-1");
+
+        let cand = eng
+            .build_compaction_candidate(200, true)
+            .expect("candidate");
+        assert_eq!(cand.evict_up_to_id, a2);
+        assert_eq!(cand.evicted_count, 2);
+        assert!(cand.evicted_transcript.contains("ASSISTANT:"));
+
+        let evicted = eng.apply_llm_compaction(
+            cand.evict_up_to_id,
+            "## Goal & Constraints\nImplement compaction\n",
+        );
+        assert_eq!(evicted, 2);
+        assert_eq!(
+            eng.turns.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![u1, 4]
+        );
+        assert!(eng.native_cli_session.is_none());
+        assert_eq!(eng.native_synced_turn_id, 0);
+        let rendered = eng.anchored.render_block();
+        assert!(rendered.contains("### Compacted Session Summary"));
+        assert!(rendered.contains("Implement compaction"));
+        assert!(eng
+            .anchored
+            .verified_checks_and_decisions
+            .iter()
+            .any(|s| s.contains("Решили")));
+        assert!(eng.anchored.dead_ends.iter().any(|s| s.contains("Ошибка")));
+        assert_ne!(a1, 0);
+    }
+
+    #[test]
+    fn native_resume_tracks_delta_turns_and_invalidates_on_model_switch() {
+        let cfg = AppConfig::default_with_presets();
+        let claude = cfg.provider("claude").expect("claude");
+        let mut alt_claude = claude.clone();
+        alt_claude.model = "claude-opus-4-6".into();
+
+        let mut eng = ContextEngine::new("s-native", snap(10));
+        eng.push_turn(MessageRole::User, "first", None);
+        eng.record_native_session(claude, "sess-abc");
+        assert!(eng.native_resume_for(claude).is_none());
+
+        let d1 = eng.push_turn(MessageRole::User, "second", None);
+        let (sid, delta) = eng.native_resume_for(claude).expect("delta");
+        assert_eq!(sid, "sess-abc");
+        assert_eq!(delta.len(), 1);
+        assert_eq!(delta[0].id, d1);
+        assert!(eng.native_resume_for(&alt_claude).is_none());
+
+        let snap_rt = eng.export_snapshot();
+        let mut restored = ContextEngine::new("s-native-2", snap(10));
+        restored.restore_snapshot(snap_rt);
+        let (sid2, delta2) = restored.native_resume_for(claude).expect("restored delta");
+        assert_eq!(sid2, "sess-abc");
+        assert_eq!(delta2.len(), 1);
+
+        restored.mark_native_synced_now();
+        assert!(restored.native_resume_for(claude).is_none());
+        restored.clear_native_session();
+        assert!(restored.native_cli_session.is_none());
     }
 }

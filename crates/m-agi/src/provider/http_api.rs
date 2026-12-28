@@ -435,6 +435,27 @@ fn with_session_tools(mut tools_val: Value, openai: bool) -> Value {
                 "required": ["role", "brief"]
             }),
         ),
+        (
+            "recall_memory",
+            "Retrieve masked tool outputs by recall_id or search archived session observations via SQLite FTS5.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "recall_id": {
+                        "type": "integer",
+                        "description": "Exact recall_id from a [cleared: ... | recall_id=N] stub"
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Full-text search query for archived observations"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Maximum number of FTS5 hits to return (default 5, max 12)"
+                    }
+                }
+            }),
+        ),
     ];
     if let Some(arr) = tools_val.as_array_mut() {
         for (name, desc, schema) in extra {
@@ -1000,6 +1021,13 @@ mod tests {
             oa_spawn["function"]["parameters"]["required"],
             json!(["role", "brief"])
         );
+        let oa_recall = oa_arr
+            .iter()
+            .find(|t| t["function"]["name"] == "recall_memory")
+            .expect("openai recall_memory");
+        assert!(oa_recall["function"]["parameters"]["properties"]["recall_id"].is_object());
+        assert!(oa_recall["function"]["parameters"]["properties"]["query"].is_object());
+        assert!(oa_recall["function"]["parameters"]["properties"]["limit"].is_object());
 
         let mut ant = cfg.provider("anthropic").expect("anthropic").clone();
         ant.model = "claude-sonnet-4-5".into();
@@ -1031,6 +1059,13 @@ mod tests {
             ant_spawn["input_schema"]["required"],
             json!(["role", "brief"])
         );
+        let ant_recall = ant_arr
+            .iter()
+            .find(|t| t["name"] == "recall_memory")
+            .expect("anthropic recall_memory");
+        assert!(ant_recall["input_schema"]["properties"]["recall_id"].is_object());
+        assert!(ant_recall["input_schema"]["properties"]["query"].is_object());
+        assert!(ant_recall["input_schema"]["properties"]["limit"].is_object());
     }
 
     #[test]

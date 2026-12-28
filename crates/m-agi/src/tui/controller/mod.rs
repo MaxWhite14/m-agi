@@ -21,6 +21,7 @@ use super::state::{ActiveScreen, ExpHarnessTab, NavFocus, SettingsTab, UiModel};
 use super::theme::CRIMSON;
 use super::{RuntimeBgEvent, RuntimeState};
 
+pub(crate) use chat::launch_prepared_chat_stream;
 pub(crate) use chat::spawn_chat_stream;
 pub use chat::{handle_mouse_event, handle_paste_event};
 pub use sessions::{

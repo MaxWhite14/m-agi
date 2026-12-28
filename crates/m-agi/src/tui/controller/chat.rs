@@ -694,17 +694,56 @@ pub(super) fn handle_slash(
                 }
             }
             ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
-            let (m, c) = (
-                ctx.apply_observation_masking(memory).unwrap_or(0),
-                ctx.compact_if_over_budget(4096),
-            );
-            (model.masked_count, model.compacted_count) =
-                (model.masked_count + m, model.compacted_count + c);
+            let m = ctx.apply_observation_masking(memory).unwrap_or(0);
+            model.masked_count += m;
+            let win = model
+                .config
+                .resolve_provider_spec(model.effective_chat_provider_spec())
+                .map_or(200_000, |p| p.context_window);
+            if !model.streaming && !model.shell_running && !model.swarm_running {
+                if let Some(cand) = ctx.build_compaction_candidate(win, true) {
+                    let active_prof = model
+                        .effective_chat_provider()
+                        .or_else(|| model.config.providers.first().cloned());
+                    if let Some(base) = active_prof {
+                        let summarizer = pick_compaction_profile(model, &base);
+                        let status = format!(
+                            "COMPACTING ({} turns via {})...",
+                            cand.evicted_count, summarizer.id
+                        );
+                        spawn_llm_compaction(
+                            model,
+                            rt,
+                            summarizer,
+                            cand,
+                            crate::i18n::tr(
+                                "Compacting session history with LLM...",
+                                "Сжимаю историю сессии через LLM...",
+                            )
+                            .into(),
+                            status,
+                            None,
+                        );
+                    } else {
+                        let c = ctx.compact_if_over_budget(4096);
+                        model.compacted_count += c;
+                        model.context_tokens = ctx.knowledge.prefix_tokens
+                            + ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
+                        model.chat_log.push((
+                            "CTX".into(),
+                            format!("Compacted: T1={m}, T3={c}, tokens={}", model.context_tokens),
+                            CYAN,
+                        ));
+                        super::sessions::persist_active_session(model, ctx, memory);
+                    }
+                    return Some(false);
+                }
+            }
             model.context_tokens = ctx.knowledge.prefix_tokens
                 + ctx.turns.iter().map(|t| t.approx_tokens).sum::<usize>();
             model.chat_log.push((
                 "CTX".into(),
-                format!("Compacted: T1={m}, T3={c}, tokens={}", model.context_tokens),
+                format!("Compacted: T1={m}, T3=0, tokens={}", model.context_tokens),
                 CYAN,
             ));
             super::sessions::persist_active_session(model, ctx, memory);
@@ -718,6 +757,7 @@ pub(super) fn handle_slash(
                 "default" | "reset" | "base"
             ) {
                 model.active_session_model = None;
+                ctx.clear_native_session();
                 let (id, mdl) = model
                     .effective_chat_provider()
                     .map(|p| (p.id, p.model))
@@ -738,6 +778,7 @@ pub(super) fn handle_slash(
                 ));
             } else if let Some(resolved) = model.config.resolve_provider_spec(spec) {
                 model.active_session_model = Some(spec.to_string());
+                ctx.clear_native_session();
                 let sess_num = model.active_session_idx + 1;
                 model.status_msg = format!(
                     "SESSION #{sess_num} MODEL: {} ({})",
@@ -1453,11 +1494,12 @@ fn auto_name_active_session(model: &mut UiModel, prompt: &str) {
     }
 }
 
-pub(crate) fn spawn_chat_stream(
+pub(crate) fn spawn_chat_stream_with_session(
     session_uid: u64,
     turn_seq: u64,
     profile: ProviderProfile,
     prep: PreparedPrompt,
+    native_resume: Option<(String, Vec<crate::IrTurn>)>,
     bg: mpsc::Sender<RuntimeBgEvent>,
 ) -> tokio::task::AbortHandle {
     let tools = matches!(
@@ -1483,11 +1525,19 @@ pub(crate) fn spawn_chat_stream(
             }
             saw_terminal
         };
-        let run = provider::stream_completion(
+        let resume_ref =
+            native_resume
+                .as_ref()
+                .map(|(sid, delta)| crate::provider::cli_sub::NativeCliResume {
+                    session_id: sid.as_str(),
+                    delta_turns: delta.as_slice(),
+                });
+        let run = provider::stream_completion_with_session(
             &profile,
             &prep.system_prefix,
             prep.anchored_delta.as_deref(),
             &prep.messages,
+            resume_ref,
             tools,
             stx,
         );
@@ -1513,6 +1563,126 @@ pub(crate) fn spawn_chat_stream(
         }
     })
     .abort_handle()
+}
+
+pub(crate) fn spawn_chat_stream(
+    session_uid: u64,
+    turn_seq: u64,
+    profile: ProviderProfile,
+    prep: PreparedPrompt,
+    bg: mpsc::Sender<RuntimeBgEvent>,
+) -> tokio::task::AbortHandle {
+    spawn_chat_stream_with_session(session_uid, turn_seq, profile, prep, None, bg)
+}
+
+fn pick_compaction_profile(model: &UiModel, fallback: &ProviderProfile) -> ProviderProfile {
+    if let Some(scout) = model.config.resolve_role(OrchestrationRole::Scout) {
+        let scout_ready = model
+            .providers
+            .iter()
+            .any(|st| st.profile.id == scout.id && st.ready);
+        if scout_ready {
+            return scout;
+        }
+    }
+    fallback.clone()
+}
+
+fn spawn_llm_compaction(
+    model: &mut UiModel,
+    rt: &mut RuntimeState,
+    summarizer: ProviderProfile,
+    cand: crate::context::CompactionCandidate,
+    live_action_summary: String,
+    status_msg: String,
+    then_send: Option<super::super::PendingSendAfterCompact>,
+) {
+    set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+    if let Some(ab) = rt.chat_abort.take() {
+        ab.abort();
+    }
+    rt.turn_seq = rt.turn_seq.wrapping_add(1);
+    rt.accum = TurnAccum::default();
+    super::super::clear_live_turn_progress(model);
+    model.streaming = true;
+    model.live_action_summary = live_action_summary;
+    model.status_msg = status_msg;
+    let session_uid = model.active_session_uid;
+    let evict_up_to_id = cand.evict_up_to_id;
+    let bg = rt.bg_tx.clone();
+    rt.chat_abort = Some(
+        tokio::spawn(async move {
+            let summary = crate::context::summarize_compaction_with_llm(&summarizer, &cand).await;
+            let _ = bg
+                .send(RuntimeBgEvent::CompactionFinished {
+                    session_uid,
+                    evict_up_to_id,
+                    summary,
+                    then_send,
+                })
+                .await;
+        })
+        .abort_handle(),
+    );
+}
+
+pub(crate) fn launch_prepared_chat_stream(
+    model: &mut UiModel,
+    memory: &MemoryStore,
+    ctx: &mut ContextEngine,
+    rt: &mut RuntimeState,
+    profile: ProviderProfile,
+    prior_plan: Vec<crate::PlanStep>,
+) {
+    set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
+    ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+    let native_resume = ctx.native_resume_for(&profile);
+    match ctx.prepare_for_provider(&profile, memory) {
+        Ok(prep) => {
+            let effective_resume = if prep.compacted_turns > 0 {
+                None
+            } else {
+                native_resume
+            };
+            if let Some(ab) = rt.chat_abort.take() {
+                ab.abort();
+            }
+            rt.turn_seq = rt.turn_seq.wrapping_add(1);
+            let seq = rt.turn_seq;
+            (model.masked_count, model.compacted_count) = (
+                model.masked_count + prep.masked_observations,
+                model.compacted_count + prep.compacted_turns,
+            );
+            model.context_tokens = prep.estimated_input_tokens;
+            super::super::clear_live_turn_progress(model);
+            model.live_action_summary = "Analyzing request and workspace context...".into();
+            model.live_plan_steps = prior_plan;
+            super::super::progress::begin_auto_plan_execution(&mut model.live_plan_steps);
+            rt.accum = TurnAccum {
+                chat_log_idx: Some(model.chat_log.len()),
+                active_model: Some(profile.model.clone()),
+                active_provider_key: Some(ContextEngine::provider_session_key(&profile)),
+                ..TurnAccum::default()
+            };
+            model
+                .chat_log
+                .push((profile.id.clone(), String::new(), NEON_GREEN));
+            model.streaming = true;
+            model.status_msg = format!("STREAMING // {} ({})", profile.id, profile.model);
+            rt.chat_abort = Some(spawn_chat_stream_with_session(
+                model.active_session_uid,
+                seq,
+                profile,
+                prep,
+                effective_resume,
+                rt.bg_tx.clone(),
+            ));
+        }
+        Err(e) => {
+            model.streaming = false;
+            model.chat_log.push(("ERROR".into(), e, CRIMSON));
+        }
+    }
 }
 
 fn launch_swarm_planner(
@@ -1799,42 +1969,34 @@ fn submit_chat_input(
         return false;
     };
     set_idle_timeout_secs(model.bridge_state.idle_timeout_secs());
-    ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
-    match ctx.prepare_for_provider(&profile, memory) {
-        Ok(prep) => {
-            if let Some(ab) = rt.chat_abort.take() {
-                ab.abort();
-            }
-            rt.turn_seq = rt.turn_seq.wrapping_add(1);
-            let seq = rt.turn_seq;
-            (model.masked_count, model.compacted_count) = (
-                model.masked_count + prep.masked_observations,
-                model.compacted_count + prep.compacted_turns,
-            );
-            model.context_tokens = prep.estimated_input_tokens;
-            super::super::clear_live_turn_progress(model);
-            model.live_action_summary = "Analyzing request and workspace context...".into();
-            model.live_plan_steps = prior_plan;
-            super::super::progress::begin_auto_plan_execution(&mut model.live_plan_steps);
-            rt.accum = TurnAccum {
-                chat_log_idx: Some(model.chat_log.len()),
-                active_model: Some(profile.model.clone()),
-                ..TurnAccum::default()
-            };
-            model
-                .chat_log
-                .push((profile.id.clone(), String::new(), NEON_GREEN));
-            model.streaming = true;
-            model.status_msg = format!("STREAMING // {} ({})", profile.id, profile.model);
-            rt.chat_abort = Some(spawn_chat_stream(
-                model.active_session_uid,
-                seq,
-                profile,
-                prep,
-                rt.bg_tx.clone(),
-            ));
-        }
-        Err(e) => model.chat_log.push(("ERROR".into(), e, CRIMSON)),
+    if let Ok(m) = ctx.apply_observation_masking(memory) {
+        model.masked_count += m;
     }
+    ctx.auto_compact_pct = model.bridge_state.auto_compact_pct();
+    if let Some(cand) = ctx.build_compaction_candidate(profile.context_window, false) {
+        let summarizer = pick_compaction_profile(model, &profile);
+        let status = format!(
+            "COMPACTING CONTEXT ({} turns via {})...",
+            cand.evicted_count, summarizer.id
+        );
+        spawn_llm_compaction(
+            model,
+            rt,
+            summarizer,
+            cand,
+            crate::i18n::tr(
+                "Compacting older context with LLM...",
+                "Сжимаю старый контекст через LLM...",
+            )
+            .into(),
+            status,
+            Some(super::super::PendingSendAfterCompact {
+                profile,
+                prior_plan,
+            }),
+        );
+        return false;
+    }
+    launch_prepared_chat_stream(model, memory, ctx, rt, profile, prior_plan);
     false
 }

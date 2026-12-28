@@ -593,6 +593,9 @@ pub fn execute_worker_tool(
     name: &str,
     args_json: &str,
 ) -> Result<String, String> {
+    if name == "recall_memory" {
+        return execute_worker_recall(workspace, args_json);
+    }
     let (allow_write, allow_shell) = role.tool_policy();
     match name {
         "write_file" | "edit_file" if !allow_write => {
@@ -610,6 +613,52 @@ pub fn execute_worker_tool(
         _ => {}
     }
     ToolExecutor::new(workspace.to_path_buf(), allow_shell).execute(name, args_json)
+}
+
+fn execute_worker_recall(workspace: &Path, args_json: &str) -> Result<String, String> {
+    const MAX_RECALL_CHARS: usize = 8000;
+    const TRUNC_SUFFIX: &str = "\n...[truncated]";
+
+    let args: serde_json::Value =
+        serde_json::from_str(args_json).map_err(|e| format!("invalid recall_memory args: {e}"))?;
+    let mem = crate::memory::MemoryStore::open_for_workspace(workspace)?;
+    if let Some(id) = args.get("recall_id").and_then(|v| v.as_i64()) {
+        return match mem.recall_get(id)? {
+            Some(content) => {
+                if content.chars().count() > MAX_RECALL_CHARS {
+                    let keep = MAX_RECALL_CHARS.saturating_sub(TRUNC_SUFFIX.chars().count());
+                    let mut truncated: String = content.chars().take(keep).collect();
+                    truncated.push_str(TRUNC_SUFFIX);
+                    Ok(truncated)
+                } else {
+                    Ok(content)
+                }
+            }
+            None => Ok(format!("recall_id {id} not found")),
+        };
+    }
+    if let Some(query) = args
+        .get("query")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    {
+        let limit = args
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .map(|n| n.clamp(1, 12) as usize)
+            .unwrap_or(5);
+        let hits = mem.recall_search(query, limit)?;
+        if hits.is_empty() {
+            return Ok("no matching observations".to_string());
+        }
+        return Ok(hits
+            .into_iter()
+            .map(|h| format!("[#{} | {}] {}", h.id, h.source_label, h.snippet))
+            .collect::<Vec<_>>()
+            .join("\n"));
+    }
+    Err("recall_memory requires `recall_id` or `query`".into())
 }
 
 fn worker_system_prompt(role: SwarmWorkerRole) -> String {
@@ -1348,6 +1397,60 @@ mod tests {
         assert!(saw_subagent >= 4);
         assert!(saw_synth_delta);
         assert!(saw_finished);
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn worker_recall_memory_reads_by_id_and_fts_query() {
+        let ws = std::env::temp_dir().join(format!("m_agi_swarm_recall_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&ws);
+        fs::create_dir_all(&ws).expect("create temp ws");
+
+        let mem = crate::memory::MemoryStore::open_for_workspace(&ws).expect("open memory store");
+        let obs_id = mem
+            .store_observation(
+                "sess-1",
+                "run_shell:cargo test",
+                "test result: ok. 42 passed; recall_marker_alpha verified",
+            )
+            .expect("store observation");
+
+        let by_id_args = format!(r#"{{"recall_id":{obs_id}}}"#);
+        let by_id_out =
+            execute_worker_tool(&ws, SwarmWorkerRole::Scout, "recall_memory", &by_id_args)
+                .expect("scout recall by id");
+        assert!(by_id_out.contains("recall_marker_alpha verified"));
+
+        let missing_out = execute_worker_tool(
+            &ws,
+            SwarmWorkerRole::Scout,
+            "recall_memory",
+            r#"{"recall_id":999999}"#,
+        )
+        .expect("missing recall id returns not found string");
+        assert_eq!(missing_out, "recall_id 999999 not found");
+
+        let fts_out = execute_worker_tool(
+            &ws,
+            SwarmWorkerRole::Scout,
+            "recall_memory",
+            r#"{"query":"recall_marker_alpha","limit":3}"#,
+        )
+        .expect("scout recall by fts query");
+        assert!(fts_out.contains(&format!("[#{obs_id} | run_shell:cargo test]")));
+        assert!(fts_out.contains("recall_marker_alpha"));
+
+        let empty_fts = execute_worker_tool(
+            &ws,
+            SwarmWorkerRole::Scout,
+            "recall_memory",
+            r#"{"query":"nonexistent_token_xyz"}"#,
+        )
+        .expect("empty fts query returns message");
+        assert_eq!(empty_fts, "no matching observations");
+
+        assert!(execute_worker_tool(&ws, SwarmWorkerRole::Scout, "recall_memory", "{}").is_err());
 
         let _ = fs::remove_dir_all(&ws);
     }

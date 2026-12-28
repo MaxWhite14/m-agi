@@ -84,6 +84,10 @@ pub struct PersistedChatSession {
     pub masked_count: usize,
     pub compacted_count: usize,
     pub last_risk_pct: u8,
+    #[serde(default)]
+    pub native_cli_session: Option<(String, String)>,
+    #[serde(default)]
+    pub native_synced_turn_id: u64,
 }
 
 /// Lightweight listing metadata for a persisted chat session.
@@ -965,6 +969,8 @@ mod tests {
             masked_count: 1,
             compacted_count: 0,
             last_risk_pct: 15,
+            native_cli_session: None,
+            native_synced_turn_id: 0,
         };
         let newer = PersistedChatSession {
             schema_version: 1,
@@ -984,6 +990,8 @@ mod tests {
             masked_count: 0,
             compacted_count: 1,
             last_risk_pct: 5,
+            native_cli_session: None,
+            native_synced_turn_id: 0,
         };
 
         store
@@ -1035,6 +1043,49 @@ mod tests {
                 .map(|(_, s)| s.session_id),
             Some("chat-1".into())
         );
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[test]
+    fn persisted_chat_session_native_cli_session_round_trips() {
+        use std::collections::BTreeMap;
+
+        use crate::context::AnchoredSlots;
+
+        let ws = temp_workspace("native_cli_roundtrip");
+        let store = MemoryStore::open_for_workspace(&ws).expect("open store");
+        let sess = PersistedChatSession {
+            schema_version: 1,
+            session_id: "chat-native".into(),
+            title: "Native session".into(),
+            model_override: None,
+            updated_epoch: 300,
+            turns: Vec::new(),
+            anchored: AnchoredSlots::default(),
+            next_turn_id: 4,
+            chat_log: Vec::new(),
+            chat_thoughts: BTreeMap::new(),
+            context_tokens: 0,
+            masked_count: 0,
+            compacted_count: 0,
+            last_risk_pct: 0,
+            native_cli_session: Some(("codex".into(), "thread-abc".into())),
+            native_synced_turn_id: 3,
+        };
+
+        store
+            .save_chat_session("codex", &sess)
+            .expect("save native chat");
+        let (_, loaded) = store
+            .load_chat_session("chat-native")
+            .expect("load native chat")
+            .expect("exists");
+        assert_eq!(
+            loaded.native_cli_session,
+            Some(("codex".to_string(), "thread-abc".to_string()))
+        );
+        assert_eq!(loaded.native_synced_turn_id, 3);
+
         let _ = fs::remove_dir_all(&ws);
     }
 }

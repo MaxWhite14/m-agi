@@ -344,12 +344,44 @@ pub async fn stream_completion(
     enable_tools: bool,
     tx: mpsc::Sender<StreamEvent>,
 ) -> Result<(), String> {
+    stream_completion_with_session(
+        profile,
+        system_prefix,
+        anchored_delta,
+        turns,
+        None,
+        enable_tools,
+        tx,
+    )
+    .await
+}
+
+/// Streams a completion with optional native CLI session continuation (delta turns only).
+pub async fn stream_completion_with_session(
+    profile: &ProviderProfile,
+    system_prefix: &str,
+    anchored_delta: Option<&str>,
+    turns: &[IrTurn],
+    native_resume: Option<cli_sub::NativeCliResume<'_>>,
+    enable_tools: bool,
+    tx: mpsc::Sender<StreamEvent>,
+) -> Result<(), String> {
     match profile.category {
         ProviderCategory::SubscriptionCli => match profile.cli_protocol {
             Some(CliProtocol::AcpStdio) => {
                 acp::stream_acp(profile, system_prefix, anchored_delta, turns, tx).await
             }
-            _ => cli_sub::stream_cli(profile, system_prefix, anchored_delta, turns, tx).await,
+            _ => {
+                cli_sub::stream_cli_with_session(
+                    profile,
+                    system_prefix,
+                    anchored_delta,
+                    turns,
+                    native_resume,
+                    tx,
+                )
+                .await
+            }
         },
         ProviderCategory::ApiToken | ProviderCategory::LocalModel => {
             http_api::stream_http(

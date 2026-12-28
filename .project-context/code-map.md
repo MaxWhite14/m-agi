@@ -1,4 +1,4 @@
-# Code map — built against d76005633dacb9a7afa92dc731e45c51e9f303c0
+# Code map — built against 88d43fb46b7dab6831280d859b903e9ec19d7353
 
 ## Module boundaries
 - `crates/m-agi/` — native Rust Knowledge-First model aggregator, 3-tier SQLite FTS5 context compressor, parallel 3-node MAGI Council, and 60 FPS `ratatui` TUI (`Cargo.toml:1`)
@@ -22,10 +22,10 @@
 - `crates/m-agi/src/loadout_bridge.rs:95` — `LoadoutBridge`: JSON bridge to `kit/loadout.py`, nearest-preset `cycle_context_value`, `set_context_value`, `export_worker_routing()` (`.agent-workflow/routing.json` + `LOADOUT.md`) and `risk_threshold()`
 - `crates/m-agi/src/memory.rs:85` — `MemoryStore`: `rusqlite` FTS5 recall index (`WAL` + `busy_timeout`), `redact_secrets()` and `escape_fts5_query()`
 - `crates/m-agi/src/knowledge.rs:45` — `build_knowledge_prefix()`: deterministic cache-stable Tier-2 KV knowledge prefix from `.agent-workflow/`, `.project-context/` and active skills
-- `crates/m-agi/src/context.rs:60` — `ContextEngine`: Tier-1 Zero-LLM Observation Masking, Tier-3 5-slot Anchored Incremental Compaction, `call_<id8>` bi-map and cross-model `thinking`/`signature` sanitization
+- `crates/m-agi/src/context.rs:60` — `ContextEngine`: Tier-1 Zero-LLM Observation Masking (with `recall_memory` pointers), Tier-3 5-slot + iterative LLM compaction (`summarize_compaction_with_llm`), tool-pair boundary guard (`safe_tail_start`), native CLI session tracking, `call_<id8>` bi-map and cross-model `thinking`/`signature` sanitization
 - `crates/m-agi/src/provider/mod.rs:15` — `discover_providers()` and `stream_completion()` unified dispatch across CLI subscriptions, ACP `stdio` and HTTP/SSE
 - `crates/m-agi/src/provider/catalog.rs:1` — live async model catalog discovery (`/models` HTTP APIs, `agy`/`opencode`/`hermes` CLI probes, `models.dev` + `openrouter` vendor registries, Triton v2 index and `models_cache.json`)
-- `crates/m-agi/src/provider/cli_sub.rs:20` — `stream_cli()`: `claude` `stream-json`, `codex --json` and `zcode` subprocess driver (`kill_on_drop`, `M_AGI_SUBPROCESS=1`)
+- `crates/m-agi/src/provider/cli_sub.rs:20` — `stream_cli()` / `stream_cli_with_session()`: `claude` `stream-json`, `codex --json`, `agy` and `zcode` subprocess driver with native CLI session continuation (`--conversation`/`--resume`/`exec resume`, delta-only turns, `kill_on_drop`, `M_AGI_SUBPROCESS=1`)
 - `crates/m-agi/src/provider/acp.rs:25` — `stream_acp()`: Agent Client Protocol JSON-RPC 2.0 `stdio` driver (`opencode acp`, `hermes`, `gemini --acp`)
 - `crates/m-agi/src/provider/http_api.rs:30` — `stream_http()`: OpenAI/OpenRouter/vLLM/Ollama/Triton, Anthropic Messages (`cache_control`) and Gemini SSE drivers (`Policy::none()` redirect guard)
 - `crates/m-agi/src/tools.rs:25` — `ToolExecutor`: workspace-bounded `read_file`/`write_file`/`edit_file`/`.gitignore`-aware `search_text`/`run_shell` tools and `verify_diff.py` gate
