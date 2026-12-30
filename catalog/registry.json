@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-29T11:50:16Z",
+  "updated_at": "2026-12-30T11:26:28Z",
   "skills": [
     {
       "id": "obra-brainstorming",
       "name": "brainstorming",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "You MUST use this before any creative work - creating features, building components, adding functionality...",
       "url": "https://github.com/obra/superpowers/tree/main/skills/brainstorming",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/brainstorming/SKILL.md",
@@ -21,7 +21,7 @@
     {
       "id": "obra-diagnosing-superpowers",
       "name": "diagnosing-superpowers",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when a superpowers session went wrong and your human partner wants to know why — repeated work...",
       "url": "https://github.com/obra/superpowers/tree/main/skills/diagnosing-superpowers",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/diagnosing-superpowers/SKILL.md",
@@ -37,7 +37,7 @@
     {
       "id": "obra-dispatching-parallel-agents",
       "name": "dispatching-parallel-agents",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies",
       "url": "https://github.com/obra/superpowers/tree/main/skills/dispatching-parallel-agents",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/dispatching-parallel-agents/SKILL.md",
@@ -53,7 +53,7 @@
     {
       "id": "obra-executing-plans",
       "name": "executing-plans",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when executing an implementation plan in the current session as the implementer yourself — your human...",
       "url": "https://github.com/obra/superpowers/tree/main/skills/executing-plans",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/executing-plans/SKILL.md",
@@ -69,7 +69,7 @@
     {
       "id": "obra-finishing-a-development-branch",
       "name": "finishing-a-development-branch",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when implementation is complete, all tests pass, and you need to decide how to integrate the work",
       "url": "https://github.com/obra/superpowers/tree/main/skills/finishing-a-development-branch",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/finishing-a-development-branch/SKILL.md",
@@ -85,7 +85,7 @@
     {
       "id": "obra-receiving-code-review",
       "name": "receiving-code-review",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when receiving code review feedback, before implementing suggestions, especially if feedback seems...",
       "url": "https://github.com/obra/superpowers/tree/main/skills/receiving-code-review",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/receiving-code-review/SKILL.md",
@@ -101,7 +101,7 @@
     {
       "id": "obra-requesting-code-review",
       "name": "requesting-code-review",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when completing tasks, implementing major features, or before merging to verify work meets requirements",
       "url": "https://github.com/obra/superpowers/tree/main/skills/requesting-code-review",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/requesting-code-review/SKILL.md",
@@ -117,7 +117,7 @@
     {
       "id": "obra-subagent-driven-development",
       "name": "subagent-driven-development",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when executing implementation plans with independent tasks in the current session",
       "url": "https://github.com/obra/superpowers/tree/main/skills/subagent-driven-development",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/subagent-driven-development/SKILL.md",
@@ -133,7 +133,7 @@
     {
       "id": "obra-systematic-debugging",
       "name": "systematic-debugging",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes",
       "url": "https://github.com/obra/superpowers/tree/main/skills/systematic-debugging",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/systematic-debugging/SKILL.md",
@@ -149,7 +149,7 @@
     {
       "id": "obra-test-driven-development",
       "name": "test-driven-development",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when implementing any feature or bugfix, before writing implementation code",
       "url": "https://github.com/obra/superpowers/tree/main/skills/test-driven-development",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/test-driven-development/SKILL.md",
@@ -165,7 +165,7 @@
     {
       "id": "obra-using-git-worktrees",
       "name": "using-git-worktrees",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when starting feature work that needs isolation from current workspace or before executing...",
       "url": "https://github.com/obra/superpowers/tree/main/skills/using-git-worktrees",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/using-git-worktrees/SKILL.md",
@@ -181,7 +181,7 @@
     {
       "id": "obra-using-superpowers",
       "name": "using-superpowers",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when starting any conversation - establishes how to find and use skills, requiring skill invocation...",
       "url": "https://github.com/obra/superpowers/tree/main/skills/using-superpowers",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/using-superpowers/SKILL.md",
@@ -197,7 +197,7 @@
     {
       "id": "obra-verification-before-completion",
       "name": "verification-before-completion",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when about to claim work is complete, fixed, or passing, before committing or creating PRs - requires...",
       "url": "https://github.com/obra/superpowers/tree/main/skills/verification-before-completion",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/verification-before-completion/SKILL.md",
@@ -213,7 +213,7 @@
     {
       "id": "obra-writing-plans",
       "name": "writing-plans",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when you have a spec or requirements for a multi-step task, before touching code",
       "url": "https://github.com/obra/superpowers/tree/main/skills/writing-plans",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/writing-plans/SKILL.md",
@@ -229,7 +229,7 @@
     {
       "id": "obra-writing-skills",
       "name": "writing-skills",
-      "stars": 345331,
+      "stars": 345800,
       "summary": "Use when creating new skills, editing existing skills, or verifying skills work before deployment",
       "url": "https://github.com/obra/superpowers/tree/main/skills/writing-skills",
       "raw_url": "https://raw.githubusercontent.com/obra/superpowers/main/skills/writing-skills/SKILL.md",
@@ -245,7 +245,7 @@
     {
       "id": "anthropics-academy-guide",
       "name": "academy-guide",
-      "stars": 213339,
+      "stars": 213643,
       "summary": ">",
       "url": "https://github.com/anthropics/skills/tree/main/skills/academy-guide",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/academy-guide/SKILL.md",
@@ -261,7 +261,7 @@
     {
       "id": "anthropics-algorithmic-art",
       "name": "algorithmic-art",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Creating algorithmic art using p5.js with seeded randomness and interactive parameter exploration. Use...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/algorithmic-art",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/algorithmic-art/SKILL.md",
@@ -277,7 +277,7 @@
     {
       "id": "anthropics-brand-guidelines",
       "name": "brand-guidelines",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Applies Anthropic's official brand colors and typography to any sort of artifact that may benefit from...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/brand-guidelines",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/brand-guidelines/SKILL.md",
@@ -293,7 +293,7 @@
     {
       "id": "anthropics-canvas-design",
       "name": "canvas-design",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/canvas-design",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/canvas-design/SKILL.md",
@@ -309,7 +309,7 @@
     {
       "id": "anthropics-claude-api",
       "name": "claude-api",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "|-",
       "url": "https://github.com/anthropics/skills/tree/main/skills/claude-api",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/claude-api/SKILL.md",
@@ -325,7 +325,7 @@
     {
       "id": "anthropics-discernment-nudge",
       "name": "discernment-nudge",
-      "stars": 213339,
+      "stars": 213643,
       "summary": ">",
       "url": "https://github.com/anthropics/skills/tree/main/skills/discernment-nudge",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/discernment-nudge/SKILL.md",
@@ -341,7 +341,7 @@
     {
       "id": "anthropics-doc-coauthoring",
       "name": "doc-coauthoring",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Guide users through a structured workflow for co-authoring documentation. Use when user wants to write...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/doc-coauthoring",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/doc-coauthoring/SKILL.md",
@@ -357,7 +357,7 @@
     {
       "id": "anthropics-docx",
       "name": "docx",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files)...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/docx",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/docx/SKILL.md",
@@ -373,7 +373,7 @@
     {
       "id": "anthropics-frontend-design",
       "name": "frontend-design",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one....",
       "url": "https://github.com/anthropics/skills/tree/main/skills/frontend-design",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/frontend-design/SKILL.md",
@@ -389,7 +389,7 @@
     {
       "id": "anthropics-internal-comms",
       "name": "internal-comms",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "A set of resources to help me write all kinds of internal communications, using the formats that my...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/internal-comms",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/internal-comms/SKILL.md",
@@ -405,7 +405,7 @@
     {
       "id": "anthropics-mcp-builder",
       "name": "mcp-builder",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/mcp-builder",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/mcp-builder/SKILL.md",
@@ -421,7 +421,7 @@
     {
       "id": "anthropics-pdf",
       "name": "pdf",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extracting...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/pdf",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/pdf/SKILL.md",
@@ -437,7 +437,7 @@
     {
       "id": "anthropics-pptx",
       "name": "pptx",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. This...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/pptx",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/pptx/SKILL.md",
@@ -453,7 +453,7 @@
     {
       "id": "anthropics-skill-creator",
       "name": "skill-creator",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Create new skills, modify and improve existing skills, and measure skill performance. Use when users want...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/skill-creator",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/skill-creator/SKILL.md",
@@ -469,7 +469,7 @@
     {
       "id": "anthropics-slack-gif-creator",
       "name": "slack-gif-creator",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Knowledge and utilities for creating animated GIFs optimized for Slack. Provides constraints, validation...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/slack-gif-creator",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/slack-gif-creator/SKILL.md",
@@ -485,7 +485,7 @@
     {
       "id": "anthropics-template",
       "name": "template-skill",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Replace with description of the skill and when Claude should use it.",
       "url": "https://github.com/anthropics/skills/tree/main/template",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/template/SKILL.md",
@@ -501,7 +501,7 @@
     {
       "id": "anthropics-theme-factory",
       "name": "theme-factory",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Toolkit for styling artifacts with a theme. These artifacts can be slides, docs, reportings, HTML landing...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/theme-factory",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/theme-factory/SKILL.md",
@@ -517,7 +517,7 @@
     {
       "id": "anthropics-web-artifacts-builder",
       "name": "web-artifacts-builder",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Suite of tools for creating elaborate, multi-component claude.ai HTML artifacts using modern frontend web...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/web-artifacts-builder",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/web-artifacts-builder/SKILL.md",
@@ -533,7 +533,7 @@
     {
       "id": "anthropics-webapp-testing",
       "name": "webapp-testing",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Toolkit for interacting with and testing local web applications using Playwright. Supports verifying...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/webapp-testing",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/webapp-testing/SKILL.md",
@@ -549,7 +549,7 @@
     {
       "id": "anthropics-xlsx",
       "name": "xlsx",
-      "stars": 213339,
+      "stars": 213643,
       "summary": "Use this skill any time a spreadsheet file is the primary input or output. This means any task where the...",
       "url": "https://github.com/anthropics/skills/tree/main/skills/xlsx",
       "raw_url": "https://raw.githubusercontent.com/anthropics/skills/main/skills/xlsx/SKILL.md",
@@ -565,7 +565,7 @@
     {
       "id": "composiohq-21risk-automation",
       "name": "-21risk-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/-21risk-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/-21risk-automation/SKILL.md",
@@ -581,7 +581,7 @@
     {
       "id": "composiohq-2chat-automation",
       "name": "-2chat-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/-2chat-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/-2chat-automation/SKILL.md",
@@ -597,7 +597,7 @@
     {
       "id": "composiohq-ably-automation",
       "name": "ably-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/ably-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/ably-automation/SKILL.md",
@@ -613,7 +613,7 @@
     {
       "id": "composiohq-abstract-automation",
       "name": "abstract-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/abstract-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/abstract-automation/SKILL.md",
@@ -629,7 +629,7 @@
     {
       "id": "composiohq-abuselpdb-automation",
       "name": "abuselpdb-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/abuselpdb-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/abuselpdb-automation/SKILL.md",
@@ -645,7 +645,7 @@
     {
       "id": "composiohq-abyssale-automation",
       "name": "abyssale-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/abyssale-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/abyssale-automation/SKILL.md",
@@ -661,7 +661,7 @@
     {
       "id": "composiohq-accelo-automation",
       "name": "accelo-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/accelo-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/accelo-automation/SKILL.md",
@@ -677,7 +677,7 @@
     {
       "id": "composiohq-accredible-certificates-automation",
       "name": "accredible-certificates-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/accredible-certificates-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/accredible-certificates-automation/SKILL.md",
@@ -693,7 +693,7 @@
     {
       "id": "composiohq-acculynx-automation",
       "name": "acculynx-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/acculynx-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/acculynx-automation/SKILL.md",
@@ -709,7 +709,7 @@
     {
       "id": "composiohq-active-campaign-automation",
       "name": "active-campaign-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/active-campaign-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/active-campaign-automation/SKILL.md",
@@ -725,7 +725,7 @@
     {
       "id": "composiohq-addresszen-automation",
       "name": "addresszen-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/addresszen-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/addresszen-automation/SKILL.md",
@@ -741,7 +741,7 @@
     {
       "id": "composiohq-adobe-automation",
       "name": "adobe-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/adobe-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/adobe-automation/SKILL.md",
@@ -757,7 +757,7 @@
     {
       "id": "composiohq-adrapid-automation",
       "name": "adrapid-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/adrapid-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/adrapid-automation/SKILL.md",
@@ -773,7 +773,7 @@
     {
       "id": "composiohq-adyntel-automation",
       "name": "adyntel-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/adyntel-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/adyntel-automation/SKILL.md",
@@ -789,7 +789,7 @@
     {
       "id": "composiohq-aero-workflow-automation",
       "name": "aero-workflow-automation",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/composio-skills/aero-workflow-automation",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/composio-skills/aero-workflow-automation/SKILL.md",
@@ -805,7 +805,7 @@
     {
       "id": "composiohq-artifacts-builder",
       "name": "artifacts-builder",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/artifacts-builder",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/artifacts-builder/SKILL.md",
@@ -821,7 +821,7 @@
     {
       "id": "composiohq-brand-guidelines",
       "name": "brand-guidelines",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/brand-guidelines",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/brand-guidelines/SKILL.md",
@@ -837,7 +837,7 @@
     {
       "id": "composiohq-canvas-design",
       "name": "canvas-design",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/canvas-design",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/canvas-design/SKILL.md",
@@ -853,7 +853,7 @@
     {
       "id": "composiohq-changelog-generator",
       "name": "changelog-generator",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/changelog-generator",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/changelog-generator/SKILL.md",
@@ -869,7 +869,7 @@
     {
       "id": "composiohq-competitive-ads-extractor",
       "name": "competitive-ads-extractor",
-      "stars": 82441,
+      "stars": 82496,
       "summary": "A curated list of awesome Claude Skills, resources, and tools for customizing Claude AI workflows",
       "url": "https://github.com/ComposioHQ/awesome-claude-skills/tree/master/competitive-ads-extractor",
       "raw_url": "https://raw.githubusercontent.com/ComposioHQ/awesome-claude-skills/master/competitive-ads-extractor/SKILL.md",
@@ -885,7 +885,7 @@
     {
       "id": "vercel-labs-deploy-to-vercel",
       "name": "deploy-to-vercel",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Deploy applications and websites to Vercel. Use when the user requests deployment actions like \"deploy my...",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/deploy-to-vercel",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/deploy-to-vercel/SKILL.md",
@@ -901,7 +901,7 @@
     {
       "id": "vercel-labs-vercel-cli-with-tokens",
       "name": "vercel-cli-with-tokens",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Deploy and manage projects on Vercel using token-based authentication. Use when working with Vercel CLI...",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/vercel-cli-with-tokens",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/vercel-cli-with-tokens/SKILL.md",
@@ -917,7 +917,7 @@
     {
       "id": "vercel-labs-composition-patterns",
       "name": "vercel-composition-patterns",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Vercel's official collection of agent skills",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/composition-patterns",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/composition-patterns/SKILL.md",
@@ -933,7 +933,7 @@
     {
       "id": "vercel-labs-vercel-optimize",
       "name": "vercel-optimize",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Use for Vercel cost and performance optimization on deployed projects, especially Next.js, SvelteKit...",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/vercel-optimize",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/vercel-optimize/SKILL.md",
@@ -949,7 +949,7 @@
     {
       "id": "vercel-labs-react-best-practices",
       "name": "vercel-react-best-practices",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "React and Next.js performance optimization guidelines from Vercel Engineering. This skill should be used...",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/react-best-practices",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/react-best-practices/SKILL.md",
@@ -965,7 +965,7 @@
     {
       "id": "vercel-labs-react-native-skills",
       "name": "vercel-react-native-skills",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Vercel's official collection of agent skills",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/react-native-skills",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/react-native-skills/SKILL.md",
@@ -981,7 +981,7 @@
     {
       "id": "vercel-labs-react-view-transitions",
       "name": "vercel-react-view-transitions",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Guide for implementing smooth, native-feeling animations using React's View Transition API...",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/react-view-transitions",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/react-view-transitions/SKILL.md",
@@ -997,7 +997,7 @@
     {
       "id": "vercel-labs-web-design-guidelines",
       "name": "web-design-guidelines",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Review UI code for Web Interface Guidelines compliance. Use when asked to \"review my UI\", \"check...",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design-guidelines",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/web-design-guidelines/SKILL.md",
@@ -1013,7 +1013,7 @@
     {
       "id": "vercel-labs-writing-guidelines",
       "name": "writing-guidelines",
-      "stars": 36501,
+      "stars": 36540,
       "summary": "Review docs/prose for Writing Guidelines compliance. Use when asked to \"review my docs\", \"check writing...",
       "url": "https://github.com/vercel-labs/agent-skills/tree/main/skills/writing-guidelines",
       "raw_url": "https://raw.githubusercontent.com/vercel-labs/agent-skills/main/skills/writing-guidelines/SKILL.md",
@@ -1029,7 +1029,7 @@
     {
       "id": "trailofbits-agentic-actions-auditor",
       "name": "agentic-actions-auditor",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Audits GitHub Actions workflows for security vulnerabilities in AI agent integrations including Claude...",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/agentic-actions-auditor/skills/agentic-actions-auditor",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/agentic-actions-auditor/skills/agentic-actions-auditor/SKILL.md",
@@ -1045,7 +1045,7 @@
     {
       "id": "trailofbits-algorand-vulnerability-scanner",
       "name": "algorand-vulnerability-scanner",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/building-secure-contracts/skills/algorand-vulnerability-scanner",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/building-secure-contracts/skills/algorand-vulnerability-scanner/SKILL.md",
@@ -1061,7 +1061,7 @@
     {
       "id": "trailofbits-audit-context-building",
       "name": "audit-context-building",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/audit-context-building/skills/audit-context-building",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/audit-context-building/skills/audit-context-building/SKILL.md",
@@ -1077,7 +1077,7 @@
     {
       "id": "trailofbits-audit-prep-assistant",
       "name": "audit-prep-assistant",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/building-secure-contracts/skills/audit-prep-assistant",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/building-secure-contracts/skills/audit-prep-assistant/SKILL.md",
@@ -1093,7 +1093,7 @@
     {
       "id": "trailofbits-burpsuite-project-parser",
       "name": "burpsuite-project-parser",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/burpsuite-project-parser/skills/burpsuite-project-parser",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/burpsuite-project-parser/skills/burpsuite-project-parser/SKILL.md",
@@ -1109,7 +1109,7 @@
     {
       "id": "trailofbits-c-review",
       "name": "c-review",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/c-review/skills/c-review",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/c-review/skills/c-review/SKILL.md",
@@ -1125,7 +1125,7 @@
     {
       "id": "trailofbits-cairo-vulnerability-scanner",
       "name": "cairo-vulnerability-scanner",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/building-secure-contracts/skills/cairo-vulnerability-scanner",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/building-secure-contracts/skills/cairo-vulnerability-scanner/SKILL.md",
@@ -1141,7 +1141,7 @@
     {
       "id": "trailofbits-chrome-mcp-troubleshooting",
       "name": "chrome-mcp-troubleshooting",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/chrome-mcp-troubleshooting/skills/chrome-mcp-troubleshooting",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/chrome-mcp-troubleshooting/skills/chrome-mcp-troubleshooting/SKILL.md",
@@ -1157,7 +1157,7 @@
     {
       "id": "trailofbits-code-improver",
       "name": "code-improver",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/code-improver/skills/code-improver",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/code-improver/skills/code-improver/SKILL.md",
@@ -1173,7 +1173,7 @@
     {
       "id": "trailofbits-code-maturity-assessor",
       "name": "code-maturity-assessor",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/building-secure-contracts/skills/code-maturity-assessor",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/building-secure-contracts/skills/code-maturity-assessor/SKILL.md",
@@ -1189,7 +1189,7 @@
     {
       "id": "trailofbits-cosmos-vulnerability-scanner",
       "name": "cosmos-vulnerability-scanner",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/building-secure-contracts/skills/cosmos-vulnerability-scanner",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/building-secure-contracts/skills/cosmos-vulnerability-scanner/SKILL.md",
@@ -1205,7 +1205,7 @@
     {
       "id": "trailofbits-guidelines-advisor",
       "name": "guidelines-advisor",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/building-secure-contracts/skills/guidelines-advisor",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/building-secure-contracts/skills/guidelines-advisor/SKILL.md",
@@ -1221,7 +1221,7 @@
     {
       "id": "trailofbits-pr-improver",
       "name": "pr-improver",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/code-improver/skills/pr-improver",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/code-improver/skills/pr-improver/SKILL.md",
@@ -1237,7 +1237,7 @@
     {
       "id": "trailofbits-review-pr",
       "name": "review-pr",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/code-improver/tests/fixtures/pr-review-toolkit/skills/review-pr",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/code-improver/tests/fixtures/pr-review-toolkit/skills/review-pr/SKILL.md",
@@ -1253,7 +1253,7 @@
     {
       "id": "trailofbits-secure-workflow-guide",
       "name": "secure-workflow-guide",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/building-secure-contracts/skills/secure-workflow-guide",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/building-secure-contracts/skills/secure-workflow-guide/SKILL.md",
@@ -1269,7 +1269,7 @@
     {
       "id": "trailofbits-skill-improver",
       "name": "skill-improver",
-      "stars": 9214,
+      "stars": 9226,
       "summary": "Trail of Bits skills for security research, vulnerability detection, and audit workflows",
       "url": "https://github.com/trailofbits/skills/tree/main/plugins/code-improver/skills/skill-improver",
       "raw_url": "https://raw.githubusercontent.com/trailofbits/skills/main/plugins/code-improver/skills/skill-improver/SKILL.md",
@@ -1287,7 +1287,7 @@
     {
       "id": "n8n-io-n8n",
       "name": "n8n",
-      "stars": 215924,
+      "stars": 216029,
       "summary": "Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom...",
       "url": "https://github.com/n8n-io/n8n",
       "command": "npx",
@@ -1307,7 +1307,7 @@
     {
       "id": "d4vinci-scrapling",
       "name": "Scrapling",
-      "stars": 110966,
+      "stars": 111062,
       "summary": "🕷️ The BEST Web Scraping framework that handles everything from a single request to a full-scale crawl!...",
       "url": "https://github.com/D4Vinci/Scrapling",
       "command": "npx",
@@ -1327,7 +1327,7 @@
     {
       "id": "google-gemini-gemini-cli",
       "name": "gemini-cli",
-      "stars": 110384,
+      "stars": 110417,
       "summary": "An open-source AI agent that brings the power of Gemini directly into your terminal.",
       "url": "https://github.com/google-gemini/gemini-cli",
       "command": "npx",
@@ -1347,7 +1347,7 @@
     {
       "id": "koala73-worldmonitor",
       "name": "worldmonitor",
-      "stars": 96411,
+      "stars": 96516,
       "summary": "Open-source real-time global intelligence dashboard, REST API, and MCP server — live geopolitics...",
       "url": "https://github.com/koala73/worldmonitor",
       "command": "npx",
@@ -1367,7 +1367,7 @@
     {
       "id": "mvanhorn-last30days-skill",
       "name": "last30days-skill",
-      "stars": 88601,
+      "stars": 88918,
       "summary": "The #1 agentic social search engine. AI agent skill that researches any topic across Reddit, X, YouTube...",
       "url": "https://github.com/mvanhorn/last30days-skill",
       "command": "npx",
@@ -1387,7 +1387,7 @@
     {
       "id": "ruvnet-ruflo",
       "name": "ruflo",
-      "stars": 85588,
+      "stars": 85674,
       "summary": "🌊 The original agent harness. Deploy intelligent multi-player swarms, coordinate autonomous workflows, and...",
       "url": "https://github.com/ruvnet/ruflo",
       "command": "npx",
@@ -1407,7 +1407,7 @@
     {
       "id": "upstash-context7",
       "name": "context7",
-      "stars": 67112,
+      "stars": 67150,
       "summary": "Context7 Platform -- Up-to-date docs for AI agents",
       "url": "https://github.com/upstash/context7",
       "command": "npx",
@@ -1427,7 +1427,7 @@
     {
       "id": "chromedevtools-chrome-devtools-mcp",
       "name": "chrome-devtools-mcp",
-      "stars": 64940,
+      "stars": 65000,
       "summary": "Chrome DevTools for coding agents",
       "url": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
       "command": "npx",
@@ -1447,7 +1447,7 @@
     {
       "id": "sansan0-trendradar",
       "name": "TrendRadar",
-      "stars": 64940,
+      "stars": 64986,
       "summary": "⭐AI-driven public opinion & trend monitor with multi-platform aggregation, RSS, web search, MCP & smart...",
       "url": "https://github.com/sansan0/TrendRadar",
       "command": "npx",
@@ -1467,7 +1467,7 @@
     {
       "id": "deusdata-codebase-memory-mcp",
       "name": "codebase-memory-mcp",
-      "stars": 50452,
+      "stars": 50486,
       "summary": "Local code intelligence for developers and AI agents. Connect code, docs and infrastructure in a...",
       "url": "https://github.com/DeusData/codebase-memory-mcp",
       "command": "npx",
@@ -1487,7 +1487,7 @@
     {
       "id": "reactive-resume-reactive-resume",
       "name": "reactive-resume",
-      "stars": 47041,
+      "stars": 47068,
       "summary": "A one-of-a-kind resume builder that keeps your privacy in mind. Completely secure, customizable, portable...",
       "url": "https://github.com/reactive-resume/reactive-resume",
       "command": "npx",
@@ -1507,7 +1507,7 @@
     {
       "id": "mksglu-context-mode",
       "name": "context-mode",
-      "stars": 45122,
+      "stars": 45276,
       "summary": "Free, local plugin that keeps tool output out of your coding agent's context window. Sandbox and SQLite...",
       "url": "https://github.com/mksglu/context-mode",
       "command": "npx",
@@ -1527,7 +1527,7 @@
     {
       "id": "bytedance-ui-tars-desktop",
       "name": "UI-TARS-desktop",
-      "stars": 39597,
+      "stars": 39592,
       "summary": "The Open-Source Multimodal AI Agent Stack: Connecting Cutting-Edge AI Models and Agent Infra",
       "url": "https://github.com/bytedance/UI-TARS-desktop",
       "command": "npx",
@@ -1547,7 +1547,7 @@
     {
       "id": "dayuanjiang-next-ai-draw-io",
       "name": "next-ai-draw-io",
-      "stars": 37762,
+      "stars": 37764,
       "summary": "Draw and edit draw.io diagrams by chatting with an AI. Web app, desktop app, and an MCP server for Claude...",
       "url": "https://github.com/DayuanJiang/next-ai-draw-io",
       "command": "npx",
@@ -1567,7 +1567,7 @@
     {
       "id": "github-github-mcp-server",
       "name": "github-mcp-server",
-      "stars": 35630,
+      "stars": 35645,
       "summary": "GitHub's official MCP Server",
       "url": "https://github.com/github/github-mcp-server",
       "command": "npx",
@@ -1586,7 +1586,7 @@
     {
       "id": "feder-cr-jobs-applier-ai-agent",
       "name": "Jobs_Applier_AI_Agent",
-      "stars": 32971,
+      "stars": 32980,
       "summary": "AIHawk: AI job application bot. Finds jobs that match your resume and fills in the applications. You read...",
       "url": "https://github.com/feder-cr/Jobs_Applier_AI_Agent",
       "command": "npx",
@@ -1606,7 +1606,7 @@
     {
       "id": "oraios-serena",
       "name": "serena",
-      "stars": 32604,
+      "stars": 32631,
       "summary": "A powerful MCP toolkit for coding, providing semantic retrieval and editing capabilities - the IDE for...",
       "url": "https://github.com/oraios/serena",
       "command": "npx",
@@ -1624,29 +1624,9 @@
       "install_hint": "See https://github.com/oraios/serena for installation instructions"
     },
     {
-      "id": "assafelovic-gpt-researcher",
-      "name": "gpt-researcher",
-      "stars": 31390,
-      "summary": "An autonomous agent that conducts deep research on any data using any LLM providers",
-      "url": "https://github.com/assafelovic/gpt-researcher",
-      "command": "npx",
-      "args": [
-        "-y",
-        "gpt-researcher"
-      ],
-      "tags": [
-        "agent",
-        "ai",
-        "automation",
-        "deepresearch",
-        "llms"
-      ],
-      "install_hint": "See https://github.com/assafelovic/gpt-researcher for installation instructions"
-    },
-    {
       "id": "yikart-aitoearn",
       "name": "AiToEarn",
-      "stars": 31373,
+      "stars": 31431,
       "summary": "Let's use AI to Earn!",
       "url": "https://github.com/yikart/AiToEarn",
       "command": "npx",
@@ -1664,9 +1644,29 @@
       "install_hint": "See https://github.com/yikart/AiToEarn for installation instructions"
     },
     {
+      "id": "assafelovic-gpt-researcher",
+      "name": "gpt-researcher",
+      "stars": 31401,
+      "summary": "An autonomous agent that conducts deep research on any data using any LLM providers",
+      "url": "https://github.com/assafelovic/gpt-researcher",
+      "command": "npx",
+      "args": [
+        "-y",
+        "gpt-researcher"
+      ],
+      "tags": [
+        "agent",
+        "ai",
+        "automation",
+        "deepresearch",
+        "llms"
+      ],
+      "install_hint": "See https://github.com/assafelovic/gpt-researcher for installation instructions"
+    },
+    {
       "id": "xerj-org-xerj",
       "name": "xerj",
-      "stars": 28059,
+      "stars": 28079,
       "summary": "AI search engine and MCP server for bots and agents. One Rust binary indexes code, docs, logs, JSONL/CSV...",
       "url": "https://github.com/xerj-org/xerj",
       "command": "npx",
@@ -1686,7 +1686,7 @@
     {
       "id": "pascalorg-editor",
       "name": "editor",
-      "stars": 27068,
+      "stars": 27101,
       "summary": "Open-source 3D architecture software for AECO, scan-to-BIM. Agent-friendly, browser-first, MCP, CLI.",
       "url": "https://github.com/pascalorg/editor",
       "command": "npx",
@@ -1706,7 +1706,7 @@
     {
       "id": "activepieces-activepieces",
       "name": "activepieces",
-      "stars": 26371,
+      "stars": 26389,
       "summary": "AI Agents & MCPs & AI Workflow Automation • (~400 MCP servers for AI agents) • AI Automation / AI Agent...",
       "url": "https://github.com/activepieces/activepieces",
       "command": "npx",
@@ -1726,7 +1726,7 @@
     {
       "id": "zhouxiaoka-autoclip",
       "name": "autoclip",
-      "stars": 25609,
+      "stars": 25696,
       "summary": "AutoClip｜The open-source OpusClip alternative — local-first AI clipping & MCP server, zero subscriptions....",
       "url": "https://github.com/zhouxiaoka/autoclip",
       "command": "npx",
@@ -1746,7 +1746,7 @@
     {
       "id": "modelcontextprotocol-python-sdk",
       "name": "python-sdk",
-      "stars": 25319,
+      "stars": 25331,
       "summary": "The official Python SDK for Model Context Protocol servers and clients",
       "url": "https://github.com/modelcontextprotocol/python-sdk",
       "command": "npx",
@@ -1766,7 +1766,7 @@
     {
       "id": "1panel-dev-maxkb",
       "name": "MaxKB",
-      "stars": 23781,
+      "stars": 23789,
       "summary": "🔥 MaxKB is an open-source platform for building enterprise-grade agents. 强大易用的开源企业级智能体平台。",
       "url": "https://github.com/1Panel-dev/MaxKB",
       "command": "npx",
@@ -1786,7 +1786,7 @@
     {
       "id": "czlonkowski-n8n-mcp",
       "name": "n8n-mcp",
-      "stars": 23474,
+      "stars": 23483,
       "summary": "MCP server that lets Claude, ChatGPT, Cursor and other AI assistants operate n8n: debug, edit, validate...",
       "url": "https://github.com/czlonkowski/n8n-mcp",
       "command": "npx",
@@ -1806,7 +1806,7 @@
     {
       "id": "apify-apify-mcp-server",
       "name": "apify-mcp-server",
-      "stars": 23024,
+      "stars": 23150,
       "summary": "The Apify MCP server enables your AI agents to extract data from social media, search engines, maps...",
       "url": "https://github.com/apify/apify-mcp-server",
       "command": "npx",
@@ -1826,7 +1826,7 @@
     {
       "id": "evil0ctal-douyin-tiktok-download-api",
       "name": "Douyin_TikTok_Download_API",
-      "stars": 22203,
+      "stars": 22215,
       "summary": "🚀 自托管的抖音、TikTok 数据采集与无水印视频下载 API，支持 AI agent 通过 MCP 调用与离线语音转文字，Docker 一键部署。| Self-hosted TikTok & Douyin...",
       "url": "https://github.com/Evil0ctal/Douyin_TikTok_Download_API",
       "command": "npx",
@@ -1846,7 +1846,7 @@
     {
       "id": "modelscope-funasr",
       "name": "FunASR",
-      "stars": 21507,
+      "stars": 21518,
       "summary": "Open-source speech recognition toolkit for training, inference, streaming ASR, VAD, punctuation, speaker...",
       "url": "https://github.com/modelscope/FunASR",
       "command": "npx",
@@ -1866,7 +1866,7 @@
     {
       "id": "wanshuiyin-auto-claude-code-research-in-sleep",
       "name": "Auto-claude-code-research-in-sleep",
-      "stars": 21453,
+      "stars": 21509,
       "summary": "ARIS ⚔️ (Auto-Research-In-Sleep) — Lightweight Markdown-only skills for autonomous ML research...",
       "url": "https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep",
       "command": "npx",
@@ -1886,7 +1886,7 @@
     {
       "id": "rocketride-org-rocketride-server",
       "name": "rocketride-server",
-      "stars": 19775,
+      "stars": 19771,
       "summary": "RocketRide is an open source AI meta-harness with the only enterprise-grade runtime built on C++. Build...",
       "url": "https://github.com/rocketride-org/rocketride-server",
       "command": "npx",
@@ -1906,7 +1906,7 @@
     {
       "id": "nukeop-nuclear",
       "name": "nuclear",
-      "stars": 19240,
+      "stars": 19244,
       "summary": "Streaming music player that finds free music for you",
       "url": "https://github.com/nukeop/nuclear",
       "command": "npx",
@@ -1926,7 +1926,7 @@
     {
       "id": "kajisho5-ffmpeg-skill",
       "name": "ffmpeg-skill",
-      "stars": 19073,
+      "stars": 19234,
       "summary": "Video editing for AI agents: say what should change, one call makes it with FFmpeg on your machine and...",
       "url": "https://github.com/kajisho5/ffmpeg-skill",
       "command": "npx",
@@ -1946,7 +1946,7 @@
     {
       "id": "xpzouying-xiaohongshu-mcp",
       "name": "xiaohongshu-mcp",
-      "stars": 18105,
+      "stars": 18131,
       "summary": "MCP for xiaohongshu.com",
       "url": "https://github.com/xpzouying/xiaohongshu-mcp",
       "command": "npx",
@@ -1964,7 +1964,7 @@
     {
       "id": "microsoft-mcp-for-beginners",
       "name": "mcp-for-beginners",
-      "stars": 17961,
+      "stars": 17966,
       "summary": "This open-source curriculum introduces the fundamentals of Model Context Protocol (MCP) through...",
       "url": "https://github.com/microsoft/mcp-for-beginners",
       "command": "npx",
@@ -1984,7 +1984,7 @@
     {
       "id": "modsetter-surfsense",
       "name": "SurfSense",
-      "stars": 17595,
+      "stars": 17602,
       "summary": "Air-gapped, private AI for confidential documents. Open-source NotebookLM alternative that runs on your...",
       "url": "https://github.com/MODSetter/SurfSense",
       "command": "npx",
@@ -2004,7 +2004,7 @@
     {
       "id": "0x4m4-hexstrike-ai",
       "name": "hexstrike-ai",
-      "stars": 17217,
+      "stars": 17397,
       "summary": "HexStrike AI MCP Agents is an advanced MCP server that lets AI agents (Claude, GPT, Copilot, etc.)...",
       "url": "https://github.com/0x4m4/hexstrike-ai",
       "command": "npx",
@@ -2024,7 +2024,7 @@
     {
       "id": "triggerdotdev-trigger-dev",
       "name": "trigger.dev",
-      "stars": 17038,
+      "stars": 17042,
       "summary": "Trigger.dev – build and deploy durable AI agents and workflows",
       "url": "https://github.com/triggerdotdev/trigger.dev",
       "command": "npx",
@@ -2044,7 +2044,7 @@
     {
       "id": "liketrek-trek",
       "name": "TREK",
-      "stars": 16668,
+      "stars": 16676,
       "summary": "The most complete open-source travel planner: real-time collaboration, bookings, budgets, packing lists...",
       "url": "https://github.com/liketrek/TREK",
       "command": "npx",
@@ -2064,7 +2064,7 @@
     {
       "id": "budtmo-docker-android",
       "name": "docker-android",
-      "stars": 16356,
+      "stars": 16358,
       "summary": "Android in docker solution with noVNC supported, video recording, mcp server and AI-agent",
       "url": "https://github.com/budtmo/docker-android",
       "command": "npx",
@@ -2084,7 +2084,7 @@
     {
       "id": "open-metadata-openmetadata",
       "name": "OpenMetadata",
-      "stars": 16202,
+      "stars": 16215,
       "summary": "The Open Context Layer for Data and AI , OpenMetadata is the open platform for building trusted data...",
       "url": "https://github.com/open-metadata/OpenMetadata",
       "command": "npx",
@@ -2104,7 +2104,7 @@
     {
       "id": "spree-spree",
       "name": "spree",
-      "stars": 15912,
+      "stars": 15915,
       "summary": "Open Source Platform for DTC, B2B Commerce, Marketplaces & Omnichannel. REST APIs, TypeScript SDKs, and...",
       "url": "https://github.com/spree/spree",
       "command": "npx",
@@ -2124,7 +2124,7 @@
     {
       "id": "yusufkaraaslan-skill-seekers",
       "name": "Skill_Seekers",
-      "stars": 15573,
+      "stars": 15578,
       "summary": "Convert documentation websites, GitHub repositories, and PDFs into Claude AI skills with automatic...",
       "url": "https://github.com/yusufkaraaslan/Skill_Seekers",
       "command": "npx",
@@ -2144,7 +2144,7 @@
     {
       "id": "tonhowtf-omniget",
       "name": "omniget",
-      "stars": 15133,
+      "stars": 15144,
       "summary": "The original OmniGet. Free downloader for YouTube, music and the courses you bought (Hotmart, Udemy...",
       "url": "https://github.com/tonhowtf/omniget",
       "command": "npx",
@@ -2164,7 +2164,7 @@
     {
       "id": "openbyteinc-quantdinger",
       "name": "QuantDinger",
-      "stars": 14736,
+      "stars": 14746,
       "summary": "The most complete open-source, self-hosted Agentic Trading OS—AI research, Python strategies, factor...",
       "url": "https://github.com/OpenByteInc/QuantDinger",
       "command": "npx",
@@ -2184,7 +2184,7 @@
     {
       "id": "gary23w-f-ck-data-brokers",
       "name": "f-ck_data_brokers",
-      "stars": 14177,
+      "stars": 14490,
       "summary": "f*ck_data_brokers.py is a free, open-source Python script that sends opt-out and deletion requests to data...",
       "url": "https://github.com/gary23w/f-ck_data_brokers",
       "command": "npx",
@@ -2204,7 +2204,7 @@
     {
       "id": "modelcontextprotocol-typescript-sdk",
       "name": "typescript-sdk",
-      "stars": 14023,
+      "stars": 14029,
       "summary": "The official TypeScript SDK for Model Context Protocol servers and clients",
       "url": "https://github.com/modelcontextprotocol/typescript-sdk",
       "command": "npx",
@@ -2224,7 +2224,7 @@
     {
       "id": "mrexodia-ida-pro-mcp",
       "name": "ida-pro-mcp",
-      "stars": 13891,
+      "stars": 13901,
       "summary": "AI-powered reverse engineering assistant that bridges IDA Pro with language models through MCP.",
       "url": "https://github.com/mrexodia/ida-pro-mcp",
       "command": "npx",
@@ -2244,7 +2244,7 @@
     {
       "id": "joeanamier-xhs-downloader",
       "name": "XHS-Downloader",
-      "stars": 13805,
+      "stars": 13809,
       "summary": "小红书（XiaoHongShu、RedNote）链接提取/作品采集工具",
       "url": "https://github.com/JoeanAmier/XHS-Downloader",
       "command": "npx",
@@ -2264,7 +2264,7 @@
     {
       "id": "ccfos-nightingale",
       "name": "nightingale",
-      "stars": 13621,
+      "stars": 13622,
       "summary": "Open-source, self-hosted alerting for metrics, logs, and databases. Includes a built-in AI agent and MCP...",
       "url": "https://github.com/ccfos/nightingale",
       "command": "npx",
@@ -2741,6 +2741,23 @@
       "install_hint": "npx -y ac.newscience/drugs-in-development"
     },
     {
+      "id": "drugs-in-development",
+      "name": "drugs-in-development",
+      "stars": 0,
+      "summary": "Search every drug in company trials by disease, target, phase, company, FDA date or first trial.",
+      "url": "https://registry.modelcontextprotocol.io/servers/ac.newscience/drugs-in-development",
+      "command": "npx",
+      "args": [
+        "-y",
+        "ac.newscience/drugs-in-development"
+      ],
+      "tags": [
+        "mcp",
+        "drugs-in-development"
+      ],
+      "install_hint": "npx -y ac.newscience/drugs-in-development"
+    },
+    {
       "id": "dubai-property",
       "name": "dubai-property",
       "stars": 0,
@@ -2773,30 +2790,13 @@
         "fda-complete-response-letters"
       ],
       "install_hint": "npx -y ac.newscience/fda-complete-response-letters"
-    },
-    {
-      "id": "genosys",
-      "name": "genosys",
-      "stars": 0,
-      "summary": "Shop GENOSYS Korean skincare in the UAE from chat: find products, AED prices, order and pay.",
-      "url": "https://registry.modelcontextprotocol.io/servers/ae.genosys/genosys",
-      "command": "npx",
-      "args": [
-        "-y",
-        "ae.genosys/genosys"
-      ],
-      "tags": [
-        "mcp",
-        "genosys"
-      ],
-      "install_hint": "npx -y ae.genosys/genosys"
     }
   ],
   "acp": [
     {
       "id": "opencode",
       "name": "OpenCode",
-      "stars": 237431,
+      "stars": 237819,
       "summary": "The open source coding agent",
       "url": "https://github.com/anomalyco/opencode",
       "binary": "./opencode",
@@ -2812,7 +2812,7 @@
     {
       "id": "opencode-v2",
       "name": "OpenCode (legacy ID)",
-      "stars": 237431,
+      "stars": 237819,
       "summary": "Compatibility entry for existing opencode-v2 installations. Select OpenCode (opencode) for new installations.",
       "url": "https://github.com/anomalyco/opencode",
       "binary": "./opencode",
@@ -2828,7 +2828,7 @@
     {
       "id": "gemini",
       "name": "Gemini CLI",
-      "stars": 110384,
+      "stars": 110417,
       "summary": "Google's official CLI for Gemini",
       "url": "https://github.com/google-gemini/gemini-cli",
       "binary": "npx",
@@ -2846,7 +2846,7 @@
     {
       "id": "cline",
       "name": "Cline",
-      "stars": 72429,
+      "stars": 72448,
       "summary": "Autonomous coding agent CLI - capable of creating/editing files, running commands, using the browser, and more",
       "url": "https://github.com/cline/cline",
       "binary": "npx",
@@ -2864,7 +2864,7 @@
     {
       "id": "goose",
       "name": "goose",
-      "stars": 58353,
+      "stars": 58386,
       "summary": "A local, extensible, open source AI agent that automates engineering tasks",
       "url": "https://github.com/block/goose",
       "binary": "./goose",
@@ -2880,25 +2880,25 @@
     {
       "id": "qwen-code",
       "name": "Qwen Code",
-      "stars": 31668,
+      "stars": 31697,
       "summary": "Alibaba's Qwen coding assistant",
       "url": "https://github.com/QwenLM/qwen-code",
       "binary": "npx",
       "args": [
         "-y",
-        "@qwen-code/qwen-code@0.34.0",
+        "@qwen-code/qwen-code@0.35.0",
         "--acp"
       ],
       "tags": [
         "acp",
         "qwen-code"
       ],
-      "install_hint": "npx -y @qwen-code/qwen-code@0.34.0 --acp"
+      "install_hint": "npx -y @qwen-code/qwen-code@0.35.0 --acp"
     },
     {
       "id": "kilo",
       "name": "Kilo",
-      "stars": 28439,
+      "stars": 28443,
       "summary": "The open source coding agent",
       "url": "https://github.com/Kilo-Org/kilocode",
       "binary": "npx",
@@ -2916,7 +2916,7 @@
     {
       "id": "github-copilot-cli",
       "name": "GitHub Copilot",
-      "stars": 11615,
+      "stars": 11618,
       "summary": "GitHub's AI pair programmer",
       "url": "https://github.com/github/copilot-cli",
       "binary": "npx",
@@ -2934,7 +2934,7 @@
     {
       "id": "kimi",
       "name": "Kimi CLI (Legacy)",
-      "stars": 11367,
+      "stars": 11363,
       "summary": "Archived by Moonshot AI. Use Kimi Code instead",
       "url": "https://github.com/MoonshotAI/kimi-cli",
       "binary": "./kimi",
@@ -2950,7 +2950,7 @@
     {
       "id": "kimi-code",
       "name": "Kimi Code",
-      "stars": 8520,
+      "stars": 8524,
       "summary": "Moonshot AI's next-gen coding agent",
       "url": "https://github.com/MoonshotAI/kimi-code",
       "binary": "npx",
@@ -2968,7 +2968,7 @@
     {
       "id": "mistral-vibe",
       "name": "Mistral Vibe",
-      "stars": 5815,
+      "stars": 5829,
       "summary": "Mistral's open-source coding assistant",
       "url": "https://github.com/mistralai/mistral-vibe",
       "binary": "./vibe-acp",
@@ -2984,7 +2984,7 @@
     {
       "id": "kiro",
       "name": "Kiro CLI",
-      "stars": 4580,
+      "stars": 4583,
       "summary": "The Kiro coding agent",
       "url": "https://github.com/kirodotdev/Kiro",
       "binary": "./kirocli/bin/kiro-cli",
@@ -3000,7 +3000,7 @@
     {
       "id": "fast-agent",
       "name": "fast-agent",
-      "stars": 4022,
+      "stars": 4021,
       "summary": "Code and build agents with comprehensive multi-provider support",
       "url": "https://github.com/evalstate/fast-agent",
       "binary": "uvx",
@@ -3017,7 +3017,7 @@
     {
       "id": "claude-acp",
       "name": "Claude Agent",
-      "stars": 2897,
+      "stars": 2900,
       "summary": "ACP wrapper for Anthropic's Claude",
       "url": "https://github.com/agentclientprotocol/claude-agent-acp",
       "binary": "npx",
@@ -3051,7 +3051,7 @@
     {
       "id": "stakpak",
       "name": "Stakpak",
-      "stars": 1931,
+      "stars": 1930,
       "summary": "Open-source DevOps agent in Rust with enterprise-grade security",
       "url": "https://github.com/stakpak/agent",
       "binary": "./stakpak",
@@ -3067,7 +3067,7 @@
     {
       "id": "deepagents",
       "name": "DeepAgents",
-      "stars": 1673,
+      "stars": 1672,
       "summary": "Batteries-included AI coding and general purpose agent powered by LangChain.",
       "url": "https://github.com/langchain-ai/deepagentsjs",
       "binary": "npx",
@@ -3084,7 +3084,7 @@
     {
       "id": "dirac",
       "name": "Dirac",
-      "stars": 1571,
+      "stars": 1572,
       "summary": "Reduces API costs by more than 50%, produces better and faster work. Uses Hash anchored parallel edits...",
       "url": "https://github.com/dirac-run/dirac",
       "binary": "npx",
@@ -3102,7 +3102,7 @@
     {
       "id": "vtcode",
       "name": "VT Code",
-      "stars": 938,
+      "stars": 939,
       "summary": "An open-source coding agent with LLM-native code understanding and robust shell safety. Supports multiple...",
       "url": "https://github.com/vinhnx/VTCode",
       "binary": "./vtcode",
@@ -3118,7 +3118,7 @@
     {
       "id": "pi-acp",
       "name": "pi ACP",
-      "stars": 842,
+      "stars": 846,
       "summary": "ACP adapter for pi coding agent",
       "url": "https://github.com/svkozak/pi-acp",
       "binary": "npx",
@@ -3135,7 +3135,7 @@
     {
       "id": "codex-acp",
       "name": "Codex",
-      "stars": 659,
+      "stars": 663,
       "summary": "ACP adapter for OpenAI's coding assistant",
       "url": "https://github.com/agentclientprotocol/codex-acp",
       "binary": "npx",
@@ -3168,7 +3168,7 @@
     {
       "id": "auggie",
       "name": "Auggie CLI",
-      "stars": 301,
+      "stars": 302,
       "summary": "Augment Code's powerful software agent, backed by industry-leading context engine",
       "url": "https://github.com/augmentcode/auggie",
       "binary": "npx",
@@ -3202,7 +3202,7 @@
     {
       "id": "amp-acp",
       "name": "Amp",
-      "stars": 117,
+      "stars": 118,
       "summary": "ACP wrapper for Amp - the frontier coding agent",
       "url": "https://github.com/tao12345666333/amp-acp",
       "binary": "./amp-acp",
@@ -3251,7 +3251,7 @@
     {
       "id": "sigit",
       "name": "siGit Code",
-      "stars": 69,
+      "stars": 70,
       "summary": "Local-first coding agent. Runs entirely on your machine with optional on-device LLM inference via Onde.",
       "url": "https://github.com/getsigit/sigit",
       "binary": "npx",
@@ -3533,14 +3533,14 @@
       "binary": "npx",
       "args": [
         "-y",
-        "@minimax-ai/code-acp@0.9.3",
+        "@minimax-ai/code-acp@0.9.4",
         "acp"
       ],
       "tags": [
         "acp",
         "minimax-code"
       ],
-      "install_hint": "npx -y @minimax-ai/code-acp@0.9.3 acp"
+      "install_hint": "npx -y @minimax-ai/code-acp@0.9.4 acp"
     },
     {
       "id": "muse-code",
